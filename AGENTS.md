@@ -30,14 +30,15 @@ src/explain/
     app.py            HTTP handler and routes
     store.py          documents, ownership, slugs and tokens on disk
   guide/              authoring guide and format reference; `explain guide`
-  viewer/             renderer.js, renderer.css (host-free); host.js, host.css (web chrome)
+  ui/                 reusable host-free UI elements, tokens, and Walkthrough composer
+  host/               web page chrome (web.js, web.css) for standalone and served pages
 tests/
   helpers.py          a git repository with known changes
   test_document.py    schema, checks, resolving
   test_client.py      operations and command line, against a real server
   test_server.py      server over real HTTP
-  test_renderer.cjs   unit and contract tests of renderer.js in Node
-  viewer_smoke.cjs    runs the viewer script in Node against a DOM stand-in
+  test_ui.cjs         unit and contract tests of ui/ elements and Walkthrough in Node
+  viewer_smoke.cjs    runs the standalone page scripts in Node against a DOM stand-in
 examples/             complete walkthroughs with their captures
 docs/                 server
 scripts/              git hook, hook installer, screenshot helper
@@ -51,7 +52,7 @@ scripts/install-hooks                     # once; enables the pre-commit hook
 uv run python -m unittest discover -s tests
 uv run ruff format . && uv run ruff check .
 uv run explain build examples/v8-8871610/walkthrough.json --repo <v8 checkout>
-node tests/test_renderer.cjs
+node tests/test_ui.cjs
 node tests/viewer_smoke.cjs dist/index.html
 ```
 

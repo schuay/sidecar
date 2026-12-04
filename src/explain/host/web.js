@@ -3,7 +3,8 @@
 
 // Web host for standalone builds and served pages. Owns document loading,
 // page title, theme toggle, and the navigation rail; delegates document
-// rendering to ExplainRenderer.
+// rendering to ExplainUI.Walkthrough and status legend badges to
+// ExplainUI.StatusChip.
 
 (() => {
   'use strict';
@@ -93,7 +94,7 @@
       },
     }, 'Theme');
 
-    const chip = status => ExplainRenderer.renderChip(status, document);
+    const chip = status => ExplainUI.StatusChip(status, {document});
     rail.replaceChildren(
         head,
         h('nav', {}, links),
@@ -127,7 +128,7 @@
       activeController = null;
     }
     try {
-      activeController = ExplainRenderer.render(data, root);
+      activeController = ExplainUI.Walkthrough(data, root);
     } catch (err) {
       showError(err && err.message ? err.message : 'Unable to render walkthrough.');
       return;

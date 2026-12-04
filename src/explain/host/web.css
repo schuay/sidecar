@@ -2,7 +2,7 @@
    SPDX-License-Identifier: MIT */
 
 /* Page chrome for standalone builds and served pages. Consumes --ex-* tokens
-   defined in renderer.css. */
+   defined in ui/tokens.css. */
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 28px; }

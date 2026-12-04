@@ -1,0 +1,86 @@
+// Copyright 2026 The explain developers
+// SPDX-License-Identifier: MIT
+
+// Line-oriented syntax highlighters for source code and Maglev graphs.
+
+(function (global, factory) {
+  'use strict';
+  const deps = typeof module === 'object' && module.exports
+      ? require('./dom.js')
+      : global.ExplainUI;
+  const api = factory(deps);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else Object.assign(global.ExplainUI, api);
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({esc}) => {
+
+  const KEYWORDS = {
+    cpp: new Set(('auto bool break case class const constexpr continue define else for if ' +
+                  'inline int namespace nullptr return static struct template typename using ' +
+                  'void while true false double int32_t int64_t size_t').split(' ')),
+    js: new Set('function let const var for if else return new of in true false'.split(' ')),
+  };
+  const CODE_RE = /(\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)|(%?[A-Za-z_][A-Za-z0-9_]*)|([\s\S])/g;
+
+  function span(cls, text) {
+    return cls ? `<span class="ex-tok-${cls}">${esc(text)}</span>` : esc(text);
+  }
+
+  function highlightCode(text, lang) {
+    const keywords = KEYWORDS[lang] || KEYWORDS.cpp;
+    let out = '';
+    CODE_RE.lastIndex = 0;
+    let m;
+    while ((m = CODE_RE.exec(text))) {
+      if (m[1]) out += span('com', m[1]);
+      else if (m[2]) out += span('str', m[2]);
+      else if (m[3]) out += span('num', m[3]);
+      else if (m[4]) {
+        const id = m[4];
+        const next = text[CODE_RE.lastIndex];
+        let cls = '';
+        if (keywords.has(id)) cls = 'kw';
+        else if (/^k[A-Z]/.test(id) || /^[A-Z][A-Z0-9_]{2,}$/.test(id)) cls = 'const';
+        else if (next === '(') cls = 'fn';
+        else if (lang === 'cpp' && /^[A-Z][A-Za-z0-9]*[a-z]/.test(id)) cls = 'type';
+        out += span(cls, id);
+      } else out += esc(m[5]);
+    }
+    return out;
+  }
+
+  const GRAPH_RE = /(n\d+)|(φ[ᶠᴵᵀ]?)|(\[-?[\d∞+]+, -?[\d∞+]+\])|(\b[A-Z][A-Za-z0-9]+)|([│╭╰─►▼↓├╮╯┤↱↳]+)|(\b\d+(?=:))|(, \d+ uses|, cannot truncate to int32|, can truncate to int32)|([\s\S])/g;
+
+  function highlightGraph(text) {
+    if (/^[\s│╭╰─►▼]*\d+ : [0-9a-f]{2} /.test(text)) {
+      return span('dim', text).replace(
+          /EmbeddedFeedback\[[A-Za-z]+\]/,
+          s => `</span>${span('const', s)}<span class="ex-tok-dim">`);
+    }
+    if (/[↱↳] (eager|lazy)/.test(text)) {
+      return span('soft', text).replace(
+          /@-?\d+/,
+          s => `</span>${span('num', s)}<span class="ex-tok-soft">`);
+    }
+    let out = '';
+    GRAPH_RE.lastIndex = 0;
+    let m;
+    while ((m = GRAPH_RE.exec(text))) {
+      if (m[1]) out += span('ref', m[1]);
+      else if (m[2]) out += span('phi', m[2]);
+      else if (m[3]) out += span('num', m[3]);
+      else if (m[4]) out += span(m[4] === 'Block' ? 'kw' : 'op', m[4]);
+      else if (m[5]) out += span('dim', m[5]);
+      else if (m[6]) out += span('id', m[6]);
+      else if (m[7]) out += span('dim', m[7]);
+      else out += esc(m[8]);
+    }
+    return out;
+  }
+
+  function highlight(text, lang) {
+    const value = String(text ?? '');
+    return lang === 'maglev' ? highlightGraph(value) : highlightCode(value, lang);
+  }
+
+  return {highlight};
+});

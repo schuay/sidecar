@@ -1,65 +1,8 @@
 /* Copyright 2026 The explain developers
    SPDX-License-Identifier: MIT */
 
-/* Host-free walkthrough renderer styles. All classes and custom properties are
-   prefixed so this sheet can be embedded in any page or IDE webview. */
-
-:root,
-.ex-doc {
-  --ex-bg: #f6f4ee;
-  --ex-surface: #fffefb;
-  --ex-sunken: #f1eee6;
-  --ex-ink: #1b1a17;
-  --ex-ink-2: #4a4740;
-  --ex-muted: #857f73;
-  --ex-line: #e4dfd3;
-  --ex-line-2: #d6d0c2;
-  --ex-code-bg: #fdfcf8;
-  --ex-accent: #b4532a;
-  --ex-add: #2f8f5b;
-  --ex-del: #c2473d;
-  --ex-tok-kw: #8a3d8f;
-  --ex-tok-type: #0f6f86;
-  --ex-tok-fn: #2459b8;
-  --ex-tok-str: #a35a17;
-  --ex-tok-num: #a35a17;
-  --ex-tok-com: #9a9486;
-  --ex-tok-const: #0d7a57;
-  --ex-tok-dim: #b3ad9f;
-  --ex-shadow: 0 1px 2px rgba(40, 30, 10, .04), 0 8px 28px -12px rgba(40, 30, 10, .14);
-  --ex-n1: #c9781a; --ex-n2: #17897a; --ex-n3: #6f58c9;
-  --ex-n4: #c44a72; --ex-n5: #2f76b8; --ex-n6: #5f8f2f;
-  --ex-serif: "New York", ui-serif, "Iowan Old Style", "Palatino Linotype", Charter, Georgia, serif;
-  --ex-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
-  --ex-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
-}
-
-:root[data-theme="dark"],
-.ex-doc[data-theme="dark"] {
-  --ex-bg: #0e0f11;
-  --ex-surface: #15171a;
-  --ex-sunken: #101114;
-  --ex-ink: #ebe8e1;
-  --ex-ink-2: #bdb9b0;
-  --ex-muted: #88847b;
-  --ex-line: #24272c;
-  --ex-line-2: #30343a;
-  --ex-code-bg: #121417;
-  --ex-accent: #e58a5c;
-  --ex-add: #54b884;
-  --ex-del: #e0736a;
-  --ex-tok-kw: #cba6e8;
-  --ex-tok-type: #7ccbdc;
-  --ex-tok-fn: #8db6f2;
-  --ex-tok-str: #e2b185;
-  --ex-tok-num: #e2b185;
-  --ex-tok-com: #6b6860;
-  --ex-tok-const: #76cfa9;
-  --ex-tok-dim: #4c4a45;
-  --ex-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px -14px rgba(0, 0, 0, .7);
-  --ex-n1: #e6a04a; --ex-n2: #45bcab; --ex-n3: #a08cf0;
-  --ex-n4: #ee7c9f; --ex-n5: #6aa9e6; --ex-n6: #94c463;
-}
+/* Styles for reusable UI elements. All classes are prefixed .ex-* and consume
+   --ex-* tokens from tokens.css so elements can be embedded in any host. */
 
 .ex-doc {
   color: var(--ex-ink);
@@ -91,6 +34,7 @@
 }
 .ex-hero .ex-lede { font-size: 19px; line-height: 1.58; color: var(--ex-ink-2); margin: 0; }
 
+/* PartsGrid */
 .ex-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 44px 0 0; }
 .ex-part {
   display: block; text-decoration: none; padding: 20px 22px 22px;
@@ -102,7 +46,7 @@
 .ex-part h3 { font: 600 16px/1.3 var(--ex-sans); margin: 14px 0 6px; }
 .ex-part p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ex-ink-2); }
 
-/* Change map */
+/* ChangeMap */
 .ex-map { margin-top: 14px; background: var(--ex-surface); border: 1px solid var(--ex-line); border-radius: 14px; padding: 8px 22px; }
 .ex-map-head { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0 10px; border-bottom: 1px solid var(--ex-line); }
 .ex-map-head b { font: 600 11px/1 var(--ex-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ex-muted); }
@@ -134,7 +78,7 @@ a.ex-file:hover .ex-path b,
 .ex-bar .ex-nums .p { color: var(--ex-add); } .ex-bar .ex-nums .m { color: var(--ex-del); }
 .ex-file .ex-note-text { font-size: 13.5px; color: var(--ex-ink-2); line-height: 1.4; }
 
-/* Sections */
+/* Sections & Prose */
 .ex-section { margin-top: 112px; }
 .ex-section h2 { font: 600 clamp(26px, 2.6vw, 34px)/1.15 var(--ex-serif); letter-spacing: -.012em; margin: 14px 0 22px; }
 .ex-prose p { margin: 0 0 14px; color: var(--ex-ink-2); font-size: 16.5px; }
@@ -142,7 +86,7 @@ a.ex-file:hover .ex-path b,
 .ex-prose b { color: var(--ex-ink); font-weight: 600; }
 .ex-block { margin-top: 26px; }
 
-/* Figure */
+/* Figure & CodePane */
 .ex-figure { margin-top: 30px; scroll-margin-top: 24px; }
 .ex-figure.flash .ex-panes { animation: ex-flash 1.4s ease-out; }
 @keyframes ex-flash {
@@ -223,7 +167,7 @@ svg.ex-links .halo { stroke: var(--ex-bg); stroke-width: 5; }
 .ex-note.pinned { border-color: var(--ex-c); }
 .ex-figure.active .ex-note:not(.on) { opacity: .5; }
 
-/* Status chips (also usable by hosts in a legend) */
+/* StatusChip (also usable outside .ex-doc, e.g. in a host rail legend) */
 .ex-chip { display: inline-flex; align-items: center; gap: 5px; font: 600 9.5px/1 var(--ex-mono); letter-spacing: .08em; text-transform: uppercase; padding: 4px 7px; border-radius: 999px; white-space: nowrap; vertical-align: 1px; }
 .ex-chip.verified { color: var(--ex-add); background: color-mix(in srgb, var(--ex-add) 12%, transparent); }
 .ex-chip.unverified { color: var(--ex-n1); background: color-mix(in srgb, var(--ex-n1) 14%, transparent); }
@@ -239,7 +183,7 @@ details.ex-aside[open] summary::before { content: "\2212"; }
 details.ex-aside .ex-inner { padding: 2px 18px 20px 40px; }
 details.ex-aside .ex-figure { margin-top: 16px; }
 
-/* Risks */
+/* RiskList */
 .ex-risks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .ex-risk { background: var(--ex-surface); border: 1px solid var(--ex-line); border-radius: 14px; padding: 20px 22px 18px; position: relative; overflow: hidden; }
 .ex-risk::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--ex-lv); }
@@ -252,7 +196,7 @@ details.ex-aside .ex-figure { margin-top: 16px; }
 .ex-risk a.ex-see { display: inline-block; margin-top: 14px; font: 600 12px/1 var(--ex-sans); color: var(--ex-accent); text-decoration: none; }
 .ex-risk a.ex-see:hover { text-decoration: underline; }
 
-/* Skim */
+/* SkimList */
 .ex-skim { border-top: 1px solid var(--ex-line); max-width: 1000px; }
 .ex-skim .ex-item { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 24px; padding: 13px 0; border-bottom: 1px solid var(--ex-line); align-items: baseline; }
 .ex-skim .ex-item .ex-path { direction: ltr; }

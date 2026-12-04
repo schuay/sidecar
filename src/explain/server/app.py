@@ -29,10 +29,10 @@ MAX_PUSH_BYTES = 8 * 1024 * 1024
 MAX_REPORTED_PROBLEMS = 20
 SOCKET_TIMEOUT_SECONDS = 30
 STATIC = {
-    "renderer.css": "text/css; charset=utf-8",
-    "host.css": "text/css; charset=utf-8",
-    "renderer.js": "text/javascript; charset=utf-8",
-    "host.js": "text/javascript; charset=utf-8",
+    "ui.css": ("text/css; charset=utf-8", page.ui_css),
+    "host.css": ("text/css; charset=utf-8", page.host_css),
+    "ui.js": ("text/javascript; charset=utf-8", page.ui_js),
+    "host.js": ("text/javascript; charset=utf-8", page.host_js),
 }
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -168,10 +168,11 @@ class Handler(BaseHTTPRequestHandler):
             name = path[len("/static/") :]
             if name not in STATIC:
                 return self.not_found()
+            content_type, load = STATIC[name]
             return self.reply(
                 HTTPStatus.OK,
-                (page.VIEWER / name).read_bytes(),
-                STATIC[name],
+                load(),
+                content_type,
                 {"Cache-Control": "no-cache"},
             )
         self.get_page(path, query)
