@@ -22,12 +22,12 @@ space.
 7. `explain resolve` writes the resolved JSON interchange form; `explain build`
    writes a self-contained HTML page; `explain push` publishes it.
 
-A review walkthrough describes one patchset. For a newer one, start from the
-old walkthrough (`explain pull ID DIR` if it is on the server), run
+To update a published walkthrough, pass `--id <id>` (printed by `push` and
+`list`) to store a new revision at the same address. For a newer patchset,
+start from the old walkthrough (`explain pull ID DIR`), run
 `explain check DIR/walkthrough.json --repo CHECKOUT --commit NEW_SHA` to list
-what broke, fix it, and set `anchor.commit` and `anchor.gerrit.patchset`.
-Pushing it creates a new document with its own address; the old one stays as it
-was.
+what broke, fix it, update `anchor.commit` and `anchor.gerrit.patchset`, and
+push without `--id` so the new patchset gets its own document and address.
 
 The token that first pushes a document owns it. Others can read and pull it,
 but not push to it or delete it.

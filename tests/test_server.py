@@ -12,11 +12,12 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from explain.document.check import check_push
 from explain.server.app import make_server
-from explain.server.store import NotOwner, Store, valid_key
+from explain.server.store import NotOwner, Store, valid_doc_id
 
 GERRIT = {
     "host": "example.org",
@@ -51,7 +52,7 @@ def source(patchset=1):
     }
 
 
-def payload(patchset=1):
+def payload(patchset=1, ttl=None):
     row = {"n": 1, "t": "add", "text": "<script>alert(1)</script>"}
     pane = {
         "kind": "source",
@@ -82,7 +83,7 @@ def payload(patchset=1):
             }
         ],
     }
-    return {
+    out = {
         "source": source(patchset),
         "captures": {"captures/out.txt": "hello"},
         "resolved": {
@@ -115,6 +116,56 @@ def payload(patchset=1):
             ],
         },
     }
+    if ttl is not None:
+        out["ttl"] = ttl
+    return out
+
+
+def anchorless_payload():
+    cap = {
+        "kind": "capture",
+        "lang": "",
+        "path": "captures/out.txt",
+        "segments": [{"start": 1, "end": 1, "rows": [{"n": 1, "t": "ctx", "text": "trace"}]}],
+    }
+    return {
+        "source": {
+            "version": 1,
+            "title": "Throwaway profile",
+            "lede": "Captures only.",
+            "sections": [
+                {
+                    "id": "s",
+                    "kicker": "1",
+                    "title": "Run",
+                    "blocks": [
+                        {
+                            "type": "figure",
+                            "id": "f",
+                            "panes": [
+                                {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]}
+                            ],
+                        }
+                    ],
+                }
+            ],
+        },
+        "captures": {"captures/out.txt": "trace\n"},
+        "resolved": {
+            "version": 1,
+            "title": "Throwaway profile",
+            "lede": "Captures only.",
+            "sections": [
+                {
+                    "id": "s",
+                    "kicker": "1",
+                    "title": "Run",
+                    "blocks": [{"type": "figure", "id": "f", "panes": [cap]}],
+                }
+            ],
+        },
+        "ttl": 600,
+    }
 
 
 class ServerTest(unittest.TestCase):
@@ -125,8 +176,10 @@ class ServerTest(unittest.TestCase):
         self.read = self.store.add_token("reader", "read")
         self.server = self.start()
 
-    def start(self, **options):
-        server = make_server(self.store, "127.0.0.1", 0, **options)
+    def start(self, store=None, sweep_interval=0, **options):
+        server = make_server(
+            store or self.store, "127.0.0.1", 0, sweep_interval=sweep_interval, **options
+        )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -152,63 +205,90 @@ class ServerTest(unittest.TestCase):
     def status(self, *args, **kwargs):
         return self.request(*args, **kwargs)[0].status
 
-    def push(self, body=None, token=None, path="/api/docs/v8/1/1"):
-        return self.request("PUT", path, body or payload(), token or self.write)
+    def create(self, body=None, token=None, path="/api/docs", server=None):
+        return self.request("POST", path, body or payload(), token or self.write, server=server)
+
+    def update(self, doc_id, body=None, token=None, server=None):
+        return self.request(
+            "PUT", f"/api/docs/{doc_id}", body or payload(), token or self.write, server=server
+        )
 
     def test_api_requires_a_token(self):
-        self.push()
+        doc_id = json.loads(self.create()[1])["id"]
         for method, path in (
             ("GET", "/api/docs"),
-            ("GET", "/api/docs/v8/1/1"),
-            ("GET", "/api/docs/v8/9/1"),
+            ("GET", f"/api/docs/{doc_id}"),
+            ("GET", "/api/docs/zzzzzzzzzzzz"),
             ("GET", "/api/anything"),
-            ("PUT", "/api/docs/v8/1/1"),
-            ("DELETE", "/api/docs/v8/1/1"),
+            ("POST", "/api/docs"),
+            ("POST", f"/api/docs/{doc_id}"),
+            ("PUT", f"/api/docs/{doc_id}"),
+            ("DELETE", f"/api/docs/{doc_id}"),
         ):
             self.assertEqual(self.status(method, path), 401, (method, path))
             self.assertEqual(self.status(method, path, token="explain_bogus"), 401)
         self.assertEqual(len(self.store.list()), 1)
 
     def test_write_needs_a_write_token(self):
-        self.assertEqual(self.push(token=self.read)[0].status, 403)
+        self.assertEqual(self.create(token=self.read)[0].status, 403)
         self.assertEqual(self.store.list(), [])
-        self.push()
-        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=self.read), 403)
+        doc_id = json.loads(self.create()[1])["id"]
+        self.assertEqual(self.update(doc_id, token=self.read)[0].status, 403)
+        self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=self.read), 403)
         self.assertEqual(len(self.store.list()), 1)
         self.store.revoke_token("writer")
-        self.assertEqual(self.push()[0].status, 401)
+        self.assertEqual(self.create()[0].status, 401)
 
-    def test_push_and_pull_revisions(self):
-        response, data = self.push()
+    def test_create_update_and_pull_revisions(self):
+        response, data = self.create()
         self.assertEqual(response.status, 201)
         first = json.loads(data)
-        self.assertEqual(first["rev"], 1)
+        self.assertRegex(first["id"], r"^[a-z0-9]{12}$")
         self.assertRegex(first["slug"], r"^[a-z]{12}$")
+        self.assertNotEqual(first["id"], first["slug"])
+        self.assertEqual(first["rev"], 1)
+        self.assertIsNone(first["expires_at"])
         self.assertEqual(first["path"], f"/{first['slug']}")
+
         second = payload()
         second["resolved"]["title"] = "Second"
-        again = json.loads(self.push(second)[1])
-        self.assertEqual((again["rev"], again["slug"]), (2, first["slug"]))
-        # A newer patchset is a document of its own, at its own address.
-        other = json.loads(self.push(payload(patchset=2), path="/api/docs/v8/1/2")[1])
+        again = json.loads(self.update(first["id"], second)[1])
+        self.assertEqual(
+            (again["id"], again["rev"], again["slug"]), (first["id"], 2, first["slug"])
+        )
+
+        # A second POST creates a separate document (including anchorless / non-Gerrit docs).
+        other_resp, other_data = self.create(anchorless_payload())
+        self.assertEqual(other_resp.status, 201)
+        other = json.loads(other_data)
         self.assertEqual(other["rev"], 1)
+        self.assertIsNotNone(other["expires_at"])
+        self.assertNotEqual(other["id"], first["id"])
         self.assertNotEqual(other["slug"], first["slug"])
 
-        _, data = self.request("GET", "/api/docs/v8/1/1", token=self.read)
+        # PUT to a nonexistent id is 404 (creation is POST only).
+        self.assertEqual(self.update("aaaaaaaaaaaa")[0].status, 404)
+
+        _, data = self.request("GET", f"/api/docs/{first['id']}", token=self.read)
         stored = json.loads(data)
         self.assertEqual(stored["resolved"]["title"], "Second")
         self.assertEqual(stored["meta"]["owner"], "writer")
         self.assertEqual(stored["revisions"], [1, 2])
         self.assertEqual(stored["captures"], {"captures/out.txt": "hello"})
-        _, data = self.request("GET", "/api/docs/v8/1/1?rev=1", token=self.read)
+        _, data = self.request("GET", f"/api/docs/{first['id']}?rev=1", token=self.read)
         self.assertEqual(json.loads(data)["resolved"]["title"], "A <b>title</b>")
-        self.assertEqual(self.status("GET", "/api/docs/v8/1/1?rev=9", token=self.read), 404)
-        self.assertEqual(self.status("GET", "/api/docs/v8/1/3", token=self.read), 404)
+        self.assertEqual(self.status("GET", f"/api/docs/{first['id']}?rev=9", token=self.read), 404)
+        self.assertEqual(self.status("GET", "/api/docs/zzzzzzzzzzzz", token=self.read), 404)
         _, data = self.request("GET", "/api/docs", token=self.read)
-        self.assertEqual(len(json.loads(data)["docs"]), 2)
+        listed = json.loads(data)["docs"]
+        self.assertEqual(len(listed), 2)
+        labels = {d["id"]: d.get("label") for d in listed}
+        self.assertEqual(labels[first["id"]], "CL 1 · PS1")
+        self.assertIsNone(labels[other["id"]])
 
     def test_pages_are_public_by_slug_only(self):
-        slug = json.loads(self.push()[1])["slug"]
+        created = json.loads(self.create(payload(ttl=3600))[1])
+        slug, doc_id = created["slug"], created["id"]
         response, data = self.request("GET", f"/{slug}")
         self.assertEqual(response.status, 200)
         self.assertIn(b'src="/static/ui.js"', data)
@@ -216,14 +296,16 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b'href="/static/ui.css"', data)
         self.assertIn(b'href="/static/host.css"', data)
         self.assertNotIn(slug.encode(), data)
+        self.assertNotIn(doc_id.encode(), data)
 
         response, data = self.request("GET", f"/{slug}.json")
         self.assertEqual(response.status, 200)
         shown = json.loads(data)
         self.assertEqual(sorted(shown), ["meta", "resolved"])
-        self.assertEqual(sorted(shown["meta"]), ["pushed_at", "rev"])
-        # Agent-side content and the token name stay behind the API.
-        for hidden in (b"Agent-side title", b"writer"):
+        self.assertEqual(sorted(shown["meta"]), ["expires_at", "pushed_at", "rev"])
+        self.assertEqual(shown["meta"]["expires_at"], created["expires_at"])
+        # Agent-side content, doc id, and the token name stay behind the API.
+        for hidden in (b"Agent-side title", b"writer", doc_id.encode()):
             self.assertNotIn(hidden, data)
         self.assertEqual(self.status("GET", f"/{slug}.json?rev=1"), 200)
         self.assertEqual(self.status("GET", f"/{slug}.json?rev=7"), 404)
@@ -235,8 +317,8 @@ class ServerTest(unittest.TestCase):
             f"/{slug[:8]}",
             f"/{slug}x",
             f"/{slug.upper()}",
-            "/v8/1",
-            "/v8/1.json",
+            f"/{doc_id}",
+            f"/{doc_id}.json",
             "/docs",
             "/slugs.json",
             "/tokens.json",
@@ -246,7 +328,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.status("GET", path), 404, path)
 
     def test_nothing_lists_or_links_pages(self):
-        slug = json.loads(self.push()[1])["slug"].encode()
+        slug = json.loads(self.create()[1])["slug"].encode()
         for path in (
             "/",
             "/index.html",
@@ -264,33 +346,34 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.status("GET", "/"), 404)
         self.assertIn(b"Disallow: /", self.request("GET", "/robots.txt")[1])
 
-    def test_documents_belong_to_the_first_pusher(self):
+    def test_documents_belong_to_their_creator(self):
         other = self.store.add_token("other", "write")
-        self.assertEqual(self.push()[0].status, 201)
+        first = json.loads(self.create()[1])
+        doc_id = first["id"]
 
-        response, data = self.push(token=other)
+        response, data = self.update(doc_id, token=other)
         self.assertEqual(response.status, 403)
         self.assertEqual(json.loads(data)["error"], "the document belongs to writer")
-        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=other), 403)
-        self.assertEqual(self.store.revisions(("v8", "1", "1")), [1])
+        self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=other), 403)
+        self.assertEqual(self.store.revisions(doc_id), [1])
 
         # Every token can read it.
-        self.assertEqual(self.status("GET", "/api/docs/v8/1/1", token=other), 200)
-        self.assertEqual(self.status("GET", "/api/docs/v8/1/1", token=self.read), 200)
-        # The other token owns what it pushes first, including newer patchsets.
-        self.assertEqual(self.push(payload(2), token=other, path="/api/docs/v8/1/2")[0].status, 201)
-        self.assertEqual(self.push(payload(2), path="/api/docs/v8/1/2")[0].status, 403)
+        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=other), 200)
+        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.read), 200)
+        # Another token can create its own document freely.
+        other_doc = json.loads(self.create(payload(2), token=other)[1])
+        self.assertEqual(self.update(other_doc["id"], payload(2))[0].status, 403)
 
         # Ownership follows the token's name, so a reissued token keeps it.
         self.store.revoke_token("writer")
         self.write = self.store.add_token("writer", "write")
-        self.assertEqual(self.push()[0].status, 201)
+        self.assertEqual(self.update(doc_id)[0].status, 201)
 
     def test_other_tokens_are_refused_before_the_body_is_read(self):
         other = self.store.add_token("other", "write")
-        self.push()
+        doc_id = json.loads(self.create()[1])["id"]
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
-        conn.putrequest("PUT", "/api/docs/v8/1/1")
+        conn.putrequest("PUT", f"/api/docs/{doc_id}")
         conn.putheader("Authorization", f"Bearer {other}")
         conn.putheader("Content-Length", "1000")
         conn.endheaders()
@@ -299,7 +382,8 @@ class ServerTest(unittest.TestCase):
         conn.close()
 
     def test_slugs_stay_out_of_the_log(self):
-        slug = json.loads(self.push()[1])["slug"]
+        created = json.loads(self.create()[1])
+        slug, doc_id = created["slug"], created["id"]
 
         def raw(request_line):
             with socket.create_connection(("127.0.0.1", self.server.server_port), 5) as s:
@@ -315,41 +399,99 @@ class ServerTest(unittest.TestCase):
                 raw(f"GET http://x/{slug} HTTP/1.1"),
                 raw(f"GET /{slug} extra HTTP/1.1"),
                 raw(f"GET /{slug} HTTP/x"),
-                raw("GET /api/docs/v8/1/1 HTTP/1.1"),
+                raw(f"GET /api/docs/{doc_id} HTTP/1.1"),
             ]
         self.assertEqual(statuses, ["200", "200", "200", "200", "400", "400", "401"])
         self.assertNotIn(slug, log.getvalue())
         self.assertNotIn("Traceback", log.getvalue())
         self.assertEqual(log.getvalue().count('"GET <page>" 200'), 4)
-        self.assertIn('"GET /api/docs/v8/1/1" 401', log.getvalue())
+        self.assertIn(f'"GET /api/docs/{doc_id}" 401', log.getvalue())
 
     def test_ownership_is_rechecked_when_storing(self):
-        self.store.put(("v8", "1", "1"), payload(), pushed_by="writer")
+        created = self.store.create(payload(), pushed_by="writer")
+        doc_id = created["id"]
         with self.assertRaises(NotOwner):
-            self.store.put(("v8", "1", "1"), payload(), pushed_by="other")
+            self.store.update(doc_id, payload(), pushed_by="other")
         with self.assertRaises(NotOwner):
-            self.store.delete(("v8", "1", "1"), deleted_by="other")
-        self.assertEqual(self.store.revisions(("v8", "1", "1")), [1])
-
-    def test_content_must_match_the_document_id(self):
-        response, data = self.push(payload(patchset=2))
-        self.assertEqual(response.status, 422)
-        details = json.loads(data)["details"]
-        self.assertIn(
-            "error: source.anchor.gerrit.patchset: is 2, but the document is v8/1/1", details
-        )
-        self.assertEqual(self.push(path="/api/docs/v8/7/1")[0].status, 422)
-        self.assertEqual(self.store.list(), [])
+            self.store.delete(doc_id, deleted_by="other")
+        self.assertEqual(self.store.revisions(doc_id), [1])
 
     def test_unpublish(self):
-        slug = json.loads(self.push()[1])["slug"]
-        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=self.write), 200)
+        created = json.loads(self.create()[1])
+        slug, doc_id = created["slug"], created["id"]
+        self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=self.write), 200)
         self.assertEqual(self.status("GET", f"/{slug}"), 404)
         self.assertEqual(self.status("GET", f"/{slug}.json"), 404)
-        self.assertEqual(self.status("GET", "/api/docs/v8/1/1", token=self.read), 404)
-        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=self.write), 404)
-        # A new push gets a new address.
-        self.assertNotEqual(json.loads(self.push()[1])["slug"], slug)
+        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.read), 404)
+        self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=self.write), 404)
+        # A new creation gets a fresh id and slug.
+        again = json.loads(self.create()[1])
+        self.assertNotEqual(again["slug"], slug)
+        self.assertNotEqual(again["id"], doc_id)
+
+    def test_retention_policy_and_sweep(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(Path(d), default_ttl=3600, max_ttl=7200)
+            t0 = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
+            # Default TTL applied when omitted.
+            a = store.create(payload(), pushed_by="writer", now=t0)
+            self.assertEqual(a["expires_at"], (t0 + timedelta(seconds=3600)).isoformat())
+            # Requested TTL above max_ttl is clamped to max_ttl.
+            b = store.create(payload(), pushed_by="writer", ttl=999999, now=t0)
+            self.assertEqual(b["expires_at"], (t0 + timedelta(seconds=7200)).isoformat())
+            # Update without ttl preserves existing expires_at.
+            a2 = store.update(a["id"], payload(), pushed_by="writer", now=t0 + timedelta(minutes=5))
+            self.assertEqual(a2["expires_at"], a["expires_at"])
+            # Update with explicit ttl updates expires_at.
+            a3 = store.update(
+                a["id"], payload(), pushed_by="writer", ttl=60, now=t0 + timedelta(minutes=5)
+            )
+            self.assertEqual(a3["expires_at"], (t0 + timedelta(minutes=6)).isoformat())
+
+            # No read-path 404 past expires_at before sweep runs.
+            self.assertIsNotNone(store.get(a["id"]))
+            self.assertEqual(store.by_slug(a["slug"]), a["id"])
+
+            # Malformed expires_at in one doc does not abort sweeping other expired docs.
+            corrupt = store.create(payload(), pushed_by="writer", now=t0)
+            corrupt_idx = Path(d) / "docs" / corrupt["id"] / "index.json"
+            corrupt_data = json.loads(corrupt_idx.read_text())
+            corrupt_data["expires_at"] = "not-a-timestamp"
+            corrupt_idx.write_text(json.dumps(corrupt_data))
+
+            # Sweep at t0 + 10m removes only `a` and retires its slug.
+            removed = store.sweep(now=t0 + timedelta(minutes=10))
+            self.assertEqual(removed, [a["id"]])
+            self.assertIsNone(store.get(a["id"]))
+            self.assertIsNone(store.by_slug(a["slug"]))
+            self.assertIsNotNone(store.get(b["id"]))
+            self.assertIsNotNone(store.get(corrupt["id"]))
+
+            # Background sweep thread deletes expired docs and stops cleanly.
+            short = store.create(
+                payload(), pushed_by="writer", ttl=1, now=datetime.now(UTC) - timedelta(seconds=5)
+            )
+            srv = self.start(store=store, sweep_interval=0.05)
+            deadline = time.monotonic() + 2.0
+            while store.get(short["id"]) is not None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertIsNone(store.get(short["id"]))
+            self.assertIsNone(store.by_slug(short["slug"]))
+            self.assertIsNotNone(srv)
+
+    def test_ensure_local_token(self):
+        token1, path = self.store.ensure_local_token()
+        self.assertTrue(token1.startswith("explain_"))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.store.check_token(token1), ("local", "write"))
+        # Calling again reuses the existing valid local token.
+        token2, _ = self.store.ensure_local_token()
+        self.assertEqual(token2, token1)
+        # Revoking regenerates a fresh token on next call.
+        self.store.revoke_token("local")
+        token3, _ = self.store.ensure_local_token()
+        self.assertNotEqual(token3, token1)
+        self.assertEqual(self.store.check_token(token3), ("local", "write"))
 
     def test_invalid_documents_are_rejected(self):
         def figure(doc):
@@ -357,6 +499,7 @@ class ServerTest(unittest.TestCase):
 
         # Each case breaks one thing; the rejection must name it.
         cases = {
+            "ttl": lambda d: d.update(ttl=0),
             "resolved.version": lambda d: d["resolved"].update(version=2),
             "source.version": lambda d: d["source"].pop("version"),
             "resolved.anchor.link": lambda d: d["resolved"]["anchor"].update(
@@ -427,9 +570,6 @@ class ServerTest(unittest.TestCase):
                 {"captures/extra.txt": "not referenced"}
             ),
             "captures['captures/out.txt']": lambda d: d.update(captures={}),
-            "source.anchor.gerrit.project": lambda d: d["source"]["anchor"]["gerrit"].update(
-                project="chromium/src"
-            ),
             # Line numbers the viewer would loop over.
             "resolved.sections[0].blocks[1].notes[0].anchors[0]": lambda d: figure(d)["notes"][0][
                 "anchors"
@@ -441,14 +581,15 @@ class ServerTest(unittest.TestCase):
         for path, breaks in cases.items():
             bad = payload()
             breaks(bad)
-            response, data = self.push(bad)
+            response, data = self.create(bad)
             self.assertEqual(response.status, 422, path)
             details = json.loads(data)["details"]
             self.assertTrue(any(f": {path}:" in d for d in details), (path, details))
-        self.assertEqual(self.push("{not json")[0].status, 400)
-        self.assertEqual(self.push("[" * 100000)[0].status, 400)
+        self.assertEqual(self.create("{not json")[0].status, 400)
+        self.assertEqual(self.create("[" * 100000)[0].status, 400)
         self.assertEqual(self.store.list(), [])
-        self.assertEqual(check_push(payload(), ("v8", "1", "1")), [])
+        self.assertEqual(check_push(payload()), [])
+        self.assertEqual(check_push(anchorless_payload()), [])
 
     def test_huge_line_numbers_are_rejected_quickly(self):
         bad = payload()
@@ -456,14 +597,14 @@ class ServerTest(unittest.TestCase):
         figure["panes"][0]["segments"][0]["end"] = 999999999
         figure["notes"][0]["anchors"][0].update(start=1, end=999999999)
         started = time.monotonic()
-        problems = check_push(bad, ("v8", "1", "1"))
+        problems = check_push(bad)
         self.assertLess(time.monotonic() - started, 0.5)
         self.assertEqual(len(problems), 2)
 
     def test_oversized_push_is_rejected(self):
         # The server answers from the headers alone, so do not send the body.
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
-        conn.putrequest("PUT", "/api/docs/v8/1/1")
+        conn.putrequest("POST", "/api/docs")
         conn.putheader("Authorization", f"Bearer {self.write}")
         conn.putheader("Content-Length", str(9 * 1024 * 1024))
         conn.endheaders()
@@ -472,24 +613,23 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.store.list(), [])
 
     def test_document_ids(self):
-        for path in (
-            "/api/docs/v8/1/..",
-            "/api/docs/V8/1/1",
-            "/api/docs/v8/a%2Fb/1",
-            "/api/docs/v8/.hidden/1",
-            "/api/docs/v8/1/0",
-            "/api/docs/v8/01/1",
-            "/api/docs/v8/1",
-            "/api/docs/v8/1/1/1",
+        for bad in (
+            "/api/docs/..",
+            "/api/docs/SHORT",
+            "/api/docs/UPPERCASE123",
+            "/api/docs/a%2Fb1234567",
+            "/api/docs/.hidden12345",
+            "/api/docs/v8/1/1",
         ):
-            self.assertEqual(self.push(path=path)[0].status, 404, path)
-        self.assertFalse(valid_key(("v8", "..", "1")))
-        self.assertFalse(valid_key(("..", "1", "1")))
-        self.assertFalse(valid_key(("v8", "1")))
-        self.assertTrue(valid_key(("v8", "8871610", "7")))
+            self.assertEqual(self.status("PUT", bad, payload(), self.write), 404, bad)
+        self.assertFalse(valid_doc_id(".."))
+        self.assertFalse(valid_doc_id("v8/8871610/7"))
+        self.assertFalse(valid_doc_id("short"))
+        self.assertFalse(valid_doc_id("UPPER1234567"))
+        self.assertTrue(valid_doc_id("a1b2c3d4e5f6"))
 
     def test_headers(self):
-        slug = json.loads(self.push()[1])["slug"]
+        slug = json.loads(self.create()[1])["slug"]
         for path in (f"/{slug}", f"/{slug}.json", "/missing"):
             response, _ = self.request("GET", path)
             csp = response.getheader("Content-Security-Policy")
@@ -504,7 +644,8 @@ class ServerTest(unittest.TestCase):
 
     def test_host_check(self):
         server = self.start(hostname="Explain.test")
-        slug = json.loads(self.push()[1])["slug"]
+        created = json.loads(self.create()[1])
+        slug, doc_id = created["slug"], created["id"]
 
         def status(method, path, host, token=None):
             return self.status(method, path, token=token, headers={"Host": host}, server=server)
@@ -513,19 +654,24 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status("GET", f"/{slug}", "EXPLAIN.TEST"), 200)
         self.assertEqual(status("GET", f"/{slug}", "evil.example"), 421)
         self.assertEqual(status("GET", "/api/docs", "evil.example", self.read), 421)
-        self.assertEqual(status("PUT", "/api/docs/v8/1/1", "evil.example", self.write), 421)
-        self.assertEqual(status("DELETE", "/api/docs/v8/1/1", "evil.example", self.write), 421)
+        self.assertEqual(status("POST", "/api/docs", "evil.example", self.write), 421)
+        self.assertEqual(status("PUT", f"/api/docs/{doc_id}", "evil.example", self.write), 421)
+        self.assertEqual(status("DELETE", f"/api/docs/{doc_id}", "evil.example", self.write), 421)
         self.assertEqual(status("GET", "/healthz", "localhost"), 200)
 
     def test_only_known_methods(self):
-        slug = json.loads(self.push()[1])["slug"]
-        for method in ("POST", "PATCH", "OPTIONS"):
+        created = json.loads(self.create()[1])
+        slug, doc_id = created["slug"], created["id"]
+        self.assertEqual(self.status("POST", f"/{slug}"), 404)
+        self.assertEqual(self.status("POST", f"/api/docs/{doc_id}", token=self.write), 405)
+        for method in ("PATCH", "OPTIONS"):
             self.assertEqual(self.status(method, f"/{slug}"), 501, method)
-            self.assertEqual(self.status(method, "/api/docs/v8/1/1", token=self.write), 501)
+            self.assertEqual(self.status(method, f"/api/docs/{doc_id}", token=self.write), 501)
 
     def test_secret_files_are_private(self):
-        self.push()
-        for name in ("slugs.json", "tokens.json"):
+        self.create()
+        self.store.ensure_local_token()
+        for name in ("slugs.json", "tokens.json", "local.token"):
             mode = (Path(self.tmp.name) / name).stat().st_mode & 0o777
             self.assertEqual(mode, 0o600, name)
 

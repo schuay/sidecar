@@ -301,20 +301,21 @@ class ClientTest(unittest.TestCase):
         status, out, _ = run_cli("schema", "--resolved")
         self.assertIn("segments", out)
 
-    def test_document_id(self):
-        doc = document("abc")
-        self.assertEqual(operations.document_id(doc), "v8/123/2")
-        doc["anchor"]["gerrit"]["project"] = "chromium/src"
-        self.assertEqual(operations.document_id(doc), "src/123/2")
-        doc["anchor"]["gerrit"]["project"] = "Weird_Name"
-        with self.assertRaises(ExplainError):
-            operations.document_id(doc)
-        del doc["anchor"]["gerrit"]
-        with self.assertRaises(ExplainError):
-            operations.document_id(doc)
-        for bad in ("v8/123", "v8/../x", "v8/123/2/x", "V8/1/1"):
+    def test_valid_id_and_parse_duration(self):
+        self.assertEqual(operations.valid_id("abc123def456"), "abc123def456")
+        for bad in ("v8/123", "v8/123/2", "short", "UPPER1234567", "../escape123"):
             with self.assertRaises(ExplainError, msg=bad):
                 operations.valid_id(bad)
+
+        self.assertEqual(operations.parse_duration("60"), 60)
+        self.assertEqual(operations.parse_duration("10m"), 600)
+        self.assertEqual(operations.parse_duration("2h"), 7200)
+        self.assertEqual(operations.parse_duration("7d"), 7 * 86400)
+        self.assertIsNone(operations.parse_duration("none", allow_none=True))
+        self.assertIsNone(operations.parse_duration("unlimited", allow_none=True))
+        for bad in ("0", "-5m", "10w", "none", "abc", "9999999999"):
+            with self.assertRaises(ExplainError, msg=bad):
+                operations.parse_duration(bad)
 
 
 class PushTest(unittest.TestCase):
@@ -325,7 +326,7 @@ class PushTest(unittest.TestCase):
         self.commits = make_repo(self.repo)
         self.store = Store(self.root / "data")
         self.token = self.store.add_token("agent", "write")
-        self.server = make_server(self.store, "127.0.0.1", 0, hsts=False)
+        self.server = make_server(self.store, "127.0.0.1", 0, hsts=False, sweep_interval=0)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_port}"
 
@@ -342,16 +343,24 @@ class PushTest(unittest.TestCase):
         doc["sections"][0]["blocks"].append({"type": "figure", "id": "g", "panes": [capture]})
         path = write(self.root / "doc", doc)
 
-        meta, warnings = operations.push(path, self.url, self.token)
+        meta, warnings = operations.push(path, self.url, self.token, ttl=600)
         self.assertEqual(warnings, [])
-        self.assertEqual((meta["id"], meta["rev"], meta["owner"]), ("v8/123/2", 1, "agent"))
+        doc_id = meta["id"]
+        self.assertRegex(doc_id, r"^[a-z0-9]{12}$")
+        self.assertEqual((meta["rev"], meta["owner"]), (1, "agent"))
+        self.assertIsNotNone(meta["expires_at"])
 
-        stored = self.store.get(("v8", "123", "2"))
+        # Push revision 2 to the same document id.
+        meta2, _ = operations.push(path, self.url, self.token, doc_id=doc_id)
+        self.assertEqual((meta2["id"], meta2["slug"], meta2["rev"]), (doc_id, meta["slug"], 2))
+        self.assertEqual(meta2["expires_at"], meta["expires_at"])
+
+        stored = self.store.get(doc_id)
         self.assertNotIn("root", stored["source"]["anchor"])
         self.assertNotIn(str(self.repo), json.dumps(stored))
 
         pulled = self.root / "pulled"
-        operations.pull(self.url, self.token, "v8/123/2", pulled)
+        operations.pull(self.url, self.token, doc_id, pulled)
         self.assertEqual((pulled / "captures/out.txt").read_text(), "one\ntwo\n")
         again = json.loads((pulled / "walkthrough.json").read_text())
         self.assertEqual(again, {**doc, "anchor": stored["source"]["anchor"]})
@@ -362,17 +371,72 @@ class PushTest(unittest.TestCase):
         self.assertEqual(first.read_text(), second.read_text())
 
         self.assertEqual(
-            [d["id"] for d in operations.list_documents(self.url, self.token)], ["v8/123/2"]
+            [d["id"] for d in operations.list_documents(self.url, self.token)], [doc_id]
         )
-        operations.unpublish(self.url, self.token, "v8/123/2")
+        operations.unpublish(self.url, self.token, doc_id)
         self.assertEqual(operations.list_documents(self.url, self.token), [])
+
+    def test_push_local_non_gerrit_and_auto_local_token_and_gc(self):
+        # Local file walkthrough with no git commit and no Gerrit.
+        work = self.root / "local-doc"
+        work.mkdir()
+        (work / "demo.js").write_text("const x = 1;\n")
+        local_doc = {
+            "version": 1,
+            "title": "Throwaway local",
+            "lede": "Quick note.",
+            "sections": [
+                {
+                    "id": "s",
+                    "kicker": "1",
+                    "title": "Code",
+                    "blocks": [
+                        {
+                            "type": "figure",
+                            "id": "f",
+                            "panes": [{"kind": "source", "path": "demo.js", "ranges": [[1, 1]]}],
+                        }
+                    ],
+                }
+            ],
+        }
+        path = write(work, local_doc)
+
+        # CLI auto-discovers local.token for loopback when EXPLAIN_TOKEN is unset.
+        self.store.ensure_local_token()
+        env = {"EXPLAIN_DATA": str(self.root / "data"), "EXPLAIN_SERVER": self.url}
+        with mock.patch.dict(os.environ, env, clear=False):
+            os.environ.pop("EXPLAIN_TOKEN", None)
+            status, out, err = run_cli("push", str(path), "--ttl", "10m")
+            self.assertEqual(status, 0, err)
+            self.assertIn("rev 1", out)
+            self.assertIn("expires ", out)
+            status, listed, err = run_cli("list")
+            self.assertEqual(status, 0, err)
+            self.assertIn("Throwaway local", listed)
+
+            # Local token is never used for a remote (non-loopback) server.
+            status, _, err = run_cli("list", "--server", "https://remote.example")
+            self.assertEqual(status, 1)
+            self.assertIn("no token", err)
+
+        # Force-expire and sweep via `explain gc`.
+        for entry in self.store.list():
+            idx = self.root / "data/docs" / entry["id"] / "index.json"
+            data = json.loads(idx.read_text())
+            data["expires_at"] = "2020-01-01T00:00:00+00:00"
+            idx.write_text(json.dumps(data))
+        status, out, err = run_cli("gc", "--data", str(self.root / "data"))
+        self.assertEqual(status, 0, err)
+        self.assertIn("swept 1 expired document(s)", err)
+        self.assertEqual(self.store.list(), [])
 
     def test_errors_reach_the_user(self):
         path = write(self.root / "doc", document(self.commits["change"], self.repo))
         with self.assertRaisesRegex(ClientError, "401 a token is required"):
             operations.push(path, self.url, "explain_wrong")
         with self.assertRaisesRegex(ClientError, "404 not found"):
-            operations.pull(self.url, self.token, "v8/9/9", self.root / "x")
+            operations.pull(self.url, self.token, "zzzzzzzzzzzz", self.root / "x")
 
     def test_token_stays_on_the_machine_or_on_https(self):
         with self.assertRaisesRegex(ClientError, "over plain http"):
@@ -414,7 +478,7 @@ class PushTest(unittest.TestCase):
                 target = self.root / f"victim{i}"
                 with self.assertRaises(ClientError, msg=reply):
                     operations.pull(
-                        f"http://127.0.0.1:{server.server_port}", "t", "v8/123/2", target
+                        f"http://127.0.0.1:{server.server_port}", "t", "abc123def456", target
                     )
                 self.assertFalse(target.exists(), reply)
         finally:

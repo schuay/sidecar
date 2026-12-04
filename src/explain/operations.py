@@ -11,6 +11,7 @@ returned as warnings."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from . import client, page
@@ -26,11 +27,9 @@ from .document.check import (
 )
 from .document.resolve import capture_path, collect_captures
 from .document.schema import (
-    CHANGE_RE,
+    DOC_ID_RE,
     MAX_CAPTURE_BYTES,
     MAX_CAPTURES,
-    PATCHSET_RE,
-    PROJECT_RE,
     RESOLVED,
     SCHEMA_VERSION,
     SOURCE,
@@ -39,7 +38,6 @@ from .document.schema import (
     Obj,
     Problem,
     Text,
-    id_project,
     json_schema,
     validate,
 )
@@ -47,11 +45,31 @@ from .errors import CheckFailed, DocumentError, ExplainError
 
 GUIDE = Path(__file__).resolve().parent / "guide"
 DOCUMENT_NAME = "walkthrough.json"
+DURATION_RE = re.compile(r"^([1-9][0-9]*)([smhd]?)$")
+DURATION_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+MAX_TTL_SECONDS = 10**9 - 1
+
 # What `pull` expects from the server; the source is checked separately.
 PULLED = Obj(
     {"meta": Any(), "source": Any(), "captures": Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES)},
     {"resolved": Any(), "revisions": Any()},
 )
+
+
+def parse_duration(value: str, *, allow_none: bool = False) -> int | None:
+    """Parse a positive duration such as '600', '10m', '24h', or '7d' into
+    seconds. With `allow_none`, 'none' and 'unlimited' return None."""
+    cleaned = value.strip().lower()
+    if allow_none and cleaned in ("none", "unlimited"):
+        return None
+    m = DURATION_RE.match(cleaned)
+    if not m:
+        hint = "use e.g. 10m, 24h, 7d" + (", or 'none'" if allow_none else "")
+        raise ExplainError(f"bad duration {value!r}", hint)
+    seconds = int(m.group(1)) * DURATION_UNITS[m.group(2)]
+    if seconds > MAX_TTL_SECONDS:
+        raise ExplainError(f"duration too large: {value!r}")
+    return seconds
 
 
 def load(path: Path) -> tuple[dict, Path]:
@@ -166,29 +184,10 @@ def schema(resolved: bool = False) -> dict:
 
 
 def valid_id(value: str) -> str:
-    """Return `value` if it is a document id, <project>/<change>/<patchset>."""
-    parts = value.split("/")
-    ok = (
-        len(parts) == 3
-        and PROJECT_RE.match(parts[0])
-        and CHANGE_RE.match(parts[1])
-        and PATCHSET_RE.match(parts[2])
-    )
-    if not ok:
-        raise ExplainError(f"bad document id {value!r}", "expected <project>/<change>/<patchset>")
+    """Return `value` if it is a valid opaque server document id."""
+    if not isinstance(value, str) or not DOC_ID_RE.match(value):
+        raise ExplainError(f"bad document id {value!r}", "expected an id as printed by push / list")
     return value
-
-
-def document_id(doc: dict) -> str:
-    """Return the id a Gerrit walkthrough has on the server:
-    `<project>/<change>/<patchset>`, e.g. `v8/123/4`."""
-    gerrit = (doc.get("anchor") or {}).get("gerrit")
-    if not gerrit:
-        raise ExplainError(
-            "document has no anchor.gerrit",
-            "pushing non-Gerrit walkthroughs requires opaque store ids (planned)",
-        )
-    return valid_id(f"{id_project(gerrit['project'])}/{gerrit['number']}/{gerrit['patchset']}")
 
 
 def _strip_local_anchor(doc: dict) -> dict:
@@ -202,19 +201,32 @@ def _strip_local_anchor(doc: dict) -> dict:
 
 
 def push(
-    path: Path, server: str, token: str, repo: str | None = None
+    path: Path,
+    server: str,
+    token: str,
+    repo: str | None = None,
+    *,
+    doc_id: str | None = None,
+    ttl: int | None = None,
 ) -> tuple[dict, list[Problem]]:
-    """Check, resolve and store a document on the server as a new revision.
-    The source document and its captures travel along, so that another agent
-    can pull, edit and push again. Returns the server's reply and warnings.
+    """Check, resolve and store a document on the server.
 
-    Only the token that first pushed a document can push to it again; other
-    tokens get an error."""
+    Without `doc_id`, creates a new document (rev 1) with a server-assigned
+    opaque id and slug. With `doc_id`, pushes a new revision to that existing
+    document (owner only). Optional `ttl` requests expiry in seconds; the
+    server owns retention policy and clamping."""
     doc, base, resolved, warnings = prepare(path, repo)
-    name = document_id(doc)
     source = _strip_local_anchor(doc)
-    payload = {"source": source, "captures": collect_captures(doc, base), "resolved": resolved}
-    return client.put(server, token, name, payload), warnings
+    payload: dict = {
+        "source": source,
+        "captures": collect_captures(doc, base),
+        "resolved": resolved,
+    }
+    if ttl is not None:
+        payload["ttl"] = ttl
+    if doc_id is None:
+        return client.post(server, token, payload), warnings
+    return client.put(server, token, valid_id(doc_id), payload), warnings
 
 
 def _check_pulled(stored) -> None:

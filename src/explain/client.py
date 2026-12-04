@@ -84,10 +84,16 @@ def _expect(reply, fields: dict, what: str):
     return reply
 
 
+def post(server: str, token: str, payload: dict) -> dict:
+    body = json.dumps(payload, ensure_ascii=False).encode()
+    reply = _request("POST", _url(server, ""), token, body)
+    return _expect(reply, {"id": str, "path": str, "rev": int}, "push")
+
+
 def put(server: str, token: str, doc_id: str, payload: dict) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode()
     reply = _request("PUT", _url(server, f"/{doc_id}"), token, body)
-    return _expect(reply, {"path": str, "rev": int}, "push")
+    return _expect(reply, {"id": str, "path": str, "rev": int}, "push")
 
 
 def get(server: str, token: str, doc_id: str, rev: int | None = None) -> dict:

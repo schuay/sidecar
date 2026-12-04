@@ -29,7 +29,6 @@ from .schema import (
     RESOLVED,
     SOURCE,
     Problem,
-    id_project,
     validate,
 )
 
@@ -411,9 +410,8 @@ def check_repo(
     return problems, (None if errors(problems) else resolved)
 
 
-def check_push(payload, key: tuple[str, str, str]) -> list[Problem]:
-    """Check a payload pushed to the document `key`, (project, change,
-    patchset). Returns errors only."""
+def check_push(payload) -> list[Problem]:
+    """Check a payload pushed to the server. Returns errors only."""
     problems: list[Problem] = []
     validate(PUSH, payload, "", problems)
     if problems:
@@ -426,46 +424,14 @@ def check_push(payload, key: tuple[str, str, str]) -> list[Problem]:
     source_anchor = payload["source"].get("anchor") or {}
     if "root" in source_anchor:
         problems.append(Problem("error", "source.anchor.root", "local paths must not be pushed"))
-    # Until opaque store ids replace <project>/<change>/<patchset>, the pushed
-    # document must carry matching Gerrit coordinates.
-    gerrit = source_anchor.get("gerrit")
-    if not gerrit:
-        problems.append(
-            Problem(
-                "error",
-                "source.anchor.gerrit",
-                f"missing; the document is {'/'.join(key)}",
-            )
-        )
-    else:
-        found = (id_project(gerrit["project"]), str(gerrit["number"]), str(gerrit["patchset"]))
-        for field, value, expected in zip(
-            ("project", "number", "patchset"), found, key, strict=True
-        ):
-            if value != expected:
-                problems.append(
-                    Problem(
-                        "error",
-                        f"source.anchor.gerrit.{field}",
-                        f"is {gerrit[field]}, but the document is {'/'.join(key)}",
-                    )
-                )
+    if "commit" in source_anchor:
         resolved_anchor = payload["resolved"].get("anchor") or {}
-        if resolved_anchor.get("commit") != source_anchor.get("commit"):
+        if resolved_anchor.get("commit") != source_anchor["commit"]:
             problems.append(
                 Problem(
                     "error",
                     "resolved.anchor.commit",
                     "does not match source.anchor.commit",
-                )
-            )
-        expected_label = f"CL {gerrit['number']} · PS{gerrit['patchset']}"
-        if resolved_anchor.get("label") != expected_label:
-            problems.append(
-                Problem(
-                    "error",
-                    "resolved.anchor.label",
-                    f"is {resolved_anchor.get('label')!r}, expected {expected_label!r}",
                 )
             )
     # Captures are only what the source document references; `pull` writes

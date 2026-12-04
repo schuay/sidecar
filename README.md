@@ -29,10 +29,20 @@ With a server:
 
 ```sh
 export EXPLAIN_SERVER=https://explain.example.org EXPLAIN_TOKEN=explain_...
-uv run explain push work/walkthrough.json   # prints the page address
+uv run explain push work/walkthrough.json               # prints page address and id
+uv run explain push work/walkthrough.json --id <id>     # push a new revision
+uv run explain push work/walkthrough.json --ttl 10m     # throwaway artifact
 uv run explain list
-uv run explain pull v8/8871610/7 work/      # to edit and push again, or start the next patchset
-uv run explain unpublish v8/8871610/7
+uv run explain pull <id> work/
+uv run explain unpublish <id>
+```
+
+Or run a local server (loopback, auto-managed token, 24h default TTL):
+
+```sh
+uv run explain serve --local
+export EXPLAIN_SERVER=http://127.0.0.1:8080
+uv run explain push work/walkthrough.json
 ```
 
 ## Serve

@@ -1,9 +1,12 @@
 # Server
 
 Stores pushed walkthroughs and serves the viewer. Standard library only, no
-git access: agents resolve documents locally and push the result.
+git access and no Gerrit awareness: agents resolve documents locally and push
+the result.
 
 ## Running
+
+Hosted:
 
 ```sh
 explain serve --data data --hostname explain.example.org
@@ -13,32 +16,55 @@ explain token list
 explain token revoke review-agent
 ```
 
-State lives in `--data` (default `$EXPLAIN_DATA`, else `./data`). Token
-commands edit files there and take effect on a running server. `--hostname`
-(or `$EXPLAIN_HOSTNAME`) refuses requests for any other host name. Over
-plain http, add `--no-hsts`.
+Local (loopback-only, no HSTS, 24h default TTL, auto-managed `local.token`):
 
-## Documents
+```sh
+explain serve --local --port 8080
+export EXPLAIN_SERVER=http://127.0.0.1:8080
+explain push work/walkthrough.json --ttl 10m
+```
 
-A document describes one patchset of one change and is named
-`<project>/<change>/<patchset>`, e.g. `v8/8871610/7`. The server checks that
-the pushed content describes that change and patchset. A newer patchset is a
-new document with its own page.
+State lives in `--data` (default `$EXPLAIN_DATA`, else `./data`, or
+`~/.local/share/explain/local` with `--local`). Token commands edit files
+there and take effect on a running server. `--hostname` (or
+`$EXPLAIN_HOSTNAME`) refuses requests for any other host name. Over plain
+http, add `--no-hsts`.
 
-Each push stores a new revision; pages show the latest. The token that first
-pushes a document owns it: only the owner can push to it or delete it. Any
-token can read it. A token's name is its identity, so a token reissued under
-the same name keeps its documents.
+## Documents and retention
+
+Each created document gets two opaque identifiers from the server:
+
+- `id`: 12 random lowercase alphanumerics, used under `/api/docs/<id>` (logged).
+- `slug`: 12 random lowercase letters (about 56 bits), used under `/<slug>`
+  (secret, never logged, retired on delete or expiry).
+
+`POST /api/docs` creates revision 1; `PUT /api/docs/<id>` pushes a new
+revision to an existing document. The token that creates a document owns it:
+only the owner can push revisions to it or delete it. Any token can read it. A
+token's name is its identity, so a token reissued under the same name keeps
+its documents.
+
+Retention belongs to the store, not the document schema:
+
+- Pushes may include an optional `ttl` (seconds; `--ttl 10m`, `24h`, `7d`).
+- The server applies `--default-ttl` (unlimited by default, 24h with
+  `--local`) and optional `--max-ttl`, recording `expires_at` (ISO UTC or
+  `null`) in `meta`. `PUT` without `ttl` preserves the existing expiry.
+- `expires_at` is exposed in both API responses and public `/<slug>.json`.
+- A periodic sweep (`--sweep-interval`, default 60s) and `explain gc` delete
+  expired documents and retire their slugs. There is no read-path 404 past
+  `expires_at` (retention is not a security boundary).
 
 ## Routes
 
 | Request | Access | |
 |---|---|---|
 | `GET /<slug>` | public | The page. |
-| `GET /<slug>.json[?rev=N]` | public | What the page shows, with revision number and time. |
-| `PUT /api/docs/<id>` | owner's write token | Store a new revision. Returns `id`, `slug`, `path`, `rev`, `owner`. |
-| `GET /api/docs/<id>[?rev=N]` | any token | Stored revision: `source`, `captures`, `resolved`, `meta`. |
-| `GET /api/docs` | any token | Documents with their slugs and owners. |
+| `GET /<slug>.json[?rev=N]` | public | What the page shows, with `rev`, `pushed_at` and `expires_at`. |
+| `POST /api/docs` | write token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`. |
+| `PUT /api/docs/<id>` | owner's write token | Store a new revision on an existing document. |
+| `GET /api/docs/<id>[?rev=N]` | any token | Stored revision: `source`, `captures`, `resolved`, `meta`, `revisions`. |
+| `GET /api/docs` | any token | Documents with their ids, slugs, owners, labels and expiry. |
 | `DELETE /api/docs/<id>` | owner's write token | Remove the document and retire its slug. |
 
 Tokens are sent as `Authorization: Bearer <token>`.
@@ -48,21 +74,23 @@ Tokens are sent as `Authorization: Bearer <token>`.
 A page is public to whoever knows its address. The slug is the only thing
 protecting it:
 
-- Slugs are 12 random letters (about 56 bits), assigned on first push.
+- Slugs are 12 random letters (about 56 bits), assigned on creation.
 - Nothing lists or links pages. `/` is a 404, the served HTML is the same
   for every slug, and the document list needs a token.
 - Slugs stay out of the server log (it records request targets only for API
   and static routes), out of `Referer` headers (`Referrer-Policy:
   no-referrer`) and out of search engines (noindex, `robots.txt`).
-- Unpublishing retires an address. A later push gets a new one.
+- Unpublishing or expiry sweeps retire an address; slugs are never reused.
 
 Whoever receives an address can read the page, and chat clients that preview
 links will fetch it. Do not push walkthroughs of changes that must stay
 restricted.
 
 The API requires a bearer token on every request: 256 bit, stored hashed,
-revocable, read or write. The public JSON omits the agent-side document, the
-captures and the owner.
+revocable, read or write. Local mode uses the same bearer auth with an
+auto-managed `0600 local.token` file that clients only read for loopback
+servers. The public JSON omits the agent-side document, the captures and the
+owner.
 
 Pushed documents are untrusted. The server accepts only the shape the viewer
 expects, with size bounds and https-only links. The viewer escapes all text.

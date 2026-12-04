@@ -3,9 +3,11 @@
 
 """HTTP server: stores pushed walkthroughs and serves the viewer.
 
-- /api/ is for agents and requires a bearer token on every request. Agents
-  address a document by <project>/<change>/<patchset>. Any token can read;
-  only the token that first pushed a document can push to it or delete it.
+- /api/ is for agents and requires a bearer token on every request.
+  - POST /api/docs creates a new document (rev 1) with an opaque server id.
+  - PUT /api/docs/<id> pushes a new revision to an existing document (owner only).
+  - GET /api/docs and GET /api/docs/<id> read stored documents (any token).
+  - DELETE /api/docs/<id> removes a document and retires its slug (owner only).
 - Pages are public to whoever knows the slug: /<slug> is the viewer and
   /<slug>.json the document it shows. There is no listing and nothing links
   to a slug, so a page is found only by being told its address.
@@ -17,17 +19,20 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .. import page
 from ..document.check import check_push
-from .store import Key, NotOwner, Store, valid_key
+from .store import NotOwner, Store, valid_doc_id
 
 MAX_PUSH_BYTES = 8 * 1024 * 1024
 MAX_REPORTED_PROBLEMS = 20
 SOCKET_TIMEOUT_SECONDS = 30
+DEFAULT_SWEEP_INTERVAL_SECONDS = 60.0
 STATIC = {
     "ui.css": ("text/css; charset=utf-8", page.ui_css),
     "host.css": ("text/css; charset=utf-8", page.host_css),
@@ -48,7 +53,7 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
-DOC_API_RE = re.compile(r"^/api/docs/([^/]+)/([^/]+)/([^/]+)$")
+DOC_API_RE = re.compile(r"^/api/docs/([^/]+)$")
 PAGE_RE = re.compile(r"^/([a-z]+)(\.json)?$")
 LOGGED_PATHS = {"/healthz", "/robots.txt", "/api/docs"}
 LOGGED_PREFIXES = ("/api/docs/", "/static/")
@@ -56,6 +61,7 @@ LOGGED_PREFIXES = ("/api/docs/", "/static/")
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    default_request_version = "HTTP/1.1"
     server_version = "explain"
     sys_version = ""
     timeout = SOCKET_TIMEOUT_SECONDS
@@ -137,9 +143,9 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return auth[0]
 
-    def doc_key(self) -> Key | None:
+    def doc_id(self) -> str | None:
         m = DOC_API_RE.match(urlsplit(self.path).path)
-        return m.groups() if m and valid_key(m.groups()) else None
+        return m.group(1) if m and valid_doc_id(m.group(1)) else None
 
     @staticmethod
     def parse_rev(query: dict) -> tuple[bool, int | None]:
@@ -149,6 +155,29 @@ class Handler(BaseHTTPRequestHandler):
         if not rev.isdecimal() or len(rev) > 9:
             return False, None
         return True, int(rev)
+
+    def read_push_payload(self) -> dict | None:
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self.refuse(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
+            return None
+        if not 0 <= length <= MAX_PUSH_BYTES:
+            self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large")
+            return None
+        try:
+            payload = json.loads(self.rfile.read(length))
+        except (ValueError, RecursionError):
+            self.reply_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
+            return None
+        problems = check_push(payload)
+        if problems:
+            details = [str(p) for p in problems[:MAX_REPORTED_PROBLEMS]]
+            self.reply_json(
+                HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid document", "details": details}
+            )
+            return None
+        return payload
 
     # --- Routing -----------------------------------------------------------
 
@@ -196,7 +225,11 @@ class Handler(BaseHTTPRequestHandler):
         self.reply_json(
             HTTPStatus.OK,
             {
-                "meta": {"rev": doc["meta"]["rev"], "pushed_at": doc["meta"]["pushed_at"]},
+                "meta": {
+                    "rev": doc["meta"]["rev"],
+                    "pushed_at": doc["meta"]["pushed_at"],
+                    "expires_at": doc["meta"].get("expires_at"),
+                },
                 "resolved": doc["resolved"],
             },
         )
@@ -206,13 +239,30 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if path == "/api/docs":
             return self.reply_json(HTTPStatus.OK, {"docs": self.store.list()})
-        key = self.doc_key()
+        target = self.doc_id()
         ok, rev = self.parse_rev(query)
-        doc = self.store.get(key, rev) if key and ok else None
+        doc = self.store.get(target, rev) if target and ok else None
         if doc is None:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        doc["revisions"] = self.store.revisions(key)
+        doc["revisions"] = self.store.revisions(target)
         self.reply_json(HTTPStatus.OK, doc)
+
+    def do_POST(self) -> None:
+        if not self.host_allowed():
+            return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
+        path = urlsplit(self.path).path
+        if not path.startswith("/api/"):
+            return self.not_found()
+        name = self.authorize(write=True)
+        if name is None:
+            return None
+        if path != "/api/docs":
+            return self.refuse(HTTPStatus.METHOD_NOT_ALLOWED, "method not allowed")
+        payload = self.read_push_payload()
+        if payload is None:
+            return None
+        meta = self.store.create(payload, pushed_by=name, ttl=payload.get("ttl"))
+        self.reply_json(HTTPStatus.CREATED, {**meta, "path": f"/{meta['slug']}"})
 
     def do_PUT(self) -> None:
         if not self.host_allowed():
@@ -220,33 +270,24 @@ class Handler(BaseHTTPRequestHandler):
         name = self.authorize(write=True)
         if name is None:
             return None
-        key = self.doc_key()
-        if key is None:
+        target = self.doc_id()
+        if target is None:
             return self.refuse(HTTPStatus.NOT_FOUND, "not found")
         # Checked again under the store's lock; this avoids reading the body.
-        owner = self.store.owner(key)
-        if owner not in (None, name):
+        owner = self.store.owner(target)
+        if owner is None:
+            return self.refuse(HTTPStatus.NOT_FOUND, "not found")
+        if owner != name:
             return self.refuse(HTTPStatus.FORBIDDEN, f"the document belongs to {owner}")
+        payload = self.read_push_payload()
+        if payload is None:
+            return None
         try:
-            length = int(self.headers.get("Content-Length", ""))
-        except ValueError:
-            return self.refuse(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
-        if not 0 <= length <= MAX_PUSH_BYTES:
-            return self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large")
-        try:
-            payload = json.loads(self.rfile.read(length))
-        except (ValueError, RecursionError):
-            return self.reply_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
-        problems = check_push(payload, key)
-        if problems:
-            details = [str(p) for p in problems[:MAX_REPORTED_PROBLEMS]]
-            return self.reply_json(
-                HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid document", "details": details}
-            )
-        try:
-            meta = self.store.put(key, payload, pushed_by=name)
+            meta = self.store.update(target, payload, pushed_by=name, ttl=payload.get("ttl"))
         except NotOwner as e:
             return self.reply_json(HTTPStatus.FORBIDDEN, {"error": str(e)})
+        if meta is None:
+            return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         self.reply_json(HTTPStatus.CREATED, {**meta, "path": f"/{meta['slug']}"})
 
     def do_DELETE(self) -> None:
@@ -255,19 +296,61 @@ class Handler(BaseHTTPRequestHandler):
         name = self.authorize(write=True)
         if name is None:
             return None
-        key = self.doc_key()
+        target = self.doc_id()
         try:
-            deleted = key is not None and self.store.delete(key, deleted_by=name)
+            deleted = target is not None and self.store.delete(target, deleted_by=name)
         except NotOwner as e:
             return self.reply_json(HTTPStatus.FORBIDDEN, {"error": str(e)})
         if not deleted:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        self.reply_json(HTTPStatus.OK, {"deleted": "/".join(key)})
+        self.reply_json(HTTPStatus.OK, {"deleted": target})
+
+
+class ExplainServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer with an optional background retention sweeper."""
+
+    def __init__(self, address, handler, store: Store, sweep_interval: float):
+        super().__init__(address, handler)
+        self.daemon_threads = True
+        self._store = store
+        self._sweep_stop = threading.Event()
+        self._sweep_thread: threading.Thread | None = None
+        if sweep_interval > 0:
+            self._sweep_thread = threading.Thread(
+                target=self._sweep_loop, args=(sweep_interval,), daemon=True
+            )
+            self._sweep_thread.start()
+
+    def _sweep_loop(self, interval: float) -> None:
+        while not self._sweep_stop.wait(interval):
+            try:
+                self._store.sweep()
+            except (OSError, ValueError) as e:
+                print(f"sweep error: {e}", file=sys.stderr)
+
+    def _stop_sweeper(self) -> None:
+        self._sweep_stop.set()
+        if self._sweep_thread is not None and self._sweep_thread.is_alive():
+            self._sweep_thread.join(timeout=2)
+
+    def shutdown(self) -> None:
+        self._sweep_stop.set()
+        super().shutdown()
+        self._stop_sweeper()
+
+    def server_close(self) -> None:
+        self._stop_sweeper()
+        super().server_close()
 
 
 def make_server(
-    store: Store, host: str, port: int, hostname: str | None = None, hsts: bool = True
-) -> ThreadingHTTPServer:
+    store: Store,
+    host: str,
+    port: int,
+    hostname: str | None = None,
+    hsts: bool = True,
+    sweep_interval: float = DEFAULT_SWEEP_INTERVAL_SECONDS,
+) -> ExplainServer:
     handler = type(
         "BoundHandler",
         (Handler,),
@@ -277,6 +360,4 @@ def make_server(
             "hsts": hsts,
         },
     )
-    server = ThreadingHTTPServer((host, port), handler)
-    server.daemon_threads = True
-    return server
+    return ExplainServer((host, port), handler, store, sweep_interval)

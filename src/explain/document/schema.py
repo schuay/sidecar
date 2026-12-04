@@ -19,16 +19,7 @@ SCHEMA_VERSION = 1
 
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 LINK_UNSAFE_RE = re.compile(r"[\s\"'<>\\]")
-# A document's name on the server is <project>/<change>/<patchset>.
-PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-CHANGE_RE = re.compile(r"^[1-9][0-9]{0,8}$")
-PATCHSET_RE = CHANGE_RE
-
-
-def id_project(gerrit_project: str) -> str:
-    """Return the project part of a document id: the last part of the Gerrit
-    project, lowercased (v8/v8 gives v8)."""
-    return gerrit_project.rsplit("/", 1)[-1].lower()
+DOC_ID_RE = re.compile(r"^[a-z0-9]{8,24}$")
 
 
 ROLES = ("core", "support", "mechanical", "test")
@@ -276,7 +267,10 @@ SOURCE = document_spec(resolved=False)
 RESOLVED = document_spec(resolved=True)
 PUSH = Obj(
     {"source": Any(), "resolved": RESOLVED},
-    {"captures": Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES, key_limit=200)},
+    {
+        "captures": Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES, key_limit=200),
+        "ttl": Int(minimum=1),
+    },
 )
 
 

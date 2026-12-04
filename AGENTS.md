@@ -78,8 +78,9 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
   to pages, or put a slug in served HTML. See `docs/server.md`.
 - Everything under `/api/` requires a token. Public routes return only what
   the viewer shows. Only a document's owner can change it.
-- A document describes one patchset. Do not let a push change which change
-  or patchset a document describes.
+- Store identity and retention live outside the document schema: opaque
+  server-assigned ids are separate from secret slugs, and expiry is enforced
+  by sweeps rather than read-path 404s.
 - New front ends call `operations.py`, not the CLI or the modules below it.
 - New source files start with the copyright and SPDX lines.
 
