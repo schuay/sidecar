@@ -57,8 +57,8 @@ def _blocks(blocks: list, out: list[str], code: bool, indent: str) -> None:
 
 
 def _figure(block: dict, out: list[str], code: bool, indent: str) -> None:
-    title = f" {block['title']}" if "title" in block else ""
-    out.append(f"{indent}-- figure #{block['id']}:{title}")
+    title = f": {block['title']}" if "title" in block else ""
+    out.append(f"{indent}-- figure #{block['id']}{title}")
     if "caption" in block:
         out.append(f"{indent}   {block['caption']}")
     notes = block.get("notes", [])

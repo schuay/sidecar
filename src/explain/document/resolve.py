@@ -187,13 +187,29 @@ def closest(candidates, landmark: str) -> str:
     return f"closest is line {best}: {best_text.strip()[:100]!r}"
 
 
+def removed_line_hint(pane: dict, landmark: str) -> str:
+    """Return a hint if `landmark` matches a removed line in a resolved pane.
+    Removed lines have no line number, so anchors cannot point at them."""
+    for segment in pane["segments"]:
+        matched = False
+        for row in segment["rows"]:
+            if row["t"] == "del":
+                matched = matched or matches(row["text"], landmark)
+            elif matched:
+                return (
+                    "it matches a removed line, which cannot be anchored; anchor line "
+                    f"{row['n']}, which the removed lines precede"
+                )
+    return ""
+
+
 def closest_line(lines: list[str], landmark: str, lo: int, hi: int) -> str:
     """Return a hint for a landmark that was not found in lines [lo, hi]."""
     for n in range(1, lo):
         if matches(lines[n - 1], landmark):
             return (
                 f"it is at line {n}, before the search start {lo}; ranges must be in "
-                "file order, and an end is searched after its start"
+                "file order, and an end is searched from its start"
             )
     return closest(((n, lines[n - 1]) for n in range(lo, hi + 1)), landmark)
 
@@ -237,8 +253,7 @@ class _Resolver:
         cursor = 1
         for i, (start_spec, end_spec) in enumerate(ranges):
             start = self.locate(lines, start_spec, cursor, f"{path}[{i}][0]")
-            end_lo = start if isinstance(end_spec, int) else start + 1
-            end = self.locate(lines, end_spec, end_lo, f"{path}[{i}][1]")
+            end = self.locate(lines, end_spec, start, f"{path}[{i}][1]")
             resolved.append((start, end))
             cursor = end + 1
         return resolved
@@ -305,7 +320,9 @@ class _Resolver:
                     shown = ", ".join(f"{s['start']}-{s['end']}" for s in pane["segments"])
                     hint = f"the pane shows lines {shown}"
                 else:
-                    hint = closest(((n, t) for n, t in numbered if n >= after), landmark)
+                    hint = removed_line_hint(pane, landmark) or closest(
+                        ((n, t) for n, t in numbered if n >= after), landmark
+                    )
                 raise ResolveError(f"{landmark!r} not found in the pane", hint, where)
             if len(hits) > 1 and where.endswith(".from"):
                 self.warn(

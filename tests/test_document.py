@@ -266,6 +266,25 @@ class ResolveTest(unittest.TestCase):
             "closest is line 2", found["sections[0].blocks[1].notes[0].anchors[0].from"].hint
         )
 
+    def test_anchoring_a_removed_line_is_explained(self):
+        notes = [{"text": "n", "anchors": [{"pane": 0, "from": "return 1;"}]}]
+        pane = {"kind": "source", "path": "src/a.cc", "removed": True, "ranges": [[1, 3]]}
+        problems, _ = self.check(
+            document(self.commits["change"], blocks=[self.figure(pane, notes)])
+        )
+        hint = problems_at(problems)["sections[0].blocks[0].notes[0].anchors[0].from"].hint
+        self.assertEqual(
+            hint,
+            "it matches a removed line, which cannot be anchored; anchor line 2, "
+            "which the removed lines precede",
+        )
+
+    def test_a_text_range_can_be_one_line(self):
+        pane = {"kind": "source", "path": "src/a.cc", "ranges": [["return 2", "return 2"]]}
+        resolved = self.resolve(document(self.commits["change"], blocks=[self.figure(pane)]))
+        segment = resolved["sections"][0]["blocks"][0]["panes"][0]["segments"][0]
+        self.assertEqual((segment["start"], segment["end"]), (6, 6))
+
     def test_out_of_order_ranges_are_explained(self):
         pane = {"kind": "source", "path": "src/a.cc", "ranges": [["int b()", "^}"], ["int  a", 3]]}
         problems, _ = self.check(document(self.commits["change"], blocks=[self.figure(pane)]))

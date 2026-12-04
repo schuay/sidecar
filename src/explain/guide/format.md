@@ -50,7 +50,8 @@ default from the file suffix).
 - `^text`, which the line must start with.
 
 Ranges are searched in file order: each starts after the previous one ends,
-and an end given as text is searched after its start.
+and its end is searched from its start line, so `["text", "text"]` is one
+line.
 
 ## Notes
 
