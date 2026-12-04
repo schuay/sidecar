@@ -35,7 +35,7 @@ a { color: inherit; }
 .rail .cl .rev { font-weight: 500; letter-spacing: .04em; text-transform: none; }
 .rail nav { display: flex; flex-direction: column; gap: 1px; }
 .rail nav a {
-  display: grid; grid-template-columns: 58px 1fr; align-items: baseline;
+  display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: baseline;
   padding: 6px 0 6px 12px; margin-left: -13px;
   border-left: 2px solid transparent;
   text-decoration: none; font-size: 13.5px; line-height: 1.35; color: var(--ex-ink-2);
@@ -61,6 +61,6 @@ main { padding: 64px clamp(28px, 4.2vw, 76px) 140px; min-width: 0; }
 .load-error { margin-top: 20vh; text-align: center; color: var(--ex-muted); font-size: 17px; }
 
 @media (max-width: 1180px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { display: none; }
 }
