@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """Client side of the server API: push a walkthrough, pull one back."""
 
 from __future__ import annotations
@@ -7,7 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .resolve import capture_path, collect_captures, resolve
+from .document.resolve import capture_path, collect_captures, resolve
 
 
 class ClientError(Exception):
@@ -24,10 +27,15 @@ def default_id(doc: dict) -> str:
 
 
 def _request(method: str, url: str, token: str, body: bytes | None = None) -> dict:
-    request = urllib.request.Request(url, data=body, method=method, headers={
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-    })
+    request = urllib.request.Request(
+        url,
+        data=body,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.loads(response.read())
@@ -43,8 +51,9 @@ def _request(method: str, url: str, token: str, body: bytes | None = None) -> di
         raise ClientError(f"{method} {url}: {e.reason}") from None
 
 
-def push(server: str, token: str, document: Path, repo: str | None = None,
-         doc_id: str | None = None) -> dict:
+def push(
+    server: str, token: str, document: Path, repo: str | None = None, doc_id: str | None = None
+) -> dict:
     """Resolve `document` locally and store it on the server as a new
     revision. The unresolved document and its capture files travel along so
     that another agent can pull, edit and re-resolve."""
@@ -71,8 +80,7 @@ def unpublish(server: str, token: str, doc_id: str) -> None:
     _request("DELETE", f"{server.rstrip('/')}/api/docs/{doc_id}", token)
 
 
-def pull(server: str, token: str, doc_id: str, target: Path,
-         rev: int | None = None) -> dict:
+def pull(server: str, token: str, doc_id: str, target: Path, rev: int | None = None) -> dict:
     """Fetch a stored walkthrough and write its unresolved document and
     capture files into `target`."""
     url = f"{server.rstrip('/')}/api/docs/{doc_id}"
@@ -85,5 +93,6 @@ def pull(server: str, token: str, doc_id: str, target: Path,
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     (target / "walkthrough.json").write_text(
-        json.dumps(stored["source"], ensure_ascii=False, indent=2) + "\n")
+        json.dumps(stored["source"], ensure_ascii=False, indent=2) + "\n"
+    )
     return stored["meta"]

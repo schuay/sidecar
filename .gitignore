@@ -1,3 +1,13 @@
-dist/
+.venv/
 __pycache__/
-data/
+*.egg-info/
+.ruff_cache/
+
+# Build output of `explain build`.
+/dist/
+
+# Server state: documents, slugs and token hashes.
+/data/
+
+# There are no runtime dependencies to pin. `uv sync` regenerates it.
+/uv.lock

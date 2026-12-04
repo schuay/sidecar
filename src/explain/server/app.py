@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """HTTP server: stores pushed walkthroughs and serves the viewer.
 
 - /api/ is for agents and requires a bearer token on every request. Agents
@@ -17,8 +20,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import page
-from .schema import validate_push
+from .. import page
+from ..document.validate import validate_push
 from .store import Store, valid_id
 
 MAX_PUSH_BYTES = 8 * 1024 * 1024
@@ -32,7 +35,8 @@ SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; "
         "connect-src 'self'; img-src 'self'; form-action 'none'; "
-        "base-uri 'none'; frame-ancestors 'none'"),
+        "base-uri 'none'; frame-ancestors 'none'"
+    ),
     "X-Content-Type-Options": "nosniff",
     # Keeps the slug out of the Referer header of outgoing links.
     "Referrer-Policy": "no-referrer",
@@ -60,9 +64,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- Plumbing ----------------------------------------------------------
 
-    def reply(self, status: int, body: bytes | str = b"",
-              content_type: str = "text/plain; charset=utf-8",
-              headers: dict | None = None) -> None:
+    def reply(
+        self,
+        status: int,
+        body: bytes | str = b"",
+        content_type: str = "text/plain; charset=utf-8",
+        headers: dict | None = None,
+    ) -> None:
         if isinstance(body, str):
             body = body.encode()
         self.send_response(status)
@@ -78,8 +86,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def reply_json(self, status: int, value) -> None:
-        self.reply(status, json.dumps(value, ensure_ascii=False),
-                   "application/json; charset=utf-8")
+        self.reply(status, json.dumps(value, ensure_ascii=False), "application/json; charset=utf-8")
 
     def not_found(self) -> None:
         self.reply(HTTPStatus.NOT_FOUND, "not found\n")
@@ -96,8 +103,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def host_allowed(self) -> bool:
         # Host names are case-insensitive, and browsers send them lowercased.
-        return (self.hostname is None
-                or self.headers.get("Host", "").lower() == self.hostname.lower())
+        return (
+            self.hostname is None or self.headers.get("Host", "").lower() == self.hostname.lower()
+        )
 
     def bearer(self) -> tuple[str, str] | None:
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
@@ -144,11 +152,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/robots.txt":
             return self.reply(HTTPStatus.OK, "User-agent: *\nDisallow: /\n")
         if path.startswith("/static/"):
-            name = path[len("/static/"):]
+            name = path[len("/static/") :]
             if name not in STATIC:
                 return self.not_found()
-            return self.reply(HTTPStatus.OK, (page.VIEWER / name).read_bytes(),
-                              STATIC[name], {"Cache-Control": "no-cache"})
+            return self.reply(
+                HTTPStatus.OK,
+                (page.VIEWER / name).read_bytes(),
+                STATIC[name],
+                {"Cache-Control": "no-cache"},
+            )
         self.get_page(path, query)
 
     do_HEAD = do_GET
@@ -160,22 +172,24 @@ class Handler(BaseHTTPRequestHandler):
         if target is None:
             return self.not_found()
         if not m.group(2):
-            return self.reply(HTTPStatus.OK, page.viewer_page(),
-                              "text/html; charset=utf-8")
+            return self.reply(HTTPStatus.OK, page.viewer_page(), "text/html; charset=utf-8")
         ok, rev = self.parse_rev(query)
         doc = self.store.get(*target, rev) if ok else None
         if doc is None:
             return self.not_found()
         # Only what the viewer shows; who pushed and the agent-side document
         # stay behind the API.
-        self.reply_json(HTTPStatus.OK, {
-            "meta": {"rev": doc["meta"]["rev"], "pushed_at": doc["meta"]["pushed_at"]},
-            "resolved": doc["resolved"],
-        })
+        self.reply_json(
+            HTTPStatus.OK,
+            {
+                "meta": {"rev": doc["meta"]["rev"], "pushed_at": doc["meta"]["pushed_at"]},
+                "resolved": doc["resolved"],
+            },
+        )
 
     def get_api(self, path: str, query: dict) -> None:
         if self.authorize(write=False) is None:
-            return
+            return None
         if path == "/api/docs":
             return self.reply_json(HTTPStatus.OK, {"docs": self.store.list()})
         target = self.doc_id()
@@ -191,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
         name = self.authorize(write=True)
         if name is None:
-            return
+            return None
         target = self.doc_id()
         if target is None:
             return self.refuse(HTTPStatus.NOT_FOUND, "not found")
@@ -207,8 +221,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
         errors = validate_push(payload)
         if errors:
-            return self.reply_json(HTTPStatus.UNPROCESSABLE_ENTITY,
-                                   {"error": "invalid document", "details": errors})
+            return self.reply_json(
+                HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid document", "details": errors}
+            )
         meta = self.store.put(*target, payload, pushed_by=name)
         self.reply_json(HTTPStatus.CREATED, {**meta, "path": f"/{meta['slug']}"})
 
@@ -216,20 +231,25 @@ class Handler(BaseHTTPRequestHandler):
         if not self.host_allowed():
             return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
         if self.authorize(write=True) is None:
-            return
+            return None
         target = self.doc_id()
         if target is None or not self.store.delete(*target):
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         self.reply_json(HTTPStatus.OK, {"deleted": "/".join(target)})
 
 
-def make_server(store: Store, host: str, port: int, hostname: str | None = None,
-                hsts: bool = True) -> ThreadingHTTPServer:
-    handler = type("BoundHandler", (Handler,), {
-        "store": store,
-        "hostname": hostname,
-        "hsts": hsts,
-    })
+def make_server(
+    store: Store, host: str, port: int, hostname: str | None = None, hsts: bool = True
+) -> ThreadingHTTPServer:
+    handler = type(
+        "BoundHandler",
+        (Handler,),
+        {
+            "store": store,
+            "hostname": hostname,
+            "hsts": hsts,
+        },
+    )
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return server

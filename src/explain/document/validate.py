@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """Validation of pushed walkthroughs.
 
 A push comes from an agent that read arbitrary code, so the server treats it
@@ -44,46 +47,52 @@ class Checker:
             return []
         return value
 
-    def text(self, parent: dict, key: str, path: str, limit: int,
-             required: bool = True) -> None:
+    def objects(self, value, path: str, limit: int, least: int = 0):
+        """Yield (path, object) for each element of a list of objects."""
+        for i, item in enumerate(self.items(value, path, limit, least)):
+            where = f"{path}[{i}]"
+            yield where, self.obj(item, where)
+
+    def text(self, parent: dict, key: str, path: str, limit: int, required: bool = True) -> None:
         value = parent.get(key)
         if value is None and not required:
             return
         if not isinstance(value, str) or len(value) > limit:
             self.fail(f"{path}.{key}", f"expected text of at most {limit} chars")
 
-    def integer(self, parent: dict, key: str, path: str,
-                required: bool = True) -> None:
+    def integer(self, parent: dict, key: str, path: str, required: bool = True) -> None:
         value = parent.get(key)
         if value is None and not required:
             return
         if type(value) is not int or not 0 <= value < 10**9:
             self.fail(f"{path}.{key}", "expected a non-negative integer")
 
-    def choice(self, parent: dict, key: str, path: str, allowed: set,
-               required: bool = True) -> None:
+    def choice(
+        self, parent: dict, key: str, path: str, allowed: set, required: bool = True
+    ) -> None:
         value = parent.get(key)
         if value is None and not required:
             return
         if not isinstance(value, str) or value not in allowed:
             self.fail(f"{path}.{key}", f"expected one of {sorted(allowed)}")
 
-    def slug(self, parent: dict, key: str, path: str,
-             required: bool = True) -> None:
+    def slug(self, parent: dict, key: str, path: str, required: bool = True) -> None:
         value = parent.get(key)
         if value is None and not required:
             return
         if not isinstance(value, str) or not SLUG_RE.match(value):
             self.fail(f"{path}.{key}", "expected a lowercase slug")
 
-    def link(self, parent: dict, key: str, path: str,
-             required: bool = True) -> None:
+    def link(self, parent: dict, key: str, path: str, required: bool = True) -> None:
         value = parent.get(key)
         if value is None and not required:
             return
-        ok = (isinstance(value, str) and len(value) <= 600
-              and value.startswith("https://")
-              and not re.search(r"[\s\"'<>\\]", value))
+        ok = (
+            isinstance(value, str)
+            and len(value) <= 600
+            and value.startswith("https://")
+            and not re.search(r"[\s\"'<>\\]", value)
+        )
         if not ok:
             self.fail(f"{path}.{key}", "expected an https link")
 
@@ -97,16 +106,11 @@ def _check_pane(c: Checker, pane, path: str) -> None:
     c.text(pane, "rev", path, 20, required=False)
     c.text(pane, "command", path, 600, required=False)
     c.link(pane, "link", path, required=pane.get("kind") == "source")
-    for i, segment in enumerate(c.items(pane.get("segments"), f"{path}.segments", 12, 1)):
-        where = f"{path}.segments[{i}]"
-        segment = c.obj(segment, where)
+    for where, segment in c.objects(pane.get("segments"), f"{path}.segments", 12, 1):
         c.integer(segment, "start", where)
         c.integer(segment, "end", where)
-        rows = c.items(segment.get("rows"), f"{where}.rows", 2000, 1)
-        c.rows += len(rows)
-        for j, row in enumerate(rows):
-            row_path = f"{where}.rows[{j}]"
-            row = c.obj(row, row_path)
+        for row_path, row in c.objects(segment.get("rows"), f"{where}.rows", 2000, 1):
+            c.rows += 1
             c.choice(row, "t", row_path, ROW_KINDS)
             c.text(row, "text", row_path, 2000)
             c.integer(row, "n", row_path, required=row.get("t") != "del")
@@ -119,14 +123,10 @@ def _check_figure(c: Checker, figure: dict, path: str) -> None:
     panes = c.items(figure.get("panes"), f"{path}.panes", 3, 1)
     for i, pane in enumerate(panes):
         _check_pane(c, pane, f"{path}.panes[{i}]")
-    for i, note in enumerate(c.items(figure.get("notes", []), f"{path}.notes", 12)):
-        where = f"{path}.notes[{i}]"
-        note = c.obj(note, where)
+    for where, note in c.objects(figure.get("notes", []), f"{path}.notes", 12):
         c.text(note, "text", where, 1000)
         c.choice(note, "status", where, STATUSES, required=False)
-        for j, anchor in enumerate(c.items(note.get("anchors", []), f"{where}.anchors", 8)):
-            anchor_path = f"{where}.anchors[{j}]"
-            anchor = c.obj(anchor, anchor_path)
+        for anchor_path, anchor in c.objects(note.get("anchors", []), f"{where}.anchors", 8):
             c.integer(anchor, "start", anchor_path)
             c.integer(anchor, "end", anchor_path)
             pane = anchor.get("pane")
@@ -135,9 +135,7 @@ def _check_figure(c: Checker, figure: dict, path: str) -> None:
 
 
 def _check_blocks(c: Checker, blocks, path: str, depth: int = 0) -> None:
-    for i, block in enumerate(c.items(blocks, path, 60)):
-        where = f"{path}[{i}]"
-        block = c.obj(block, where)
+    for where, block in c.objects(blocks, path, 60):
         kind = block.get("type")
         if kind == "prose":
             c.text(block, "md", where, 5000)
@@ -147,18 +145,14 @@ def _check_blocks(c: Checker, blocks, path: str, depth: int = 0) -> None:
             c.text(block, "title", where, 200)
             _check_blocks(c, block.get("blocks"), f"{where}.blocks", depth + 1)
         elif kind == "risks":
-            for j, item in enumerate(c.items(block.get("items"), f"{where}.items", 20)):
-                item_path = f"{where}.items[{j}]"
-                item = c.obj(item, item_path)
+            for item_path, item in c.objects(block.get("items"), f"{where}.items", 20):
                 c.choice(item, "level", item_path, LEVELS)
                 c.choice(item, "status", item_path, STATUSES, required=False)
                 c.text(item, "title", item_path, 200)
                 c.text(item, "md", item_path, 2000)
                 c.slug(item, "see", item_path, required=False)
         elif kind == "skim":
-            for j, item in enumerate(c.items(block.get("items"), f"{where}.items", 100)):
-                item_path = f"{where}.items[{j}]"
-                item = c.obj(item, item_path)
+            for item_path, item in c.objects(block.get("items"), f"{where}.items", 100):
                 c.text(item, "path", item_path, 300)
                 c.text(item, "md", item_path, 1000)
         else:
@@ -179,17 +173,13 @@ def _check_resolved(c: Checker, doc) -> None:
     if "repo" in change:
         c.fail("resolved.change.repo", "local paths must not be pushed")
 
-    for i, part in enumerate(c.items(doc.get("parts", []), "resolved.parts", 6)):
-        where = f"resolved.parts[{i}]"
-        part = c.obj(part, where)
+    for where, part in c.objects(doc.get("parts", []), "resolved.parts", 6):
         c.text(part, "n", where, 4)
         c.text(part, "title", where, 100)
         c.text(part, "text", where, 400)
         c.slug(part, "to", where)
 
-    for i, entry in enumerate(c.items(doc.get("files"), "resolved.files", 500)):
-        where = f"resolved.files[{i}]"
-        entry = c.obj(entry, where)
+    for where, entry in c.objects(doc.get("files"), "resolved.files", 500):
         c.text(entry, "path", where, 300)
         c.integer(entry, "added", where)
         c.integer(entry, "removed", where)
@@ -197,9 +187,7 @@ def _check_resolved(c: Checker, doc) -> None:
         c.text(entry, "note", where, 300, required=False)
         c.link(entry, "link", where)
 
-    for i, section in enumerate(c.items(doc.get("sections"), "resolved.sections", 40, 1)):
-        where = f"resolved.sections[{i}]"
-        section = c.obj(section, where)
+    for where, section in c.objects(doc.get("sections"), "resolved.sections", 40, 1):
         c.slug(section, "id", where)
         c.text(section, "kicker", where, 40)
         c.text(section, "title", where, 200)
@@ -220,9 +208,13 @@ def validate_push(payload) -> list[str]:
     if len(captures) > MAX_CAPTURES:
         c.fail("captures", f"more than {MAX_CAPTURES} files")
     for name, text in captures.items():
-        relative = (isinstance(name, str) and len(name) <= 200
-                    and not name.startswith("/")
-                    and ".." not in name.split("/") and "\\" not in name)
+        relative = (
+            isinstance(name, str)
+            and len(name) <= 200
+            and not name.startswith("/")
+            and ".." not in name.split("/")
+            and "\\" not in name
+        )
         if not relative:
             c.fail("captures", f"bad file name {name!r}")
         elif not isinstance(text, str) or len(text.encode()) > MAX_CAPTURE_BYTES:

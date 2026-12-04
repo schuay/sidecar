@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """End-to-end tests of the server over HTTP. Run: python3 -m unittest"""
 
 import http.client
@@ -7,31 +10,59 @@ import threading
 import unittest
 from pathlib import Path
 
-from explain.schema import validate_push
-from explain.server import make_server
-from explain.store import Store, valid_id
+from explain.document.validate import validate_push
+from explain.server.app import make_server
+from explain.server.store import Store, valid_id
 
 
 def payload():
     row = {"n": 1, "t": "add", "text": "<script>alert(1)</script>"}
-    pane = {"kind": "source", "lang": "cpp", "path": "src/a.cc", "rev": "PS1",
-            "link": "https://example.org/c/1/1/src/a.cc#1",
-            "segments": [{"start": 1, "end": 1, "rows": [row]}]}
-    figure = {"type": "figure", "id": "fig-a", "panes": [pane],
-              "notes": [{"text": "note", "status": "verified",
-                         "anchors": [{"pane": 0, "start": 1, "end": 1}]}]}
+    pane = {
+        "kind": "source",
+        "lang": "cpp",
+        "path": "src/a.cc",
+        "rev": "PS1",
+        "link": "https://example.org/c/1/1/src/a.cc#1",
+        "segments": [{"start": 1, "end": 1, "rows": [row]}],
+    }
+    figure = {
+        "type": "figure",
+        "id": "fig-a",
+        "panes": [pane],
+        "notes": [
+            {"text": "note", "status": "verified", "anchors": [{"pane": 0, "start": 1, "end": 1}]}
+        ],
+    }
     return {
         "source": {"title": "T", "secret_note": "agent side only"},
         "captures": {"captures/out.txt": "hello"},
         "resolved": {
             "title": "A <b>title</b>",
             "lede": "Lede.",
-            "change": {"number": 1, "patchset": 1, "component": "maglev",
-                       "owner": "someone", "link": "https://example.org/c/1"},
-            "files": [{"path": "src/a.cc", "added": 1, "removed": 0, "role": "core",
-                       "link": "https://example.org/c/1/1/src/a.cc"}],
-            "sections": [{"id": "one", "kicker": "Part 1", "title": "One",
-                          "blocks": [{"type": "prose", "md": "Text."}, figure]}],
+            "change": {
+                "number": 1,
+                "patchset": 1,
+                "component": "maglev",
+                "owner": "someone",
+                "link": "https://example.org/c/1",
+            },
+            "files": [
+                {
+                    "path": "src/a.cc",
+                    "added": 1,
+                    "removed": 0,
+                    "role": "core",
+                    "link": "https://example.org/c/1/1/src/a.cc",
+                }
+            ],
+            "sections": [
+                {
+                    "id": "one",
+                    "kicker": "Part 1",
+                    "title": "One",
+                    "blocks": [{"type": "prose", "md": "Text."}, figure],
+                }
+            ],
         },
     }
 
@@ -76,9 +107,14 @@ class ServerTest(unittest.TestCase):
 
     def test_api_requires_a_token(self):
         self.push()
-        for method, path in (("GET", "/api/docs"), ("GET", "/api/docs/v8/1"),
-                             ("GET", "/api/docs/v8/missing"), ("GET", "/api/anything"),
-                             ("PUT", "/api/docs/v8/1"), ("DELETE", "/api/docs/v8/1")):
+        for method, path in (
+            ("GET", "/api/docs"),
+            ("GET", "/api/docs/v8/1"),
+            ("GET", "/api/docs/v8/missing"),
+            ("GET", "/api/anything"),
+            ("PUT", "/api/docs/v8/1"),
+            ("DELETE", "/api/docs/v8/1"),
+        ):
             self.assertEqual(self.status(method, path), 401, (method, path))
             self.assertEqual(self.status(method, path, token="explain_bogus"), 401)
         self.assertEqual(len(self.store.list()), 1)
@@ -138,16 +174,35 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.status("GET", f"/{slug}.json?rev=7"), 404)
 
         wrong = ("a" if slug[0] != "a" else "b") + slug[1:]
-        for path in (f"/{wrong}", f"/{wrong}.json", f"/{slug[:8]}", f"/{slug}x",
-                     f"/{slug.upper()}", "/v8/1", "/v8/1.json", "/docs", "/slugs.json",
-                     "/tokens.json", f"/{slug}/", f"/static/../{slug}"):
+        for path in (
+            f"/{wrong}",
+            f"/{wrong}.json",
+            f"/{slug[:8]}",
+            f"/{slug}x",
+            f"/{slug.upper()}",
+            "/v8/1",
+            "/v8/1.json",
+            "/docs",
+            "/slugs.json",
+            "/tokens.json",
+            f"/{slug}/",
+            f"/static/../{slug}",
+        ):
             self.assertEqual(self.status("GET", path), 404, path)
 
     def test_nothing_lists_or_links_pages(self):
         slug = json.loads(self.push()[1])["slug"].encode()
-        for path in ("/", "/index.html", "/robots.txt", "/static/viewer.js",
-                     "/static/viewer.css", "/healthz", "/api/docs", "/sitemap.xml"):
-            response, data = self.request("GET", path)
+        for path in (
+            "/",
+            "/index.html",
+            "/robots.txt",
+            "/static/viewer.js",
+            "/static/viewer.css",
+            "/healthz",
+            "/api/docs",
+            "/sitemap.xml",
+        ):
+            _, data = self.request("GET", path)
             self.assertNotIn(slug, data, path)
         self.assertEqual(self.status("GET", "/"), 404)
         self.assertIn(b"Disallow: /", self.request("GET", "/robots.txt")[1])
@@ -206,8 +261,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.store.list(), [])
 
     def test_document_ids(self):
-        for path in ("/api/docs/v8/..", "/api/docs/V8/1", "/api/docs/v8/a%2Fb",
-                     "/api/docs/v8/.hidden", "/api/docs/v8"):
+        for path in (
+            "/api/docs/v8/..",
+            "/api/docs/V8/1",
+            "/api/docs/v8/a%2Fb",
+            "/api/docs/v8/.hidden",
+            "/api/docs/v8",
+        ):
             self.assertEqual(self.push(path=path)[0].status, 404, path)
         self.assertFalse(valid_id("v8", "../x"))
         self.assertFalse(valid_id("..", "1"))
@@ -232,8 +292,7 @@ class ServerTest(unittest.TestCase):
         slug = json.loads(self.push()[1])["slug"]
 
         def status(method, path, host, token=None):
-            return self.status(method, path, token=token, headers={"Host": host},
-                               server=server)
+            return self.status(method, path, token=token, headers={"Host": host}, server=server)
 
         self.assertEqual(status("GET", f"/{slug}", "explain.test"), 200)
         self.assertEqual(status("GET", f"/{slug}", "EXPLAIN.TEST"), 200)

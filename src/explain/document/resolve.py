@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """Resolve a walkthrough document against the change it describes.
 
 The document holds references only: file paths, line landmarks, captured
@@ -27,9 +30,7 @@ class ResolveError(Exception):
 
 
 def git(repo: str, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", repo, *args], capture_output=True, text=True
-    )
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
     if result.returncode != 0:
         raise ResolveError(f"git {' '.join(args)}: {result.stderr.strip()}")
     return result.stdout
@@ -62,15 +63,14 @@ class Change:
         removed: dict[int, list[str]] = {}
         exists_before = (
             subprocess.run(
-                ["git", "-C", self.repo, "cat-file", "-e",
-                 f"{self.commit}^:{path}"],
+                ["git", "-C", self.repo, "cat-file", "-e", f"{self.commit}^:{path}"],
                 capture_output=True,
+                check=False,
             ).returncode
             == 0
         )
         if exists_before:
-            diff = git(self.repo, "diff", "-w", "-U0", f"{self.commit}^",
-                       self.commit, "--", path)
+            diff = git(self.repo, "diff", "-w", "-U0", f"{self.commit}^", self.commit, "--", path)
             before = None
             for line in diff.split("\n"):
                 m = HUNK_RE.match(line)
@@ -89,9 +89,7 @@ class Change:
         stats = []
         for line in out.strip().split("\n"):
             add, rem, path = line.split("\t")
-            stats.append(
-                {"path": path, "added": int(add), "removed": int(rem)}
-            )
+            stats.append({"path": path, "added": int(add), "removed": int(rem)})
         return stats
 
     def link(self, path: str, line: int | None = None) -> str:
@@ -176,10 +174,7 @@ def resolve_pane(change: Change, pane: dict, what: str) -> dict:
 def resolve_anchor(pane: dict, anchor: dict, what: str) -> dict:
     """Resolve a note anchor to a line range inside a resolved pane."""
     numbered = [
-        (row["n"], row["text"])
-        for seg in pane["segments"]
-        for row in seg["rows"]
-        if "n" in row
+        (row["n"], row["text"]) for seg in pane["segments"] for row in seg["rows"] if "n" in row
     ]
 
     def find(spec, after: int | None) -> int:
@@ -203,8 +198,7 @@ def resolve_block(change: Change, block: dict, where: str) -> dict:
     if kind == "figure":
         what = f"{where}/{block['id']}"
         panes = [
-            resolve_pane(change, pane, f"{what}/pane{i}")
-            for i, pane in enumerate(block["panes"])
+            resolve_pane(change, pane, f"{what}/pane{i}") for i, pane in enumerate(block["panes"])
         ]
         notes = []
         for i, note in enumerate(block.get("notes", [])):
@@ -261,17 +255,13 @@ def resolve(doc: dict, base: Path, repo: str | None = None) -> dict:
     sections = [
         {
             **section,
-            "blocks": [
-                resolve_block(change, block, section["id"])
-                for block in section["blocks"]
-            ],
+            "blocks": [resolve_block(change, block, section["id"]) for block in section["blocks"]],
         }
         for section in doc["sections"]
     ]
     public_change = {k: v for k, v in doc["change"].items() if k != "repo"}
     public_change["link"] = (
-        f"https://{doc['change']['host']}/c/{doc['change']['project']}/+/"
-        f"{doc['change']['number']}"
+        f"https://{doc['change']['host']}/c/{doc['change']['project']}/+/{doc['change']['number']}"
     )
     return {
         **doc,

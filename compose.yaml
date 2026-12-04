@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 # Adjust to the local Traefik setup: the entrypoint name (websecure), the
 # network name (traefik) and, if certificates come from a resolver, add
 # traefik.http.routers.explain.tls.certresolver.

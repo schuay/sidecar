@@ -1,7 +1,10 @@
+// Copyright 2026 The explain developers
+// SPDX-License-Identifier: MIT
+
 // Runs the page script against a minimal DOM stand-in and exercises every
 // note. Catches script errors and broken anchors; it does not check layout.
 //
-// Usage: node tools/smoke.cjs dist/index.html
+// Usage: node tests/viewer_smoke.cjs dist/index.html
 
 const fs = require('fs');
 const vm = require('vm');

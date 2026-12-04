@@ -1,9 +1,12 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 FROM python:3.13-alpine
 
 # The server uses the standard library only, so there is nothing to install.
 RUN adduser -D -u 10001 explain
 WORKDIR /app
-COPY explain /app/explain
+COPY src/explain /app/explain
 
 USER explain
 ENV EXPLAIN_DATA=/data \

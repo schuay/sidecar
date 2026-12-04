@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
+# Check the staged Python files without resolving, installing, or updating
+# anything. Run `uv sync` once to provide ruff.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+staged_py=()
+while IFS= read -r -d '' path; do
+  [[ $path == *.py ]] && staged_py+=("$path")
+done < <(git diff --cached --name-only --diff-filter=ACM -z)
+
+if ((${#staged_py[@]})); then
+  uv run --offline --no-sync ruff format --check -- "${staged_py[@]}"
+  uv run --offline --no-sync ruff check -- "${staged_py[@]}"
+fi

@@ -1,3 +1,6 @@
+// Copyright 2026 The explain developers
+// SPDX-License-Identifier: MIT
+
 const {chromium} = require(process.env.PW_MODULE || 'playwright');
 (async () => {
   const [,, url, theme, out, w, h] = process.argv;

@@ -1,18 +1,22 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """Command line: build, push and pull walkthroughs; run and administer the
 server."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
 from pathlib import Path
 
 from . import client, page
-from .resolve import ResolveError, resolve
-from .server import make_server
-from .store import Store
+from .document.resolve import ResolveError, resolve
+from .server.app import make_server
+from .server.store import Store
 
 
 def cmd_build(args) -> int:
@@ -51,8 +55,10 @@ def cmd_pull(args) -> int:
 def cmd_list(args) -> int:
     server, token = _server_and_token(args)
     for doc in client.list_docs(server, token):
-        print(f"{doc['project']}/{doc['change']}\t{server.rstrip('/')}/{doc['slug']}"
-              f"\trev {doc['rev']}\t{doc['title']}")
+        print(
+            f"{doc['project']}/{doc['change']}\t{server.rstrip('/')}/{doc['slug']}"
+            f"\trev {doc['rev']}\t{doc['title']}"
+        )
     return 0
 
 
@@ -64,13 +70,12 @@ def cmd_unpublish(args) -> int:
 
 
 def cmd_serve(args) -> int:
-    server = make_server(Store(args.data), args.host, args.port,
-                         hostname=args.hostname, hsts=not args.no_hsts)
+    server = make_server(
+        Store(args.data), args.host, args.port, hostname=args.hostname, hsts=not args.no_hsts
+    )
     print(f"serving on {args.host}:{args.port}, data in {args.data}", flush=True)
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass
     return 0
 
 
@@ -94,9 +99,12 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     def data_arg(p):
-        p.add_argument("--data", type=Path,
-                       default=Path(os.environ.get("EXPLAIN_DATA", "data")),
-                       help="server data directory (default: $EXPLAIN_DATA or ./data)")
+        p.add_argument(
+            "--data",
+            type=Path,
+            default=Path(os.environ.get("EXPLAIN_DATA", "data")),
+            help="server data directory (default: $EXPLAIN_DATA or ./data)",
+        )
 
     def server_arg(p):
         p.add_argument("--server", help="base URL (default: $EXPLAIN_SERVER)")
@@ -125,21 +133,24 @@ def main() -> int:
     server_arg(p)
     p.set_defaults(run=cmd_list)
 
-    p = sub.add_parser("unpublish",
-                       help="delete a document and retire its page address")
+    p = sub.add_parser("unpublish", help="delete a document and retire its page address")
     p.add_argument("id", help="<project>/<change>")
     server_arg(p)
     p.set_defaults(run=cmd_unpublish)
 
     p = sub.add_parser("serve", help="run the server")
     data_arg(p)
-    p.add_argument("--host", default="0.0.0.0")
+    # The server is meant to run in a container behind a proxy.
+    p.add_argument("--host", default="0.0.0.0")  # noqa: S104
     p.add_argument("--port", type=int, default=8080)
-    p.add_argument("--hostname", default=os.environ.get("EXPLAIN_HOSTNAME"),
-                   help="refuse requests for any other Host "
-                        "(default: $EXPLAIN_HOSTNAME, else no check)")
-    p.add_argument("--no-hsts", action="store_true",
-                   help="omit Strict-Transport-Security (plain http testing)")
+    p.add_argument(
+        "--hostname",
+        default=os.environ.get("EXPLAIN_HOSTNAME"),
+        help="refuse requests for any other Host (default: $EXPLAIN_HOSTNAME, else no check)",
+    )
+    p.add_argument(
+        "--no-hsts", action="store_true", help="omit Strict-Transport-Security (plain http testing)"
+    )
     p.set_defaults(run=cmd_serve)
 
     p = sub.add_parser("token", help="manage agent tokens")
@@ -157,7 +168,3 @@ def main() -> int:
     except (ResolveError, client.ClientError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())

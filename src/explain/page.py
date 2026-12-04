@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """HTML pages: the self-contained build and the page the server sends."""
 
 from __future__ import annotations
@@ -34,8 +37,7 @@ def standalone(resolved: dict) -> str:
     js = (VIEWER / "viewer.js").read_text()
     return SHELL.format(
         head=f"<style>\n{css}</style>",
-        scripts=(f"<script>window.EXPLAIN_DATA = {data};</script>\n"
-                 f"<script>\n{js}</script>"),
+        scripts=(f"<script>window.EXPLAIN_DATA = {data};</script>\n<script>\n{js}</script>"),
     )
 
 
@@ -43,7 +45,9 @@ def viewer_page() -> str:
     """Return the served page. It is the same for every slug; the script
     fetches the document that belongs to the address."""
     return SHELL.format(
-        head=('<link rel="stylesheet" href="/static/viewer.css">\n'
-              '<link rel="stylesheet" href="/static/site.css">'),
+        head=(
+            '<link rel="stylesheet" href="/static/viewer.css">\n'
+            '<link rel="stylesheet" href="/static/site.css">'
+        ),
         scripts='<script src="/static/viewer.js"></script>',
     )

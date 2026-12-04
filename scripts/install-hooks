@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
+set -euo pipefail
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+git -C "$repo_root" config core.hooksPath .githooks
+echo "hooks installed"

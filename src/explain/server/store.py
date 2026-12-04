@@ -1,3 +1,6 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 """On-disk state of the server: documents, page slugs and agent tokens.
 
 Layout under the data directory:
@@ -18,7 +21,7 @@ import re
 import secrets
 import shutil
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -49,8 +52,7 @@ def _read_json(path: Path, default):
 def _write_json(path: Path, value, private: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                 0o600 if private else 0o644)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if private else 0o644)
     with os.fdopen(fd, "w") as f:
         json.dump(value, f, ensure_ascii=False)
     os.replace(tmp, path)
@@ -75,8 +77,7 @@ class Store:
             return []
         return sorted(int(p.stem) for p in folder.glob("[0-9]*.json"))
 
-    def put(self, project: str, change: str, payload: dict,
-            pushed_by: str) -> dict:
+    def put(self, project: str, change: str, payload: dict, pushed_by: str) -> dict:
         folder = self._dir(project, change)
         resolved = payload["resolved"]
         with self._lock:
@@ -86,21 +87,27 @@ class Store:
                 "change": change,
                 "slug": self._slug_for(project, change),
                 "rev": (revs[-1] if revs else 0) + 1,
-                "pushed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "pushed_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "pushed_by": pushed_by,
             }
-            _write_json(folder / f"{meta['rev']:06d}.json", {
-                "meta": meta,
-                "source": payload["source"],
-                "captures": payload.get("captures", {}),
-                "resolved": resolved,
-            })
-            _write_json(folder / "index.json", {
-                **meta,
-                "title": resolved["title"],
-                "number": resolved["change"]["number"],
-                "patchset": resolved["change"]["patchset"],
-            })
+            _write_json(
+                folder / f"{meta['rev']:06d}.json",
+                {
+                    "meta": meta,
+                    "source": payload["source"],
+                    "captures": payload.get("captures", {}),
+                    "resolved": resolved,
+                },
+            )
+            _write_json(
+                folder / "index.json",
+                {
+                    **meta,
+                    "title": resolved["title"],
+                    "number": resolved["change"]["number"],
+                    "patchset": resolved["change"]["patchset"],
+                },
+            )
         return meta
 
     def get(self, project: str, change: str, rev: int | None = None) -> dict | None:
@@ -163,7 +170,7 @@ class Store:
         tokens[name] = {
             "sha256": _digest(token),
             "scope": scope,
-            "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "created": datetime.now(UTC).isoformat(timespec="seconds"),
         }
         _write_json(self.root / "tokens.json", tokens, private=True)
         return token

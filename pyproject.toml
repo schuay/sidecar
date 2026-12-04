@@ -1,18 +1,68 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
 [project]
 name = "explain"
 version = "0.1.0"
 description = "Annotated walkthroughs of code changes, built for review"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Jakob Linke" }]
 # Standard library only, for the client and the server alike.
 dependencies = []
 
 [project.scripts]
-explain = "explain.__main__:main"
+explain = "explain.cli:main"
+
+[dependency-groups]
+dev = ["ruff>=0.15"]
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["explain"]
+packages = ["src/explain"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = [
+    "B",    # bugbear correctness checks
+    "C4",   # comprehension misuse
+    "DTZ",  # naive datetimes
+    "ISC",  # implicit string concat, i.e. the missing-comma bug
+    "PL",   # pylint subset
+    "RET",  # return-path smells
+    "RUF",
+    "S",    # bandit subset
+    "SIM",
+    "UP",   # pyupgrade
+]
+ignore = [
+    # Asserts in tests are the point.
+    "S101",
+    # Assertion literals and protocol limits state their values directly.
+    "PLR2004",
+    # Complexity refactors need separate review instead of inline suppressions.
+    "PLR0911",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "PLR0917",
+    # git is found on PATH and called with a fixed argument list.
+    "S603",
+    "S607",
+    # The client calls the server URL the user configured.
+    "S310",
+    # Request handlers end a branch with `return self.reply(...)`.
+    "RET503",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S105",  # token-like literals in fixtures are fake by construction
+    "S106",
+]
