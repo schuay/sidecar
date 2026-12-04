@@ -48,6 +48,15 @@ but not push to it or delete it.
 - Order by concept, not by file. Start with the problem, shown on the
   smallest example that has it. Then one section per idea the change
   introduces. Then where to spend attention. Then what to skim.
+- Assume a capable reader who is new to the subsystem. Keep a slow, layered
+  tempo: start with a tiny runnable example (for example, a few lines of JS)
+  and a captured graph or trace showing what actually happens, then show the
+  code change. Define subsystem terms the first time they appear rather than
+  stacking internal pass and IR names in the opening sentences.
+- One idea per figure. When a mechanism has a main case plus edge cases (like
+  hoisting a check or handling multiple uses), introduce each case with its own
+  small example and figure instead of packing all of them into one dense C++
+  dump.
 - Put related code side by side in one figure: the definition and its use,
   before and after, the rule and its test.
 - Notes are short, one claim each, anchored to the lines they explain. A
