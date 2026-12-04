@@ -4,7 +4,6 @@ server."""
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import os
 import sys
@@ -49,14 +48,24 @@ def cmd_pull(args) -> int:
     return 0
 
 
+def cmd_list(args) -> int:
+    server, token = _server_and_token(args)
+    for doc in client.list_docs(server, token):
+        print(f"{doc['project']}/{doc['change']}\t{server.rstrip('/')}/{doc['slug']}"
+              f"\trev {doc['rev']}\t{doc['title']}")
+    return 0
+
+
+def cmd_unpublish(args) -> int:
+    server, token = _server_and_token(args)
+    client.unpublish(server, token, args.id)
+    print(f"removed {args.id}")
+    return 0
+
+
 def cmd_serve(args) -> int:
-    store = Store(args.data)
-    if not store.has_password():
-        print("warning: no reader password set; browsers cannot sign in "
-              "(run `explain password`)", file=sys.stderr)
-    server = make_server(store, args.host, args.port,
-                         secure_cookies=not args.insecure_cookies,
-                         hostname=args.hostname)
+    server = make_server(Store(args.data), args.host, args.port,
+                         hostname=args.hostname, hsts=not args.no_hsts)
     print(f"serving on {args.host}:{args.port}, data in {args.data}", flush=True)
     try:
         server.serve_forever()
@@ -80,21 +89,6 @@ def cmd_token(args) -> int:
     return 0
 
 
-def cmd_password(args) -> int:
-    if sys.stdin.isatty():
-        password = getpass.getpass("New reader password: ")
-        if password != getpass.getpass("Repeat: "):
-            print("passwords differ", file=sys.stderr)
-            return 1
-    else:
-        password = sys.stdin.readline().rstrip("\n")
-    if len(password) < 12:
-        print("use at least 12 characters", file=sys.stderr)
-        return 1
-    Store(args.data).set_password(password)
-    return 0
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(prog="explain", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -104,6 +98,9 @@ def main() -> int:
                        default=Path(os.environ.get("EXPLAIN_DATA", "data")),
                        help="server data directory (default: $EXPLAIN_DATA or ./data)")
 
+    def server_arg(p):
+        p.add_argument("--server", help="base URL (default: $EXPLAIN_SERVER)")
+
     p = sub.add_parser("build", help="write a self-contained page")
     p.add_argument("document", type=Path)
     p.add_argument("-o", "--output", type=Path, default=Path("dist/index.html"))
@@ -112,7 +109,7 @@ def main() -> int:
 
     p = sub.add_parser("push", help="resolve and store on the server")
     p.add_argument("document", type=Path)
-    p.add_argument("--server", help="base URL (default: $EXPLAIN_SERVER)")
+    server_arg(p)
     p.add_argument("--repo", help="checkout that has the change's commit")
     p.add_argument("--id", help="<project>/<change> (default: from the document)")
     p.set_defaults(run=cmd_push)
@@ -120,9 +117,19 @@ def main() -> int:
     p = sub.add_parser("pull", help="fetch a stored document for editing")
     p.add_argument("id", help="<project>/<change>")
     p.add_argument("directory", type=Path)
-    p.add_argument("--server", help="base URL (default: $EXPLAIN_SERVER)")
+    server_arg(p)
     p.add_argument("--rev", type=int)
     p.set_defaults(run=cmd_pull)
+
+    p = sub.add_parser("list", help="list stored documents and their pages")
+    server_arg(p)
+    p.set_defaults(run=cmd_list)
+
+    p = sub.add_parser("unpublish",
+                       help="delete a document and retire its page address")
+    p.add_argument("id", help="<project>/<change>")
+    server_arg(p)
+    p.set_defaults(run=cmd_unpublish)
 
     p = sub.add_parser("serve", help="run the server")
     data_arg(p)
@@ -131,8 +138,8 @@ def main() -> int:
     p.add_argument("--hostname", default=os.environ.get("EXPLAIN_HOSTNAME"),
                    help="refuse requests for any other Host "
                         "(default: $EXPLAIN_HOSTNAME, else no check)")
-    p.add_argument("--insecure-cookies", action="store_true",
-                   help="send the session cookie over plain http (local testing)")
+    p.add_argument("--no-hsts", action="store_true",
+                   help="omit Strict-Transport-Security (plain http testing)")
     p.set_defaults(run=cmd_serve)
 
     p = sub.add_parser("token", help="manage agent tokens")
@@ -141,10 +148,6 @@ def main() -> int:
     p.add_argument("name", nargs="?")
     p.add_argument("--read-only", action="store_true")
     p.set_defaults(run=cmd_token)
-
-    p = sub.add_parser("password", help="set the reader password")
-    data_arg(p)
-    p.set_defaults(run=cmd_password)
 
     args = parser.parse_args()
     if args.command == "token" and args.action != "list" and not args.name:

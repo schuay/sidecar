@@ -1,12 +1,11 @@
-"""On-disk state of the server: documents, agent tokens, the reader password
-and browser sessions.
+"""On-disk state of the server: documents, page slugs and agent tokens.
 
 Layout under the data directory:
 
     docs/<project>/<change>/000001.json   one file per pushed revision
     docs/<project>/<change>/index.json    summary of the latest revision
-    slugs.json                            page address to document
-    tokens.json  password.json  sessions.json
+    slugs.json                            page slug to document
+    tokens.json
 """
 
 from __future__ import annotations
@@ -17,26 +16,23 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 CHANGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-RESERVED_PROJECTS = {"api", "static", "login", "logout", "healthz"}
 TOKEN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
-# Page addresses are random so that they cannot be derived from the change.
+# A page is public to whoever knows its slug, so the slug is the secret:
+# 12 random letters are about 56 bits.
 SLUG_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
-SLUG_LENGTH = 8
-SLUG_RE = re.compile(rf"^[a-z]{{{SLUG_LENGTH}}}$")
-SESSION_SECONDS = 30 * 24 * 3600
-SCRYPT = {"n": 2**15, "r": 8, "p": 1}
+SLUG_LENGTH = 12
+SLUG_RE = re.compile(r"^[a-z]{8,16}$")
 
 
 def valid_id(project: str, change: str) -> bool:
-    return (bool(PROJECT_RE.match(project)) and bool(CHANGE_RE.match(change))
-            and project not in RESERVED_PROJECTS)
+    return bool(PROJECT_RE.match(project)) and bool(CHANGE_RE.match(change))
 
 
 def _digest(secret: str) -> str:
@@ -102,11 +98,37 @@ class Store:
             _write_json(folder / "index.json", {
                 **meta,
                 "title": resolved["title"],
-                "component": resolved["change"]["component"],
                 "number": resolved["change"]["number"],
                 "patchset": resolved["change"]["patchset"],
             })
         return meta
+
+    def get(self, project: str, change: str, rev: int | None = None) -> dict | None:
+        revs = self.revisions(project, change)
+        if not revs or (rev is not None and rev not in revs):
+            return None
+        chosen = revs[-1] if rev is None else rev
+        return _read_json(self._dir(project, change) / f"{chosen:06d}.json", None)
+
+    def delete(self, project: str, change: str) -> bool:
+        """Remove a document with all revisions and retire its slug."""
+        folder = self._dir(project, change)
+        with self._lock:
+            slugs = _read_json(self.root / "slugs.json", {})
+            kept = {s: t for s, t in slugs.items() if t != [project, change]}
+            if len(kept) != len(slugs):
+                _write_json(self.root / "slugs.json", kept, private=True)
+            if not folder.is_dir():
+                return False
+            shutil.rmtree(folder)
+        return True
+
+    def list(self) -> list[dict]:
+        entries = [_read_json(p, None) for p in self.docs.glob("*/*/index.json")]
+        entries = [e for e in entries if e]
+        return sorted(entries, key=lambda e: e["pushed_at"], reverse=True)
+
+    # --- Page slugs --------------------------------------------------------
 
     def _slug_for(self, project: str, change: str) -> str:
         """Return the document's slug, assigning one on first use. The caller
@@ -128,18 +150,6 @@ class Store:
             return None
         target = _read_json(self.root / "slugs.json", {}).get(slug)
         return tuple(target) if target else None
-
-    def get(self, project: str, change: str, rev: int | None = None) -> dict | None:
-        revs = self.revisions(project, change)
-        if not revs or (rev is not None and rev not in revs):
-            return None
-        chosen = revs[-1] if rev is None else rev
-        return _read_json(self._dir(project, change) / f"{chosen:06d}.json", None)
-
-    def list(self) -> list[dict]:
-        entries = [_read_json(p, None) for p in self.docs.glob("*/*/index.json")]
-        entries = [e for e in entries if e]
-        return sorted(entries, key=lambda e: e["pushed_at"], reverse=True)
 
     # --- Agent tokens ------------------------------------------------------
 
@@ -176,49 +186,3 @@ class Store:
             if hmac.compare_digest(entry["sha256"], digest):
                 found = (name, entry["scope"])
         return found
-
-    # --- Reader password ---------------------------------------------------
-
-    def set_password(self, password: str) -> None:
-        salt = secrets.token_bytes(16)
-        _write_json(self.root / "password.json", {
-            "salt": salt.hex(),
-            "hash": self._scrypt(password, salt).hex(),
-        }, private=True)
-
-    @staticmethod
-    def _scrypt(password: str, salt: bytes) -> bytes:
-        return hashlib.scrypt(password.encode(), salt=salt, dklen=32,
-                              maxmem=2**27, **SCRYPT)
-
-    def has_password(self) -> bool:
-        return (self.root / "password.json").exists()
-
-    def check_password(self, password: str) -> bool:
-        entry = _read_json(self.root / "password.json", None)
-        if not entry:
-            return False
-        actual = self._scrypt(password, bytes.fromhex(entry["salt"]))
-        return hmac.compare_digest(actual, bytes.fromhex(entry["hash"]))
-
-    # --- Browser sessions --------------------------------------------------
-
-    def create_session(self) -> str:
-        token = secrets.token_urlsafe(32)
-        now = time.time()
-        with self._lock:
-            sessions = _read_json(self.root / "sessions.json", {})
-            sessions = {k: v for k, v in sessions.items() if v > now}
-            sessions[_digest(token)] = now + SESSION_SECONDS
-            _write_json(self.root / "sessions.json", sessions, private=True)
-        return token
-
-    def check_session(self, token: str) -> bool:
-        sessions = _read_json(self.root / "sessions.json", {})
-        return sessions.get(_digest(token), 0) > time.time()
-
-    def drop_session(self, token: str) -> None:
-        with self._lock:
-            sessions = _read_json(self.root / "sessions.json", {})
-            if sessions.pop(_digest(token), None) is not None:
-                _write_json(self.root / "sessions.json", sessions, private=True)

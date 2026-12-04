@@ -133,7 +133,7 @@ function renderPane(pane) {
       h('span', {class: 'where', title: pane.path},
         h('bdi', {dir: 'ltr'}, dir, h('b', {}, base), `:${first.start}–${last.end}`)),
       pane.kind === 'source'
-          ? h('a', {class: 'src', href: pane.link, target: '_blank', rel: 'noopener'},
+          ? h('a', {class: 'src', href: pane.link, target: '_blank', rel: 'noopener noreferrer'},
               `${allNew ? 'new in ' : ''}${pane.rev} ↗`)
           : h('span', {class: 'src'}, 'captured'));
 
@@ -379,7 +379,7 @@ function renderHero() {
           h('div', {class: 'map-head'}, h('b', {}, 'Change map'),
             h('span', {}, `${DATA.files.length} files  +${added} −${removed}`)),
           DATA.files.map(f =>
-              h('a', {class: 'file', href: f.link, target: '_blank', rel: 'noopener'},
+              h('a', {class: 'file', href: f.link, target: '_blank', rel: 'noopener noreferrer'},
                   h('span', {class: `role ${f.role || ''}`}, h('i'), f.role || ''),
                   pathEl(f.path),
                   h('span', {class: 'bar'},
@@ -401,10 +401,9 @@ function renderRail(meta) {
   }}, 'Theme');
   document.getElementById('rail').append(
       h('div', {class: 'cl'},
-          meta && h('a', {class: 'home', href: '/'}, '← All walkthroughs'),
-          h('a', {href: c.link, target: '_blank', rel: 'noopener'},
+          h('a', {href: c.link, target: '_blank', rel: 'noopener noreferrer'},
             `CL ${c.number} · PS${c.patchset} ↗`),
-          meta && h('span', {class: 'rev', title: `pushed by ${meta.pushed_by}`},
+          meta && h('span', {class: 'rev'},
                     `rev ${meta.rev} · ${meta.pushed_at.slice(0, 16).replace('T', ' ')}`)),
       h('nav', {}, links),
       h('div', {class: 'legend'},
@@ -438,16 +437,11 @@ function render(data, meta) {
   renderRail(meta);
 }
 
-// Served mode: the page path is /<slug>, the document comes from the API
-// under the same slug.
+// Served mode: the page path is /<slug>, the document is at /<slug>.json.
 async function load() {
   const root = document.getElementById('root');
-  const response = await fetch(`/api/view${location.pathname}${location.search}`,
-                               {credentials: 'same-origin'});
-  if (response.status === 401) {
-    location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
-    return;
-  }
+  const response = await fetch(`${location.pathname}.json${location.search}`,
+                               {credentials: 'omit'});
   if (!response.ok) {
     root.replaceChildren(h('p', {class: 'load-error'},
         response.status === 404 ? 'No such walkthrough.' : `Loading failed (${response.status}).`));

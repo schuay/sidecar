@@ -1,77 +1,49 @@
 """HTTP server: stores pushed walkthroughs and serves the viewer.
 
-Two kinds of client, kept apart:
+- /api/ is for agents and requires a bearer token on every request. Agents
+  address a document by <project>/<change>.
+- Pages are public to whoever knows the slug: /<slug> is the viewer and
+  /<slug>.json the document it shows. There is no listing and nothing links
+  to a slug, so a page is found only by being told its address.
 
-- Agents use /api/docs/ with a bearer token and address a document by
-  <project>/<change>.
-- Browsers sign in with the reader password, get a session cookie, and
-  address a document by its random slug. A session can read, never write.
-
-Without a session every page redirects to the sign-in page, whether or not
-the address exists.
+The server sets no cookies and has no browser-side state.
 """
 
 from __future__ import annotations
 
 import json
 import re
-import threading
-import time
 from http import HTTPStatus
-from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import page
 from .schema import validate_push
-from .store import SESSION_SECONDS, Store, valid_id
+from .store import Store, valid_id
 
 MAX_PUSH_BYTES = 8 * 1024 * 1024
-MAX_FORM_BYTES = 4096
 SOCKET_TIMEOUT_SECONDS = 30
 STATIC = {
     "viewer.css": "text/css; charset=utf-8",
     "site.css": "text/css; charset=utf-8",
     "viewer.js": "text/javascript; charset=utf-8",
-    "theme.js": "text/javascript; charset=utf-8",
 }
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; "
-        "connect-src 'self'; img-src 'self'; form-action 'self'; "
+        "connect-src 'self'; img-src 'self'; form-action 'none'; "
         "base-uri 'none'; frame-ancestors 'none'"),
     "X-Content-Type-Options": "nosniff",
+    # Keeps the slug out of the Referer header of outgoing links.
     "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow, noarchive",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
 DOC_API_RE = re.compile(r"^/api/docs/([^/]+)/([^/]+)$")
-VIEW_API_RE = re.compile(r"^/api/view/([^/]+)$")
-NEXT_RE = re.compile(r"^/[A-Za-z0-9._~/?=&%-]*$")
-
-
-class LoginThrottle:
-    """Delays sign-in attempts after failures, for all clients alike."""
-
-    def __init__(self):
-        self._lock = threading.Lock()
-        self._failures = 0
-        self._blocked_until = 0.0
-
-    def blocked(self) -> bool:
-        with self._lock:
-            return time.monotonic() < self._blocked_until
-
-    def record(self, ok: bool) -> None:
-        with self._lock:
-            if ok:
-                self._failures = 0
-                return
-            self._failures += 1
-            if self._failures >= 3:
-                delay = min(2 ** (self._failures - 3), 300)
-                self._blocked_until = time.monotonic() + delay
+PAGE_RE = re.compile(r"^/([a-z]+)(\.json)?$")
+SLUG_IN_PATH_RE = re.compile(r"^/[a-z]{8,16}(?=$|[.?])")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -81,10 +53,10 @@ class Handler(BaseHTTPRequestHandler):
     timeout = SOCKET_TIMEOUT_SECONDS
 
     store: Store
-    throttle: LoginThrottle
-    secure_cookies: bool
     # When set, requests for any other Host are refused.
     hostname: str | None
+    # Whether to tell browsers to insist on https for this host.
+    hsts: bool
 
     # --- Plumbing ----------------------------------------------------------
 
@@ -97,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         fixed = dict(SECURITY_HEADERS)
-        if self.secure_cookies:
+        if self.hsts:
             fixed["Strict-Transport-Security"] = "max-age=31536000"
         for name, value in {**fixed, **(headers or {})}.items():
             self.send_header(name, value)
@@ -109,33 +81,21 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(status, json.dumps(value, ensure_ascii=False),
                    "application/json; charset=utf-8")
 
-    def reply_html(self, status: int, text: str) -> None:
-        self.reply(status, text, "text/html; charset=utf-8")
-
-    def redirect(self, location: str, headers: dict | None = None) -> None:
-        self.reply(HTTPStatus.SEE_OTHER, headers={"Location": location, **(headers or {})})
+    def not_found(self) -> None:
+        self.reply(HTTPStatus.NOT_FOUND, "not found\n")
 
     def refuse(self, status: int, message: str) -> None:
         """Reply without reading the request body, then drop the connection."""
         self.close_connection = True
         self.reply_json(status, {"error": message})
 
-    def read_body(self, limit: int) -> bytes | None:
-        """Read the request body; reply and return None when unacceptable."""
-        try:
-            length = int(self.headers.get("Content-Length", ""))
-        except ValueError:
-            self.refuse(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
-            return None
-        if not 0 <= length <= limit:
-            self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large")
-            return None
-        return self.rfile.read(length)
+    def log_request(self, code="-", size="-") -> None:
+        # A slug grants access to its page, so it stays out of the log.
+        path = SLUG_IN_PATH_RE.sub("/<slug>", self.path)
+        self.log_message('"%s %s" %s', self.command, path, code)
 
     def host_allowed(self) -> bool:
         return self.hostname is None or self.headers.get("Host") == self.hostname
-
-    # --- Authentication ----------------------------------------------------
 
     def bearer(self) -> tuple[str, str] | None:
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
@@ -143,33 +103,29 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return self.store.check_token(token.strip())
 
-    @property
-    def cookie_name(self) -> str:
-        # The __Host- prefix stops other subdomains from setting this cookie.
-        return "__Host-explain" if self.secure_cookies else "explain"
-
-    def session_token(self) -> str | None:
-        try:
-            cookie = SimpleCookie(self.headers.get("Cookie", ""))
-        except CookieError:
+    def authorize(self, write: bool) -> str | None:
+        """Return the token name; reply and return None when not allowed."""
+        auth = self.bearer()
+        if auth is None:
+            self.refuse(HTTPStatus.UNAUTHORIZED, "a token is required")
             return None
-        return cookie[self.cookie_name].value if self.cookie_name in cookie else None
+        if write and auth[1] != "write":
+            self.refuse(HTTPStatus.FORBIDDEN, "a write token is required")
+            return None
+        return auth[0]
 
-    def signed_in(self) -> bool:
-        token = self.session_token()
-        return bool(token) and self.store.check_session(token)
+    def doc_id(self) -> tuple[str, str] | None:
+        m = DOC_API_RE.match(urlsplit(self.path).path)
+        return m.groups() if m and valid_id(*m.groups()) else None
 
-    def same_origin(self) -> bool:
-        """Reject form posts sent from other sites."""
-        origin = self.headers.get("Origin")
-        if origin is None:
-            return True
-        return urlsplit(origin).netloc == self.headers.get("Host")
-
-    def cookie_header(self, value: str, max_age: int) -> str:
-        secure = "; Secure" if self.secure_cookies else ""
-        return (f"{self.cookie_name}={value}; Path=/; Max-Age={max_age}; "
-                f"HttpOnly; SameSite=Lax{secure}")
+    @staticmethod
+    def parse_rev(query: dict) -> tuple[bool, int | None]:
+        rev = query.get("rev", [None])[0]
+        if rev is None:
+            return True, None
+        if not rev.isdecimal() or len(rev) > 9:
+            return False, None
+        return True, int(rev)
 
     # --- Routing -----------------------------------------------------------
 
@@ -181,141 +137,96 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(HTTPStatus.OK, "ok\n")
         if not self.host_allowed():
             return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
-        if path.startswith("/static/"):
-            return self.get_static(path[len("/static/"):])
-        if path == "/login":
-            return self.reply_html(HTTPStatus.OK, page.login_page(
-                safe_next(query.get("next", ["/"])[0])))
-        if path.startswith("/api/docs"):
-            return self.get_docs_api(path, query)
         if path.startswith("/api/"):
-            return self.get_view_api(path, query)
-
-        if not self.signed_in():
-            return self.redirect(f"/login?next={quote(safe_next(self.path), safe='')}")
-        if path == "/":
-            return self.reply_html(HTTPStatus.OK, page.index_page(self.store.list()))
-        if self.store.by_slug(path[1:]):
-            return self.reply_html(HTTPStatus.OK, page.viewer_page())
-        self.reply(HTTPStatus.NOT_FOUND, "not found\n")
+            return self.get_api(path, query)
+        if path == "/robots.txt":
+            return self.reply(HTTPStatus.OK, "User-agent: *\nDisallow: /\n")
+        if path.startswith("/static/"):
+            name = path[len("/static/"):]
+            if name not in STATIC:
+                return self.not_found()
+            return self.reply(HTTPStatus.OK, (page.VIEWER / name).read_bytes(),
+                              STATIC[name], {"Cache-Control": "no-cache"})
+        self.get_page(path, query)
 
     do_HEAD = do_GET
 
-    def get_static(self, name: str) -> None:
-        if name not in STATIC:
-            return self.reply(HTTPStatus.NOT_FOUND, "not found\n")
-        self.reply(HTTPStatus.OK, (page.VIEWER / name).read_bytes(), STATIC[name],
-                   {"Cache-Control": "no-cache"})
+    def get_page(self, path: str, query: dict) -> None:
+        """Public access by slug."""
+        m = PAGE_RE.match(path)
+        target = self.store.by_slug(m.group(1)) if m else None
+        if target is None:
+            return self.not_found()
+        if not m.group(2):
+            return self.reply(HTTPStatus.OK, page.viewer_page(),
+                              "text/html; charset=utf-8")
+        ok, rev = self.parse_rev(query)
+        doc = self.store.get(*target, rev) if ok else None
+        if doc is None:
+            return self.not_found()
+        # Only what the viewer shows; who pushed and the agent-side document
+        # stay behind the API.
+        self.reply_json(HTTPStatus.OK, {
+            "meta": {"rev": doc["meta"]["rev"], "pushed_at": doc["meta"]["pushed_at"]},
+            "resolved": doc["resolved"],
+        })
 
-    @staticmethod
-    def parse_rev(query: dict) -> tuple[bool, int | None]:
-        rev = query.get("rev", [None])[0]
-        if rev is None:
-            return True, None
-        if not rev.isdecimal() or len(rev) > 9:
-            return False, None
-        return True, int(rev)
-
-    def get_docs_api(self, path: str, query: dict) -> None:
-        """Agent read access, by <project>/<change>."""
-        if self.bearer() is None:
-            return self.reply_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
+    def get_api(self, path: str, query: dict) -> None:
+        if self.authorize(write=False) is None:
+            return
         if path == "/api/docs":
             return self.reply_json(HTTPStatus.OK, {"docs": self.store.list()})
-        m = DOC_API_RE.match(path)
-        ok, rev = self.parse_rev(query)
-        if not m or not valid_id(*m.groups()) or not ok:
-            return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        doc = self.store.get(*m.groups(), rev)
-        if doc is None:
-            return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        doc["revisions"] = self.store.revisions(*m.groups())
-        self.reply_json(HTTPStatus.OK, doc)
-
-    def get_view_api(self, path: str, query: dict) -> None:
-        """Browser read access, by slug. Returns only what the viewer shows."""
-        if not self.signed_in():
-            return self.reply_json(HTTPStatus.UNAUTHORIZED, {"error": "unauthorized"})
-        m = VIEW_API_RE.match(path)
-        target = self.store.by_slug(m.group(1)) if m else None
+        target = self.doc_id()
         ok, rev = self.parse_rev(query)
         doc = self.store.get(*target, rev) if target and ok else None
         if doc is None:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        self.reply_json(HTTPStatus.OK, {
-            "meta": doc["meta"],
-            "resolved": doc["resolved"],
-            "revisions": self.store.revisions(*target),
-        })
+        doc["revisions"] = self.store.revisions(*target)
+        self.reply_json(HTTPStatus.OK, doc)
 
     def do_PUT(self) -> None:
         if not self.host_allowed():
             return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
-        m = DOC_API_RE.match(urlsplit(self.path).path)
-        if not m or not valid_id(*m.groups()):
-            return self.refuse(HTTPStatus.NOT_FOUND, "not found")
-        auth = self.bearer()
-        if auth is None:
-            return self.refuse(HTTPStatus.UNAUTHORIZED, "a write token is required")
-        if auth[1] != "write":
-            return self.refuse(HTTPStatus.FORBIDDEN, "a write token is required")
-        body = self.read_body(MAX_PUSH_BYTES)
-        if body is None:
+        name = self.authorize(write=True)
+        if name is None:
             return
+        target = self.doc_id()
+        if target is None:
+            return self.refuse(HTTPStatus.NOT_FOUND, "not found")
         try:
-            payload = json.loads(body)
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return self.refuse(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
+        if not 0 <= length <= MAX_PUSH_BYTES:
+            return self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large")
+        try:
+            payload = json.loads(self.rfile.read(length))
         except (ValueError, RecursionError):
             return self.reply_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
         errors = validate_push(payload)
         if errors:
             return self.reply_json(HTTPStatus.UNPROCESSABLE_ENTITY,
                                    {"error": "invalid document", "details": errors})
-        meta = self.store.put(*m.groups(), payload, pushed_by=auth[0])
+        meta = self.store.put(*target, payload, pushed_by=name)
         self.reply_json(HTTPStatus.CREATED, {**meta, "path": f"/{meta['slug']}"})
 
-    def do_POST(self) -> None:
-        path = urlsplit(self.path).path
-        if (path not in ("/login", "/logout") or not self.host_allowed()
-                or not self.same_origin()):
-            return self.refuse(HTTPStatus.FORBIDDEN, "forbidden")
-        body = self.read_body(MAX_FORM_BYTES)
-        if body is None:
+    def do_DELETE(self) -> None:
+        if not self.host_allowed():
+            return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
+        if self.authorize(write=True) is None:
             return
-        form = parse_qs(body.decode(errors="replace"))
-
-        if path == "/logout":
-            token = self.session_token()
-            if token:
-                self.store.drop_session(token)
-            return self.redirect("/login", {"Set-Cookie": self.cookie_header("", 0)})
-
-        next_path = safe_next(form.get("next", ["/"])[0])
-        if self.throttle.blocked():
-            return self.reply_html(HTTPStatus.TOO_MANY_REQUESTS, page.login_page(
-                next_path, "Too many attempts. Try again shortly."))
-        ok = self.store.check_password(form.get("password", [""])[0])
-        self.throttle.record(ok)
-        if not ok:
-            return self.reply_html(HTTPStatus.UNAUTHORIZED, page.login_page(
-                next_path, "Wrong password."))
-        cookie = self.cookie_header(self.store.create_session(), SESSION_SECONDS)
-        self.redirect(next_path, {"Set-Cookie": cookie})
+        target = self.doc_id()
+        if target is None or not self.store.delete(*target):
+            return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        self.reply_json(HTTPStatus.OK, {"deleted": "/".join(target)})
 
 
-def safe_next(value: str) -> str:
-    """Only allow redirects to a path on this site."""
-    if NEXT_RE.match(value) and not value.startswith("//"):
-        return value
-    return "/"
-
-
-def make_server(store: Store, host: str, port: int, secure_cookies: bool = True,
-                hostname: str | None = None) -> ThreadingHTTPServer:
+def make_server(store: Store, host: str, port: int, hostname: str | None = None,
+                hsts: bool = True) -> ThreadingHTTPServer:
     handler = type("BoundHandler", (Handler,), {
         "store": store,
-        "throttle": LoginThrottle(),
-        "secure_cookies": secure_cookies,
         "hostname": hostname,
+        "hsts": hsts,
     })
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True

@@ -61,6 +61,16 @@ def push(server: str, token: str, document: Path, repo: str | None = None,
     return _request("PUT", url, token, json.dumps(payload, ensure_ascii=False).encode())
 
 
+def list_docs(server: str, token: str) -> list[dict]:
+    return _request("GET", f"{server.rstrip('/')}/api/docs", token)["docs"]
+
+
+def unpublish(server: str, token: str, doc_id: str) -> None:
+    """Delete a document with all revisions. Its page address stops working
+    and is not reused."""
+    _request("DELETE", f"{server.rstrip('/')}/api/docs/{doc_id}", token)
+
+
 def pull(server: str, token: str, doc_id: str, target: Path,
          rev: int | None = None) -> dict:
     """Fetch a stored walkthrough and write its unresolved document and

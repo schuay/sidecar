@@ -28,16 +28,18 @@ export EXPLAIN_SERVER=https://explain.linke.cx
 export EXPLAIN_TOKEN=explain_...
 python3 -m explain push walkthrough.json --repo ~/src/v8/main
 python3 -m explain pull v8/8871610 work/     # document and captures, to edit and push again
+python3 -m explain list
+python3 -m explain unpublish v8/8871610
 ```
 
-`push` prints the page address. Agents address a document by
-`<project>/<change>`, taken from the document's `id` or derived from its
-change (`v8/v8` change 8871610 is `v8/8871610`). Each push is a new revision.
+`push` prints the page address, such as `https://explain.linke.cx/tplpynsucglq`.
+Agents address a document by `<project>/<change>`, taken from the document's
+`id` or derived from its change (`v8/v8` change 8871610 is `v8/8871610`).
+Each push is a new revision at the same address.
 
 ## Server
 
 ```sh
-python3 -m explain password                  # reader password, at least 12 chars
 python3 -m explain token add review-agent    # prints the token once
 python3 -m explain token add ci --read-only
 python3 -m explain token list
@@ -46,50 +48,62 @@ python3 -m explain serve --hostname explain.linke.cx
 ```
 
 State lives in `--data` (default `$EXPLAIN_DATA`, else `./data`). The token
-and password commands edit files there and take effect on a running server.
+commands edit files there and take effect on a running server.
 
 With Docker behind Traefik: see `compose.yaml`, then
 
 ```sh
 mkdir data && sudo chown 10001 data
 docker compose up -d --build
-docker compose exec explain python -m explain password
 docker compose exec explain python -m explain token add review-agent
 ```
 
-For local testing over plain http add `--insecure-cookies`.
+For local testing over plain http add `--no-hsts`.
 
-### API
+### Routes
 
-| Request | Auth | |
+| Request | Access | |
 |---|---|---|
+| `GET /<slug>` | public | the page |
+| `GET /<slug>.json[?rev=N]` | public | what the page shows: `resolved`, revision number and time |
 | `PUT /api/docs/<project>/<change>` | write token | store a new revision; returns `slug`, `path`, `rev` |
 | `GET /api/docs/<project>/<change>[?rev=N]` | any token | stored revision: `source`, `captures`, `resolved`, `meta` |
-| `GET /api/docs` | any token | list of documents |
-| `GET /api/view/<slug>[?rev=N]` | session | what the viewer shows: `resolved`, `meta` |
-| `GET /<slug>` | session | the page |
+| `GET /api/docs` | any token | list of documents with their slugs |
+| `DELETE /api/docs/<project>/<change>` | write token | remove the document and retire its slug |
 
 ### Security model
 
-- Two separate credentials. Agents hold bearer tokens (256 bit, stored
-  hashed, revocable, read or write). Readers hold the password and get a
-  session cookie. A session can only read, and only through `/api/view/`.
-- Pages live at random 8-letter slugs, assigned on first push. The slug is
-  not a credential: every page also requires a session. Without one, an
-  existing and a missing page answer identically.
-- Pushed documents are untrusted. The server accepts only the shape the
-  viewer expects, with size bounds, and only https links. The viewer escapes
-  all text. A content security policy forbids inline script and style and all
-  third-party loads.
-- The session cookie is `HttpOnly`, `Secure`, `SameSite=Lax` and uses the
-  `__Host-` prefix, so other subdomains cannot set it. Sign-in is throttled
-  after three failures. Form posts from other origins and requests for other
-  host names are refused.
-- The container runs as an unprivileged user on a read-only filesystem with
-  no capabilities.
+A page is public to whoever knows its address. The slug is the only thing
+protecting it, so:
 
-Not covered: TLS (Traefik terminates it), per-client rate limits beyond the
-Traefik middleware in `compose.yaml`, and more than one reader account.
+- Slugs are 12 random letters (about 56 bits), assigned on first push.
+- Nothing lists or links pages. `/` is a 404, the served HTML is identical
+  for every slug, and the list of documents is behind a token.
+- Slugs are kept out of places that leak: the server log redacts them,
+  `Referrer-Policy: no-referrer` keeps them out of outgoing links, pages are
+  marked noindex and `robots.txt` disallows everything.
+- `unpublish` retires an address. A later push of the same change gets a new
+  one.
+
+Treat a page address like the content itself: whoever receives it can read
+the walkthrough, and chat clients that preview links will fetch it. Do not
+push walkthroughs of changes that must stay restricted.
+
+Everything under `/api/` requires a bearer token (256 bit, stored hashed,
+revocable, read or write). The public JSON omits the agent-side document, the
+captures and the name of the pushing token.
+
+Pushed documents are untrusted. The server accepts only the shape the viewer
+expects, with size bounds, and only https links. The viewer escapes all text.
+A content security policy forbids inline script and style and all third-party
+loads. The server sets no cookies and accepts no form posts.
+
+Requests for other host names are refused. The container runs as an
+unprivileged user on a read-only filesystem with no capabilities.
+
+Not covered: TLS (Traefik terminates it), rate limits beyond the Traefik
+middleware in `compose.yaml`, and Traefik's own access log, which records
+full paths if enabled.
 
 ## Document
 
