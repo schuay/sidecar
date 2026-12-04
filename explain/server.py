@@ -95,7 +95,9 @@ class Handler(BaseHTTPRequestHandler):
         self.log_message('"%s %s" %s', self.command, path, code)
 
     def host_allowed(self) -> bool:
-        return self.hostname is None or self.headers.get("Host") == self.hostname
+        # Host names are case-insensitive, and browsers send them lowercased.
+        return (self.hostname is None
+                or self.headers.get("Host", "").lower() == self.hostname.lower())
 
     def bearer(self) -> tuple[str, str] | None:
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")

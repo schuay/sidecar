@@ -228,7 +228,7 @@ class ServerTest(unittest.TestCase):
             self.assertIsNone(response.getheader("Set-Cookie"))
 
     def test_host_check(self):
-        server = self.start(hostname="explain.test")
+        server = self.start(hostname="Explain.test")
         slug = json.loads(self.push()[1])["slug"]
 
         def status(method, path, host, token=None):
@@ -236,6 +236,7 @@ class ServerTest(unittest.TestCase):
                                server=server)
 
         self.assertEqual(status("GET", f"/{slug}", "explain.test"), 200)
+        self.assertEqual(status("GET", f"/{slug}", "EXPLAIN.TEST"), 200)
         self.assertEqual(status("GET", f"/{slug}", "evil.example"), 421)
         self.assertEqual(status("GET", "/api/docs", "evil.example", self.read), 421)
         self.assertEqual(status("PUT", "/api/docs/v8/1", "evil.example", self.write), 421)
