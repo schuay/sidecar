@@ -46,8 +46,9 @@ class El {
   dispatch(type, event = {}) { for (const fn of this.listeners[type] || []) fn(event); }
   matches(sel) {
     const classes = [...sel.matchAll(/\.([\w-]+)/g)].map(m => m[1]);
-    const attrs = [...sel.matchAll(/\[([\w-]+)="([^"]*)"\]/g)];
-    return classes.every(c => this.has(c)) && attrs.every(m => this.attrs[m[1]] === m[2]);
+    const attrs = [...sel.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)];
+    return classes.every(c => this.has(c)) &&
+        attrs.every(m => (m[2] === undefined ? m[1] in this.attrs : this.attrs[m[1]] === m[2]));
   }
   *walk() {
     for (const c of this.children) {

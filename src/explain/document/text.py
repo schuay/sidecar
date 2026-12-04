@@ -6,7 +6,10 @@ without a browser."""
 
 from __future__ import annotations
 
+import re
+
 MARKS = {"add": "+", "del": "-", "ctx": " "}
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 def render(resolved: dict, code: bool = True) -> str:
@@ -31,7 +34,9 @@ def render(resolved: dict, code: bool = True) -> str:
         out.append("")
         out.append(f"== {section['kicker']}: {section['title']}  #{section['id']}")
         _blocks(section["blocks"], out, code, "")
-    return "\n".join(out) + "\n"
+    # Document text may come from elsewhere (`pull`); keep terminal control
+    # sequences in it from reaching the terminal.
+    return CONTROL_RE.sub("?", "\n".join(out)) + "\n"
 
 
 def _blocks(blocks: list, out: list[str], code: bool, indent: str) -> None:

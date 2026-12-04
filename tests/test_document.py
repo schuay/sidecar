@@ -99,6 +99,14 @@ class ReferenceTest(unittest.TestCase):
         found = problems_at(check_source(doc, Path()))
         self.assertIn("also used at sections[0].id", found["sections[0].blocks[0].id"].message)
 
+    def test_page_ids_are_reserved(self):
+        doc = document("abc")
+        doc["sections"][0]["id"] = "rail"
+        doc["sections"][0]["blocks"][0]["id"] = "root"
+        found = problems_at(check_source(doc, Path()))
+        self.assertIn("used by the page itself", found["sections[0].id"].message)
+        self.assertIn("used by the page itself", found["sections[0].blocks[0].id"].message)
+
     def test_links_between_parts(self):
         doc = document("abc")
         doc["parts"] = [{"n": "1", "title": "t", "text": "x", "to": "fig-b"}]
@@ -154,8 +162,12 @@ class CaptureCheckTest(unittest.TestCase):
         where = "sections[0].blocks[0].panes[0].file"
         cases = {
             "captures/none.txt": "capture file not found",
-            "../outside/x": "expected a relative path inside the document folder",
-            "/etc/passwd": "expected a relative path inside the document folder",
+            "../outside/x": "expected captures/<name>",
+            "/etc/passwd": "expected captures/<name>",
+            "captures/../../x": "expected captures/<name>",
+            ".git/config": "expected captures/<name>",
+            "captures/.git/config": "expected captures/<name>",
+            "captures": "expected captures/<name>",
             "captures/bin": "not UTF-8 text",
         }
         for name, message in cases.items():
@@ -212,7 +224,18 @@ class ResolveTest(unittest.TestCase):
     def test_files_and_binary_counts(self):
         resolved = self.resolve(document(self.commits["change"]))
         files = {f["path"]: f for f in resolved["files"]}
-        self.assertEqual(sorted(files), ["data.bin", "src/a.cc", "src/crlf.txt", "test/t.js"])
+        self.assertEqual(
+            sorted(files),
+            [
+                "a b#c.txt",
+                "data.bin",
+                "src/a.cc",
+                "src/crlf.txt",
+                "tail.txt",
+                "test/t.js",
+                "x1.txt",
+            ],
+        )
         self.assertEqual((files["data.bin"]["added"], files["data.bin"]["removed"]), (0, 0))
         self.assertEqual((files["src/a.cc"]["added"], files["src/a.cc"]["removed"]), (3, 2))
         self.assertEqual(files["src/a.cc"]["role"], "core")
@@ -278,6 +301,31 @@ class ResolveTest(unittest.TestCase):
             "it matches a removed line, which cannot be anchored; anchor line 2, "
             "which the removed lines precede",
         )
+
+    def rows(self, path, ranges, removed=True):
+        pane = {"kind": "source", "path": path, "removed": removed, "ranges": ranges}
+        resolved = self.resolve(document(self.commits["change"], blocks=[self.figure(pane)]))
+        pane = resolved["sections"][0]["blocks"][0]["panes"][0]
+        return [(r.get("n"), r["t"], r["text"]) for s in pane["segments"] for r in s["rows"]]
+
+    def test_paths_are_not_pathspecs(self):
+        # x[12].txt is unchanged; as a pathspec it would match the edited x1.txt.
+        self.assertEqual(self.rows("x[12].txt", [[1, 1]]), [(1, "ctx", "one")])
+
+    def test_lines_removed_at_the_end_of_a_file(self):
+        self.assertEqual(
+            self.rows("tail.txt", [[1, 1]]),
+            [(1, "ctx", "keep"), (None, "del", "drop 1"), (None, "del", "drop 2")],
+        )
+
+    def test_links_quote_paths(self):
+        resolved = self.resolve(document(self.commits["change"]))
+        links = {f["path"]: f["link"] for f in resolved["files"]}
+        self.assertEqual(
+            links["a b#c.txt"], "https://review.example.org/c/v8/v8/+/123/2/a%20b%23c.txt"
+        )
+        problems, resolved = self.check(document(self.commits["change"]))
+        self.assertEqual(problems, [])
 
     def test_a_text_range_can_be_one_line(self):
         pane = {"kind": "source", "path": "src/a.cc", "ranges": [["return 2", "return 2"]]}

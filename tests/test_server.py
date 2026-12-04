@@ -7,8 +7,10 @@ import contextlib
 import http.client
 import io
 import json
+import socket
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -27,6 +29,7 @@ CHANGE = {
 
 def source(patchset=1):
     pane = {"kind": "source", "path": "src/a.cc", "ranges": [[1, 1]]}
+    capture = {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]}
     return {
         "title": "Agent-side title",
         "lede": "Lede.",
@@ -36,7 +39,10 @@ def source(patchset=1):
                 "id": "one",
                 "kicker": "Part 1",
                 "title": "One",
-                "blocks": [{"type": "figure", "id": "fig-a", "panes": [pane]}],
+                "blocks": [
+                    {"type": "figure", "id": "fig-a", "panes": [pane]},
+                    {"type": "figure", "id": "fig-b", "panes": [capture]},
+                ],
             }
         ],
     }
@@ -272,13 +278,28 @@ class ServerTest(unittest.TestCase):
 
     def test_slugs_stay_out_of_the_log(self):
         slug = json.loads(self.push()[1])["slug"]
+
+        def raw(request_line):
+            with socket.create_connection(("127.0.0.1", self.server.server_port), 5) as s:
+                s.sendall(f"{request_line}\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+                return s.makefile("rb").readline().split()[1].decode()
+
         log = io.StringIO()
         with contextlib.redirect_stderr(log):
-            self.request("GET", f"/{slug}")
-            self.request("GET", f"/{slug}.json?rev=1")
+            statuses = [
+                raw(f"GET /{slug} HTTP/1.1"),
+                raw(f"GET /{slug}.json?rev=1 HTTP/1.1"),
+                raw(f"GET /{slug}#fragment HTTP/1.1"),
+                raw(f"GET http://x/{slug} HTTP/1.1"),
+                raw(f"GET /{slug} extra HTTP/1.1"),
+                raw(f"GET /{slug} HTTP/x"),
+                raw("GET /api/docs/v8/1/1 HTTP/1.1"),
+            ]
+        self.assertEqual(statuses, ["200", "200", "200", "200", "400", "400", "401"])
         self.assertNotIn(slug, log.getvalue())
-        self.assertIn('"GET /<slug>" 200', log.getvalue())
-        self.assertIn('"GET /<slug>.json?rev=1" 200', log.getvalue())
+        self.assertNotIn("Traceback", log.getvalue())
+        self.assertEqual(log.getvalue().count('"GET <page>" 200'), 4)
+        self.assertIn('"GET /api/docs/v8/1/1" 401', log.getvalue())
 
     def test_ownership_is_rechecked_when_storing(self):
         self.store.put(("v8", "1", "1"), payload(), pushed_by="writer")
@@ -337,8 +358,31 @@ class ServerTest(unittest.TestCase):
             "source.sections[0].blocks[0].panes[0].rangez": lambda d: d["source"]["sections"][0][
                 "blocks"
             ][0]["panes"][0].update(rangez=[]),
-            "captures['../../etc/passwd']": lambda d: d.update(captures={"../../etc/passwd": "x"}),
-            "captures['a\\\\b']": lambda d: d.update(captures={"a\\b": "x"}),
+            "captures['../../etc/passwd']": lambda d: d["captures"].update(
+                {"../../etc/passwd": "x"}
+            ),
+            "captures['a\\\\b']": lambda d: d["captures"].update({"a\\b": "x"}),
+            # Names that `pull` would write where tools read configuration.
+            "captures['.git/config']": lambda d: d["captures"].update(
+                {".git/config": "[core]\n\tfsmonitor = touch PWNED\n"}
+            ),
+            "captures['captures/.bashrc']": lambda d: d["captures"].update(
+                {"captures/.bashrc": "x"}
+            ),
+            "captures['captures/extra.txt']": lambda d: d["captures"].update(
+                {"captures/extra.txt": "not referenced"}
+            ),
+            "captures['captures/out.txt']": lambda d: d.update(captures={}),
+            "resolved.change.project": lambda d: d["resolved"]["change"].update(
+                project="chromium/src"
+            ),
+            # Line numbers the viewer would loop over.
+            "resolved.sections[0].blocks[1].notes[0].anchors[0]": lambda d: figure(d)["notes"][0][
+                "anchors"
+            ][0].update(start=0, end=999999999),
+            "resolved.sections[0].blocks[1].panes[0].segments[0]": lambda d: figure(d)["panes"][0][
+                "segments"
+            ][0].update(end=999999999),
         }
         for path, breaks in cases.items():
             bad = payload()
@@ -351,6 +395,16 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.push("[" * 100000)[0].status, 400)
         self.assertEqual(self.store.list(), [])
         self.assertEqual(check_push(payload(), ("v8", "1", "1")), [])
+
+    def test_huge_line_numbers_are_rejected_quickly(self):
+        bad = payload()
+        figure = bad["resolved"]["sections"][0]["blocks"][1]
+        figure["panes"][0]["segments"][0]["end"] = 999999999
+        figure["notes"][0]["anchors"][0].update(start=1, end=999999999)
+        started = time.monotonic()
+        problems = check_push(bad, ("v8", "1", "1"))
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual(len(problems), 2)
 
     def test_oversized_push_is_rejected(self):
         # The server answers from the headers alone, so do not send the body.

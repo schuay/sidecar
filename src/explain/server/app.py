@@ -49,7 +49,8 @@ SECURITY_HEADERS = {
 }
 DOC_API_RE = re.compile(r"^/api/docs/([^/]+)/([^/]+)/([^/]+)$")
 PAGE_RE = re.compile(r"^/([a-z]+)(\.json)?$")
-SLUG_IN_PATH_RE = re.compile(r"^/[a-z]{8,16}(?=$|[.?])")
+LOGGED_PATHS = {"/healthz", "/robots.txt", "/api/docs"}
+LOGGED_PREFIXES = ("/api/docs/", "/static/")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -98,10 +99,19 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self.reply_json(status, {"error": message})
 
+    # A slug grants access to its page, so request targets are logged only for
+    # routes that cannot hold one. Both hooks also run for malformed requests,
+    # before `path` and `command` are set.
     def log_request(self, code="-", size="-") -> None:
-        # A slug grants access to its page, so it stays out of the log.
-        path = SLUG_IN_PATH_RE.sub("/<slug>", self.path)
-        self.log_message('"%s %s" %s', self.command, path, code)
+        target = urlsplit(getattr(self, "path", None) or "").path
+        if not (target in LOGGED_PATHS or target.startswith(LOGGED_PREFIXES)):
+            target = "<page>"
+        self.log_message('"%s %s" %s', getattr(self, "command", None) or "-", target, code)
+
+    def log_error(self, format, *args) -> None:
+        # The standard handler passes the raw request line here.
+        code = args[0] if format.startswith("code ") and args else "-"
+        self.log_message("request error %s", code)
 
     def host_allowed(self) -> bool:
         # Host names are case-insensitive, and browsers send them lowercased.

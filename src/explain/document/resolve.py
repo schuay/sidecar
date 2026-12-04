@@ -18,6 +18,7 @@ import difflib
 import re
 import subprocess
 from pathlib import Path
+from urllib.parse import quote
 
 from ..errors import ExplainError
 from .schema import Problem
@@ -50,7 +51,10 @@ class ResolveError(ExplainError):
 
 def git(repo: str, *args: str) -> str:
     try:
-        result = subprocess.run(["git", "-C", repo, *args], capture_output=True, check=False)
+        # Paths are file names, not patterns: x[12].txt must not match x1.txt.
+        result = subprocess.run(
+            ["git", "--literal-pathspecs", "-C", repo, *args], capture_output=True, check=False
+        )
     except OSError as e:
         raise ResolveError(f"cannot run git: {e}") from None
     if result.returncode != 0:
@@ -158,7 +162,7 @@ class Change:
         spec = self.spec
         url = f"https://{spec['host']}/c/{spec['project']}/+/{spec['number']}"
         if path:
-            url += f"/{spec['patchset']}/{path}"
+            url += f"/{spec['patchset']}/{quote(path)}"
         return f"{url}#{line}" if line else url
 
 
@@ -283,6 +287,10 @@ class _Resolver:
                 if pane.get("removed") and n in removed:
                     rows.extend({"t": "del", "text": text} for text in removed[n])
                 rows.append({"n": n, "t": "add" if n in added else "ctx", "text": lines[n - 1]})
+            # Lines removed from the end of the file precede no line; show
+            # them after the last one.
+            if pane.get("removed") and end == len(lines) and end + 1 in removed:
+                rows.extend({"t": "del", "text": text} for text in removed[end + 1])
             segments.append({"start": start, "end": end, "rows": rows})
 
         resolved = {
@@ -401,17 +409,25 @@ class _Resolver:
         return {**doc, "change": public_change, "files": files, "sections": sections}
 
 
+def _change(doc: dict, base: Path, repo: str | None) -> Change:
+    """Return the change to resolve against: in `repo`, else in change.repo,
+    which is relative to the document's folder."""
+    if not repo and doc["change"].get("repo"):
+        repo = str(base / doc["change"]["repo"])
+    return Change(doc["change"], repo)
+
+
 def resolve(doc: dict, base: Path, repo: str | None = None) -> dict:
     """Resolve a document that has passed the source check. Raises
     ResolveError at the first reference that does not resolve."""
-    return _Resolver(Change(doc["change"], repo), base, collect=False).document(doc)
+    return _Resolver(_change(doc, base, repo), base, collect=False).document(doc)
 
 
 def diagnose(doc: dict, base: Path, repo: str | None = None) -> tuple[dict | None, list[Problem]]:
     """Resolve like `resolve`, but report every problem instead of stopping
     at the first. The resolved document is None if there were errors."""
     try:
-        resolver = _Resolver(Change(doc["change"], repo), base, collect=True)
+        resolver = _Resolver(_change(doc, base, repo), base, collect=True)
     except ResolveError as e:
         return None, [e.problem()]
     resolved = resolver.document(doc)

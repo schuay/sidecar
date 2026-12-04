@@ -12,11 +12,10 @@ import subprocess
 from pathlib import Path
 
 from ..errors import ExplainError
-from .check import valid_capture_name
+from .check import CAPTURE_DIR, CAPTURE_PART_RE
 from .resolve import split_lines
 from .schema import MAX_CAPTURE_BYTES
 
-CAPTURE_DIR = "captures"
 # CSI sequences (colors, cursor movement) and OSC sequences (titles, links).
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 ADDRESS_RE = re.compile(r"\b0x[0-9a-fA-F]{6,}\b")
@@ -51,8 +50,10 @@ def capture(
     of a failing run can be what a walkthrough needs to show."""
     if not argv:
         raise ExplainError("no command", "put it after --")
-    if "/" in name or not valid_capture_name(name):
+    if not CAPTURE_PART_RE.match(name):
         raise ExplainError(f"bad capture name {name!r}", "letters, digits, '.', '_' and '-'")
+    if cwd is not None and not Path(cwd).is_dir():
+        raise ExplainError(f"no such directory: {cwd}")
     home = str(Path.home())
     try:
         result = subprocess.run(
@@ -67,6 +68,8 @@ def capture(
         raise ExplainError(f"command not found: {argv[0]}") from None
     except subprocess.TimeoutExpired:
         raise ExplainError(f"command timed out after {timeout:g}s", "raise --timeout") from None
+    except OSError as e:
+        raise ExplainError(f"cannot run {argv[0]}: {e.strerror or e}") from None
 
     text = clean(result.stdout.decode("utf-8", errors="replace"), home, mask_addresses)
     if not text.strip():

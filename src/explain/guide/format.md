@@ -12,13 +12,13 @@ On the server, the document is named `<project>/<change>/<patchset>`, e.g.
 | Field | |
 |---|---|
 | `title`, `lede` | Heading and a two- or three-sentence summary. |
-| `change` | `commit`; `host`, `project`, `number`, `patchset` for Gerrit links; optional `component` and `owner` for display; optional `repo`, the local checkout, which `--repo` overrides and which is never pushed. |
+| `change` | `commit`; `host`, `project`, `number`, `patchset` for Gerrit links; optional `component` and `owner` for display; optional `repo`, the local checkout (relative to the document's folder, or absolute), which `--repo` overrides and which is never pushed. |
 | `parts` | Up to 6 cards under the summary: `n`, `title`, `text`, `to` (a section or figure id). |
 | `files` | Per changed path: optional `role` (`core`, `support`, `mechanical`, `test`) and `note`. Sizes come from git. |
 | `sections` | `id`, `kicker`, `title`, `blocks`. |
 
-Section and figure ids are lowercase letters, digits and dashes, and unique
-across the document.
+Section and figure ids are lowercase letters, digits and dashes, unique
+across the document, and not `rail` or `root`.
 
 ## Blocks
 
@@ -38,7 +38,7 @@ Text fields take a small markdown subset: `` `code` ``, `**bold**`,
 | `kind` | Fields |
 |---|---|
 | `source` | `path` in the repository at `change.commit`. Lines the change adds are marked; `"removed": true` also shows removed lines. |
-| `capture` | `file`, relative to the document. `command` records how it was produced; `explain capture` writes both. |
+| `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. `command` records how it was produced; `explain capture` writes both. |
 
 Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `maglev`;
 default from the file suffix).

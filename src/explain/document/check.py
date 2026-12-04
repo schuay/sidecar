@@ -16,6 +16,7 @@ or break easily; the document still builds.
 from __future__ import annotations
 
 import difflib
+import itertools
 import re
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from .schema import (
     RESOLVED,
     SOURCE,
     Problem,
+    id_project,
     validate,
 )
 
@@ -41,7 +43,13 @@ BUDGETS = {
     "risk": 400,
     "notes per figure": 7,
 }
-CAPTURE_PART_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+# Capture files live in captures/. No part may start with a dot: `pull`
+# writes these names to disk, and names like .git/config would let a pushed
+# document configure tools that later run in that folder.
+CAPTURE_DIR = "captures"
+# Element ids of the page around the document.
+RESERVED_IDS = {"rail", "root"}
+CAPTURE_PART_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$")
 
 
 def errors(problems: list[Problem]) -> list[Problem]:
@@ -66,12 +74,17 @@ def walk_blocks(doc: dict):
         yield from walk(section["blocks"], f"sections[{i}].blocks")
 
 
-def valid_capture_name(name: str) -> bool:
-    """A capture file name is a relative path inside the document folder."""
-    if not isinstance(name, str) or not 0 < len(name) <= 200:
+def valid_capture_name(name) -> bool:
+    """Whether `name` is a capture file name: captures/<part>[/<part>...]."""
+    if not isinstance(name, str) or len(name) > 200:
         return False
-    parts = name.split("/")
-    return all(CAPTURE_PART_RE.match(p) and p not in (".", "..") for p in parts)
+    first, *parts = name.split("/")
+    return first == CAPTURE_DIR and bool(parts) and all(CAPTURE_PART_RE.match(p) for p in parts)
+
+
+def capture_names(doc: dict) -> set[str]:
+    """Return the capture files a valid source document references."""
+    return {pane["file"] for _, pane in iter_panes(doc) if pane["kind"] == "capture"}
 
 
 def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Problem]:
@@ -85,7 +98,9 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
     ids: dict[str, str] = {}
 
     def claim(value, path):
-        if value in ids:
+        if value in RESERVED_IDS:
+            error(path, f"id {value!r} is used by the page itself", "choose another id")
+        elif value in ids:
             error(path, f"id {value!r} is also used at {ids[value]}", "ids must be unique")
         else:
             ids[value] = path
@@ -115,6 +130,29 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         if block["type"] != "figure":
             continue
         panes = block["panes"]
+        # The line numbers each resolved pane shows. A segment's numbered rows
+        # must be exactly its lines, so that the viewer can trust the numbers.
+        shown: list[set[int]] = []
+        if resolved:
+            for i, pane in enumerate(panes):
+                numbers: set[int] = set()
+                for j, segment in enumerate(pane["segments"]):
+                    rows += len(segment["rows"])
+                    found = [row["n"] for row in segment["rows"] if "n" in row]
+                    # Compared without building the range: `end` is untrusted.
+                    consecutive = all(b == a + 1 for a, b in itertools.pairwise(found))
+                    if not (
+                        found
+                        and consecutive
+                        and found[0] == segment["start"]
+                        and found[-1] == segment["end"]
+                    ):
+                        error(
+                            f"{path}.panes[{i}].segments[{j}]",
+                            "rows do not number the lines from start to end",
+                        )
+                    numbers.update(found)
+                shown.append(numbers)
         for i, note in enumerate(block.get("notes", [])):
             for j, anchor in enumerate(note.get("anchors", [])):
                 where = f"{path}.notes[{i}].anchors[{j}]"
@@ -122,12 +160,8 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                     error(f"{where}.pane", f"no pane {anchor['pane']}; the figure has {len(panes)}")
                 elif resolved and anchor["start"] > anchor["end"]:
                     error(where, "start is after end")
-        if resolved:
-            for i, pane in enumerate(panes):
-                for j, segment in enumerate(pane["segments"]):
-                    rows += len(segment["rows"])
-                    if segment["start"] > segment["end"]:
-                        error(f"{path}.panes[{i}].segments[{j}]", "start is after end")
+                elif resolved and not {anchor["start"], anchor["end"]} <= shown[anchor["pane"]]:
+                    error(where, "the pane does not show these lines")
     if rows > MAX_ROWS:
         error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")
     return problems
@@ -154,8 +188,8 @@ def _check_captures(doc: dict, base: Path) -> list[Problem]:
                 Problem(
                     "error",
                     where,
-                    "expected a relative path inside the document folder",
-                    "letters, digits, '.', '_', '-' and '/'",
+                    "expected captures/<name>",
+                    "letters, digits, '.', '_', '-'; no part may start with '.'",
                 )
             )
             continue
@@ -282,8 +316,11 @@ def check_push(payload, key: tuple[str, str, str]) -> list[Problem]:
     # A document describes one patchset of one change.
     for form in ("source", "resolved"):
         change = payload[form]["change"]
-        for field, expected in (("number", key[1]), ("patchset", key[2])):
-            if str(change[field]) != expected:
+        found = (id_project(change["project"]), str(change["number"]), str(change["patchset"]))
+        for field, value, expected in zip(
+            ("project", "number", "patchset"), found, key, strict=True
+        ):
+            if value != expected:
                 problems.append(
                     Problem(
                         "error",
@@ -291,10 +328,18 @@ def check_push(payload, key: tuple[str, str, str]) -> list[Problem]:
                         f"is {change[field]}, but the document is {'/'.join(key)}",
                     )
                 )
-    for name, text in payload.get("captures", {}).items():
+    # Captures are only what the source document references; `pull` writes
+    # them to disk.
+    referenced = capture_names(payload["source"])
+    captures = payload.get("captures", {})
+    for name, text in captures.items():
         where = f"captures[{name!r}]"
         if not valid_capture_name(name):
             problems.append(Problem("error", where, "bad file name"))
+        elif name not in referenced:
+            problems.append(Problem("error", where, "not referenced by the source document"))
         elif len(text.encode()) > MAX_CAPTURE_BYTES:
             problems.append(Problem("error", where, f"more than {MAX_CAPTURE_BYTES} bytes"))
+    for name in sorted(referenced - captures.keys()):
+        problems.append(Problem("error", f"captures[{name!r}]", "missing"))
     return problems

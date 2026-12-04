@@ -30,7 +30,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+def _opener(scheme: str) -> urllib.request.OpenerDirector:
+    # Plain http goes to loopback only, never through a proxy: the proxy would
+    # see the token in cleartext. Over https, a proxy only relays a tunnel.
+    if scheme == "http":
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+    return urllib.request.build_opener(_NoRedirect)
 
 
 def _request(method: str, url: str, token: str, body: bytes | None = None) -> dict:
@@ -48,7 +53,7 @@ def _request(method: str, url: str, token: str, body: bytes | None = None) -> di
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
     )
     try:
-        with _OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
+        with _opener(parts.scheme).open(request, timeout=TIMEOUT_SECONDS) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as e:
         with e:
@@ -69,9 +74,20 @@ def _url(server: str, path: str) -> str:
     return f"{server.rstrip('/')}/api/docs{path}"
 
 
+def _expect(reply, fields: dict, what: str):
+    """Return `reply` if it is an object whose `fields` have the given types."""
+    ok = isinstance(reply, dict) and all(
+        isinstance(reply.get(name), kind) for name, kind in fields.items()
+    )
+    if not ok:
+        raise ClientError(f"unexpected reply from the server to {what}")
+    return reply
+
+
 def put(server: str, token: str, doc_id: str, payload: dict) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode()
-    return _request("PUT", _url(server, f"/{doc_id}"), token, body)
+    reply = _request("PUT", _url(server, f"/{doc_id}"), token, body)
+    return _expect(reply, {"path": str, "rev": int}, "push")
 
 
 def get(server: str, token: str, doc_id: str, rev: int | None = None) -> dict:
@@ -80,7 +96,10 @@ def get(server: str, token: str, doc_id: str, rev: int | None = None) -> dict:
 
 
 def list_docs(server: str, token: str) -> list[dict]:
-    return _request("GET", _url(server, ""), token)["docs"]
+    reply = _expect(_request("GET", _url(server, ""), token), {"docs": list}, "list")
+    docs = reply["docs"]
+    fields = {"id": str, "slug": str, "rev": int, "title": str}
+    return [_expect(doc, fields, "list") for doc in docs]
 
 
 def delete(server: str, token: str, doc_id: str) -> None:

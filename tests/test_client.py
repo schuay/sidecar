@@ -7,10 +7,12 @@ import contextlib
 import http.server
 import io
 import json
+import os
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import document, make_repo, write
 
@@ -90,7 +92,7 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(doc["files"]["test/t.js"], {"role": "test"})
         self.assertEqual(doc["files"]["src/a.cc"], {})
 
-        status, out, err = run_cli("check", str(target / "walkthrough.json"), "--repo")
+        status, out, err = run_cli("check", str(target / "walkthrough.json"), "--resolve")
         self.assertEqual(status, 0, err)
         self.assertEqual(out.count("placeholder text"), 3)
 
@@ -110,7 +112,7 @@ class ClientTest(unittest.TestCase):
         doc["sections"][0]["blocks"][0]["notes"][0]["anchors"][0]["from"] = "return 100"
         write(self.root / "check", doc)
         self.assertEqual(run_cli("check", str(path))[0], 0)
-        status, out, _ = run_cli("check", str(path), "--repo", "--json")
+        status, out, _ = run_cli("check", str(path), "--resolve", "--json")
         self.assertEqual(status, 1)
         result = json.loads(out)
         self.assertFalse(result["ok"])
@@ -129,6 +131,21 @@ class ClientTest(unittest.TestCase):
         status, _, err = run_cli("check", str(path))
         self.assertEqual(status, 1)
         self.assertIn("walkthrough.json:2:3: Expecting property name", err)
+
+    def test_minor_cli_behavior(self):
+        doc = document(self.commits["change"])
+        # change.repo is relative to the document's folder.
+        doc["change"]["repo"] = "../repo"
+        doc["title"] = "Title \x1b]0;evil\x07 \x1b[2J"
+        path = write(self.root / "minor", doc)
+        status, out, err = run_cli("check", "--repo", str(self.repo), str(path))
+        self.assertEqual(status, 0, err)
+        status, out, err = run_cli("check", str(path), "--resolve")
+        self.assertEqual(status, 0, err)
+        status, out, _ = run_cli("show", str(path))
+        self.assertEqual(status, 0)
+        self.assertNotIn("\x1b", out)
+        self.assertTrue(out.startswith("Title ?]0;evil? ?[2J\n"))
 
     def test_strict_fails_on_warnings(self):
         doc = document(self.commits["change"], self.repo)
@@ -154,6 +171,20 @@ class ClientTest(unittest.TestCase):
         self.assertIn("[1] (verified) The new value.  @ pane 0:2", out)
         status, out, _ = run_cli("show", str(path), "--outline")
         self.assertNotIn("return 10;", out.split("[1] (verified)")[0])
+
+    def test_standalone_page_embeds_text_safely(self):
+        doc = document(self.commits["change"], self.repo)
+        doc["title"] = "<!--<script> and </script><b>"
+        path = write(self.root / "embed", doc)
+        output = self.root / "embed/out.html"
+        operations.build(path, output)
+        html = output.read_text()
+        # The data and the viewer are the only scripts, and no comment opens.
+        self.assertEqual(html.count("<script>"), 2)
+        self.assertEqual(html.count("</script>"), 2)
+        self.assertNotIn("<!--", html)
+        data = html.split("window.EXPLAIN_DATA = ", 1)[1].split(";</script>", 1)[0]
+        self.assertEqual(json.loads(data)["title"], doc["title"])
 
     def test_build_refuses_a_broken_document(self):
         doc = document(self.commits["change"], self.repo)
@@ -181,14 +212,23 @@ class ClientTest(unittest.TestCase):
         # Options of the captured command are not ours.
         status, out, _ = run_cli("capture", "o.txt", "--dir", str(target), "--", "echo", "--dir")
         self.assertEqual((target / "captures/o.txt").read_text(), "--dir\n")
+        not_executable = target / "not-executable"
+        not_executable.write_text("echo hi\n")
         for argv, message in (
             (["capture", "../x", "--dir", str(target), "--", "echo"], "bad capture name"),
+            (["capture", ".git", "--dir", str(target), "--", "echo"], "bad capture name"),
             (["capture", "e.txt", "--dir", str(target), "--", "true"], "printed nothing"),
             (["capture", "m.txt", "--dir", str(target), "--", "no-such-command-x"], "not found"),
+            (["capture", "p.txt", "--dir", str(target), "--", str(not_executable)], "cannot run"),
+            (
+                ["capture", "c.txt", "--dir", str(target), "--cwd", str(target / "no"), "--", "ls"],
+                "no such directory",
+            ),
         ):
             status, _, err = run_cli(*argv)
             self.assertEqual(status, 1, argv)
             self.assertIn(message, err)
+            self.assertNotIn("Traceback", err)
         self.assertEqual(run_cli("capture", "y.txt")[0], 2)
         self.assertEqual(run_cli("check", "x.json", "--", "echo")[0], 2)
 
@@ -282,6 +322,72 @@ class PushTest(unittest.TestCase):
             operations.list_documents("http://example.org", self.token)
         with self.assertRaisesRegex(ClientError, "bad server URL"):
             operations.list_documents("ftp://example.org", self.token)
+
+    def test_pull_refuses_files_the_document_does_not_reference(self):
+        source = document(self.commits["change"])
+        pane = {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]}
+        source["sections"][0]["blocks"].append({"type": "figure", "id": "g", "panes": [pane]})
+        good = {"meta": {"rev": 1}, "source": source, "captures": {"captures/out.txt": "x\n"}}
+        hostile = [
+            {**good, "captures": {**good["captures"], ".git/config": "[core]\n"}},
+            {**good, "captures": {**good["captures"], "captures/.git/config": "x"}},
+            {**good, "captures": {}},
+            {**good, "captures": {"captures/out.txt": 1}},
+            {**good, "source": {"title": "not a document"}},
+            {key: value for key, value in good.items() if key != "captures"},
+            [good],
+        ]
+        replies = iter(hostile)
+
+        class Hostile(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(next(replies)).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hostile)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for i, reply in enumerate(hostile):
+                target = self.root / f"victim{i}"
+                with self.assertRaises(ClientError, msg=reply):
+                    operations.pull(
+                        f"http://127.0.0.1:{server.server_port}", "t", "v8/123/2", target
+                    )
+                self.assertFalse(target.exists(), reply)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_plain_http_bypasses_proxies(self):
+        seen = []
+
+        class Proxy(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(502)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        environment = {"http_proxy": f"http://127.0.0.1:{proxy.server_port}", "no_proxy": ""}
+        try:
+            with mock.patch.dict(os.environ, environment):
+                url = f"http://localhost:{self.server.server_port}"
+                self.assertEqual(operations.list_documents(url, self.token), [])
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+        self.assertEqual(seen, [])
 
     def test_redirects_are_not_followed(self):
         seen = []

@@ -51,9 +51,9 @@ protecting it:
 - Slugs are 12 random letters (about 56 bits), assigned on first push.
 - Nothing lists or links pages. `/` is a 404, the served HTML is the same
   for every slug, and the document list needs a token.
-- Slugs stay out of the server log, out of `Referer` headers
-  (`Referrer-Policy: no-referrer`) and out of search engines (noindex,
-  `robots.txt`).
+- Slugs stay out of the server log (it records request targets only for API
+  and static routes), out of `Referer` headers (`Referrer-Policy:
+  no-referrer`) and out of search engines (noindex, `robots.txt`).
 - Unpublishing retires an address. A later push gets a new one.
 
 Whoever receives an address can read the page, and chat clients that preview
@@ -69,8 +69,12 @@ expects, with size bounds and https-only links. The viewer escapes all text.
 The content security policy forbids inline script and style and third-party
 loads. The server sets no cookies and accepts no form posts.
 
-The client sends the token only over https, or plain http to loopback, and
-does not follow redirects.
+Capture files are named `captures/<name>`, with no part starting with `.`,
+and a push may carry only the ones its document references. `pull` writes
+them to disk, so the client checks the same rules before writing anything.
+
+The client sends the token only over https, or plain http to loopback
+without any proxy, and does not follow redirects.
 
 The container runs as an unprivileged user on a read-only filesystem with
 no capabilities.

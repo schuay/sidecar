@@ -22,6 +22,13 @@ PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 CHANGE_RE = re.compile(r"^[1-9][0-9]{0,8}$")
 PATCHSET_RE = CHANGE_RE
 
+
+def id_project(gerrit_project: str) -> str:
+    """Return the project part of a document id: the last part of the Gerrit
+    project, lowercased (v8/v8 gives v8)."""
+    return gerrit_project.rsplit("/", 1)[-1].lower()
+
+
 ROLES = ("core", "support", "mechanical", "test")
 STATUSES = ("verified", "unverified", "review")
 LEVELS = ("high", "medium", "low")

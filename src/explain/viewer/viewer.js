@@ -179,9 +179,10 @@ function renderFigure(fig) {
     for (const anchor of note.anchors || []) {
       const code = paneEls[anchor.pane].querySelector('.code-inner');
       const group = [];
-      for (let n = anchor.start; n <= anchor.end; n++) {
-        const row = code.querySelector(`.row[data-n="${n}"]`);
-        if (!row) continue;
+      // Walk the rows the pane has, not the numbers the anchor spans.
+      for (const row of code.querySelectorAll('.row[data-n]')) {
+        const n = Number(row.dataset.n);
+        if (!(n >= anchor.start && n <= anchor.end)) continue;
         group.push(row);
         if (!row.classList.contains('anch')) {
           row.classList.add('anch');
@@ -233,6 +234,7 @@ function renderFigure(fig) {
 
   function reveal(i) {
     for (const group of rowsOf[i]) {
+      if (!group.rows.length) continue;
       const code = paneEls[group.pane].querySelector('.code');
       const top = group.rows[0].offsetTop;
       const bottom = group.rows[group.rows.length - 1].offsetTop + group.rows[0].offsetHeight;

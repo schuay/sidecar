@@ -32,7 +32,9 @@ SHELL = """<!doctype html>
 
 def standalone(resolved: dict) -> str:
     """Return one file with styles, script and document inlined."""
-    data = json.dumps(resolved, ensure_ascii=False).replace("</", "<\\/")
+    # Inside <script>, "</script>" ends the element and "<!--<script>" changes
+    # how the parser finds the end. JSON may spell every "<" as <.
+    data = json.dumps(resolved, ensure_ascii=False).replace("<", "\\u003c")
     css = (VIEWER / "viewer.css").read_text()
     js = (VIEWER / "viewer.js").read_text()
     return SHELL.format(

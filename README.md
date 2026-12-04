@@ -16,7 +16,7 @@ uv run explain guide                 # how to write one, and the format
 uv run explain init work --repo ~/src/v8/main --change https://chromium-review.googlesource.com/c/v8/v8/+/8871610/7
 uv run explain capture graph.txt --dir work -- d8 --print-maglev-graph test.js
 uv run explain check work/walkthrough.json                  # no repository needed
-uv run explain check work/walkthrough.json --repo           # resolve every reference
+uv run explain check work/walkthrough.json --resolve        # resolve every reference
 uv run explain show work/walkthrough.json                   # read it as text
 uv run explain build work/walkthrough.json                  # dist/index.html
 ```

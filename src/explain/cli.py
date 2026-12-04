@@ -46,8 +46,8 @@ def _server_and_token(args) -> tuple[str, str]:
 def cmd_check(args) -> int:
     problems = operations.check(
         args.document,
-        resolve=args.repo is not None or args.commit is not None,
-        repo=args.repo or None,
+        resolve=args.resolve or args.repo is not None or args.commit is not None,
+        repo=args.repo,
         commit=args.commit,
     )
     failed = bool(errors(problems)) or (args.strict and bool(problems))
@@ -204,15 +204,17 @@ def build_parser() -> argparse.ArgumentParser:
             help="server data directory (default: $EXPLAIN_DATA, else ./data)",
         )
 
-    p = sub.add_parser("check", help="check a document; fast without --repo")
+    p = sub.add_parser("check", help="check a document; fast without --resolve")
     document(p)
     p.add_argument(
-        "--repo",
-        nargs="?",
-        const="",
-        help="also resolve every reference, in this checkout (default: change.repo)",
+        "--resolve",
+        action="store_true",
+        help="also resolve every reference, in change.repo",
     )
-    p.add_argument("--commit", help="resolve at this commit, e.g. a newer patchset; implies --repo")
+    p.add_argument("--repo", help="resolve in this checkout instead; implies --resolve")
+    p.add_argument(
+        "--commit", help="resolve at this commit, e.g. a newer patchset; implies --resolve"
+    )
     p.add_argument("--strict", action="store_true", help="fail on warnings too")
     p.add_argument("--json", action="store_true", help="print the problems as JSON")
     p.set_defaults(run=cmd_check)

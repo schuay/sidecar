@@ -14,23 +14,43 @@ import json
 from pathlib import Path
 
 from . import client, page
+from .client import ClientError
 from .document import capture as capture_
 from .document import scaffold, text
-from .document.check import check_repo, check_source
+from .document.check import (
+    capture_names,
+    check_repo,
+    check_shape,
+    check_source,
+    valid_capture_name,
+)
 from .document.resolve import capture_path, collect_captures
 from .document.schema import (
     CHANGE_RE,
+    MAX_CAPTURE_BYTES,
+    MAX_CAPTURES,
     PATCHSET_RE,
     PROJECT_RE,
     RESOLVED,
     SOURCE,
+    Any,
+    Map,
+    Obj,
     Problem,
+    Text,
+    id_project,
     json_schema,
+    validate,
 )
 from .errors import CheckFailed, DocumentError, ExplainError
 
 GUIDE = Path(__file__).resolve().parent / "guide"
 DOCUMENT_NAME = "walkthrough.json"
+# What `pull` expects from the server; the source is checked separately.
+PULLED = Obj(
+    {"meta": Any(), "source": Any(), "captures": Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES)},
+    {"resolved": Any(), "revisions": Any()},
+)
 
 
 def load(path: Path) -> tuple[dict, Path]:
@@ -147,8 +167,7 @@ def document_id(doc: dict) -> str:
     """Return the id a document has on the server. A document describes one
     patchset: Gerrit project v8/v8, change 123, patchset 4 gives v8/123/4."""
     change = doc["change"]
-    project = change["project"].split("/")[-1].lower()
-    return valid_id(f"{project}/{change['number']}/{change['patchset']}")
+    return valid_id(f"{id_project(change['project'])}/{change['number']}/{change['patchset']}")
 
 
 def push(
@@ -167,10 +186,33 @@ def push(
     return client.put(server, token, name, payload), warnings
 
 
+def _check_pulled(stored) -> None:
+    """Check a stored document before writing it to disk. The server checks
+    pushes the same way, but the files land on this machine, so the client
+    does not rely on that."""
+    problems: list[Problem] = []
+    validate(PULLED, stored, "", problems)
+    if not problems:
+        problems = check_shape(SOURCE, stored["source"], resolved=False, prefix="source")
+    if not problems:
+        referenced = capture_names(stored["source"])
+        names = set(stored["captures"])
+        bad = sorted(n for n in names if not valid_capture_name(n) or n not in referenced)
+        if bad or names != referenced:
+            problems.append(
+                Problem("error", "captures", f"do not match the document: {sorted(names)}")
+            )
+    if problems:
+        raise ClientError(
+            "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))
+        )
+
+
 def pull(server: str, token: str, doc_id: str, directory: Path, rev: int | None = None) -> dict:
     """Fetch a stored document and its captures into `directory`. Returns
     the revision's metadata."""
     stored = client.get(server, token, valid_id(doc_id), rev)
+    _check_pulled(stored)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     for name, content in stored["captures"].items():
