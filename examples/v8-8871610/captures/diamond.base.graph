@@ -1,0 +1,87 @@
+
+     5: HeapConstant(0x… <JSFunction sumDiamond (sfi = 0x…)>), 4 uses
+     6: HeapConstant(0x… <ScriptContext[4]>), 4 uses
+    12: HeapConstant(0x… <Map[16](PACKED_DOUBLE_ELEMENTS)>), 1 uses
+    36: RootConstant(empty_fixed_array), 1 uses
+    35: SmiConstant(2), 1 uses
+    55: Int32Constant(0), 1 uses, cannot truncate to int32
+    60: Int32Constant(1), 2 uses, cannot truncate to int32
+    39: Int32Constant(2), 1 uses, cannot truncate to int32
+    37: Float64Constant(0), 2 uses
+   Block b0
+  0x… <SharedFunctionInfo sumDiamond> (0x… <String[10]: "diamond.js">:0:19)
+     0 : 0b 04             Ldar a1
+     1: InitialValue(<this>), 5 uses
+     2: AssumeType[JSReceiver] [n1]
+     3: InitialValue(a0), 11 uses
+     4: InitialValue(a1), 8 uses
+     8: FunctionEntryStackCheck
+        ↳ lazy @-1 (4 live vars)
+     9: Jump b1
+     ↓
+   Block b1
+  0x… <SharedFunctionInfo sumDiamond> (0x… <String[10]: "diamond.js">:0:0)
+     2 : 36 03 00          GetKeyedProperty a0, FBV[0]
+        ↱ eager @2 (5 live vars)
+    10: CheckHeapObject [n3]
+    11: LoadTaggedField(0x0, compressed, AnyHeapObject) [n3], 2 uses
+╭───13: BranchIfReferenceEqual [n11, n12] b2 b3
+│    ↓
+│  Block b2
+│   14: LoadTaggedField(0x8: Elements, compressed, AnyHeapObject) [n3], 2 uses
+│   15: AssumeMap[0x… {0x… <Map(FIXED_ARRAY_TYPE)>}, 0x… {0x… <Map(FIXED_DOUBLE_ARRAY_TYPE)>}] [n14]
+│       ↱ eager @2 (5 live vars)
+│   16: CheckedObjectToIndex[check heapobj] [n4], 2 uses, cannot truncate to int32
+│   17: LoadTaggedField(0xc: 0x… <String[6]: #length>, compressed, Smi) [n3], 1 uses
+│   18: UnsafeSmiUntag [n17], 1 uses, cannot truncate to int32
+│       ↱ eager @2 (5 live vars)
+│   19: CheckInt32Condition[UnsignedLessThan, OutOfBounds] [n16, n18]
+│   20: LoadFixedDoubleArrayElement [n14, n16], 1 uses, cannot truncate to int32 [-∞, +∞]
+│╭──21: Jump b4
+││      with gap moves:
+││        - n20 → 30: φᶠ r0
+││
+╰─►Block b3
+ │      ↱ eager @2 (5 live vars)
+ │  22: CheckMapsWithAlreadyLoadedMap(0x… <Map[60](UINT32ELEMENTS)>) [n3, n11]
+ │      ↱ eager @2 (5 live vars)
+ │  23: CheckedObjectToIndex[check heapobj] [n4], 2 uses, cannot truncate to int32
+ │  24: LoadTypedArrayLength[UINT32ELEMENTS] [n3], 1 uses, cannot truncate to int32
+ │      ↱ eager @2 (5 live vars)
+ │  25: CheckTypedArrayBounds [n23, n24]
+ │  26: LoadUnsignedIntTypedArrayElement[UINT32ELEMENTS] [n3, n23], 1 uses, cannot truncate to int32
+ │  64: ChangeUint32ToFloat64 [n26], 1 uses, cannot truncate to int32 [0, 4294967295]
+ │  27: Jump b4
+ │   │  with gap moves:
+ │   │    - n64 → 30: φᶠ r0
+ │   ▼
+ ╰►Block b4
+    30: φᶠ r0 (n20, n64), 5 uses
+     6 : 51 01 03          AddSmi [1], EmbeddedFeedback[AdditiveSafeInteger]
+        ↱ eager @6 (6 live vars)
+    63: TruncateFloat64AsSafeIntToInt32 [n30], 1 uses, cannot truncate to int32
+    33: Int32Add [n63, n60], 2 uses, can truncate to int32 [-2147483648, 2147483647]
+    13 : 88 00 02 25       CreateArrayLiteral [0:0x… <ArrayBoilerplateDescription PACKED_SMI_ELEMENTS, 0x… <FixedArray[2]>>], FBV[2], #25
+    40: AllocationBlock(Young), 1 uses
+    41: InlinedAllocation(object 0x… <Map(FIXED_DOUBLE_ARRAY_TYPE)>) [n40], 5 uses (5 non escaping uses)
+    42: StoreMap(0x… <Map(FIXED_DOUBLE_ARRAY_TYPE)>, InlinedAllocation) [n41]
+    43: StoreInt32(0x4) [n41, n39]
+    44: StoreFloat64(0x8) [n41, n37]
+    45: StoreFloat64(0x10) [n41, n37]
+    46: AllocationBlock(Young), 1 uses
+    47: InlinedAllocation(object 0x… <Map[16](PACKED_DOUBLE_ELEMENTS)>) [n46], 6 uses (4 non escaping uses)
+    48: StoreMap(0x… <Map[16](PACKED_DOUBLE_ELEMENTS)>, InlinedAllocation) [n47]
+    49: StoreTaggedFieldNoWriteBarrier(0x4, mutable) [n47, n36]
+    50: StoreTaggedFieldWithWriteBarrier(0x8, mutable, maybe_smi:0) [n47, n41]
+    51: StoreTaggedFieldNoWriteBarrier(0xc, mutable) [n47, n35]
+    22 : 40 f7 f6 03       StaInArrayLiteral r2, r3, FBV[3]
+    53: LoadTaggedField(0x8: Elements, compressed, AnyHeapObject) [n47], 3 uses
+    54: AssumeMap[0x… {0x… <Map(FIXED_ARRAY_TYPE)>}, 0x… {0x… <Map(FIXED_DOUBLE_ARRAY_TYPE)>}] [n53]
+    56: Float64ToSilencedFloat64 [n30], 1 uses, cannot truncate to int32 [-∞, +∞]
+    57: StoreFixedDoubleArrayElement [n53, n55, n56]
+    31 : 40 f7 f6 03       StaInArrayLiteral r2, r3, FBV[3]
+    59: ChangeInt32ToFloat64 [n33], 1 uses
+    61: StoreFixedDoubleArrayElement [n53, n60, n59]
+    37 : bb                Return
+    62: Return [n47]
+  

@@ -1,0 +1,329 @@
+{
+  "change": {
+    "number": 8871610,
+    "patchset": 7,
+    "commit": "454fbd299417ac229a3cec8efccd0f10d8c4c858",
+    "repo": "/Users/jakob/src/v8/main",
+    "host": "chromium-review.googlesource.com",
+    "project": "v8/v8",
+    "component": "maglev",
+    "owner": "jgruber"
+  },
+  "title": "Propagate AdditiveSafeInt across Float64 Phis",
+  "lede": "A Float64 Phi that feeds int32 arithmetic pays for a range check at every use. This change proves the check redundant where range analysis can, and otherwise moves it off the hot path by building an Int32 Phi next to the Float64 one.",
+  "parts": [
+    {"n": "1", "title": "Ranges", "text": "Range analysis learns the AdditiveSafeInt interval. Proven checks fold to plain truncations.", "to": "ranges"},
+    {"n": "2", "title": "Diamonds", "text": "A check on a merge Phi moves into the predecessors that need it. The others skip it.", "to": "diamonds"},
+    {"n": "3", "title": "Loop shift chains", "text": "Checks on shift-register Phis are hoisted to the preheader, once, instead of every iteration.", "to": "loops"}
+  ],
+  "files": {
+    "src/maglev/maglev-graph-optimizer.cc": {"role": "core", "note": "Both Phi transformations and the folding rules"},
+    "src/maglev/maglev-graph-optimizer.h": {"role": "mechanical", "note": "Declarations, one new map member"},
+    "src/maglev/maglev-ir.h": {"role": "support", "note": "HoleyFloat64Constant::range()"},
+    "src/maglev/maglev-range-analysis.h": {"role": "core", "note": "Range propagation through conversions, narrowing after checks"},
+    "src/maglev/maglev-range.h": {"role": "support", "note": "AdditiveSafeInt as known range and widening step"},
+    "test/mjsunit/maglev/truncate-safe-int-loop-phi-backedge.js": {"role": "test", "note": "Backedge refinement must not prove the previous iteration's value"},
+    "test/mjsunit/maglev/truncate-safe-int-phi.js": {"role": "test", "note": "Six cases; see the finding on case 2"}
+  },
+  "sections": [
+    {
+      "id": "problem",
+      "kicker": "Start here",
+      "title": "The check this change removes",
+      "blocks": [
+        {"type": "prose", "md": "One function, two element kinds. The loaded value merges into a Phi, and `(x + 1) | 0` wants an int32."},
+        {
+          "type": "figure",
+          "id": "fig-problem",
+          "title": "Before: one check on the merge, paid by every path",
+          "caption": "Final Turbolev frontend graph on main (arm64 release).",
+          "panes": [
+            {"kind": "capture", "file": "captures/diamond.js", "label": "Example", "ranges": [[1, 16]],
+             "command": "d8 --allow-natives-syntax --turbolev --print-turbolev-frontend --turbo-filter=sumDiamond diamond.js"},
+            {"kind": "capture", "file": "captures/diamond.base.graph", "label": "Graph on main", "ranges": [[28, 28], [39, 42], [52, 56], [58, 63]]}
+          ],
+          "notes": [
+            {"text": "Two element kinds reach the same load: a double array and a `Uint32Array`.",
+             "anchors": [{"pane": 0, "from": "let x = arr[i];"}, {"pane": 1, "from": "LoadFixedDoubleArrayElement"}, {"pane": 1, "from": "LoadUnsignedIntTypedArrayElement", "to": "ChangeUint32ToFloat64"}]},
+            {"text": "The merged value is a **Float64 Phi**. The Uint32 input can exceed `INT32_MAX`, and `x` itself is returned as a number.",
+             "anchors": [{"pane": 1, "from": "30: φᶠ r0 (n20, n64)"}, {"pane": 0, "from": "return [x, s];"}]},
+            {"text": "The add has AdditiveSafeInteger feedback, so it runs as `Int32Add` on a **checked truncation** of the Phi. The check runs on both paths, including the Uint32 path, whose range can never fail it.",
+             "status": "verified",
+             "anchors": [{"pane": 0, "from": "let s = (x + 1) | 0;"}, {"pane": 1, "from": "AddSmi [1]", "to": "Int32Add"}]}
+          ]
+        },
+        {
+          "type": "aside",
+          "title": "Background: what is an AdditiveSafeInt?",
+          "blocks": [
+            {"type": "prose", "md": "AdditiveSafeInteger feedback covers [-2^50, 2^50 - 1], see below. `TruncateFloat64AsSafeIntToInt32` is the guard for it: an eager deopt point (reason `kNotAdditiveSafeInteger`) that yields the int32 truncation of its input."},
+            {
+              "type": "figure",
+              "id": "fig-bounds",
+              "panes": [
+                {"kind": "source", "path": "src/common/globals.h", "ranges": [["constexpr int64_t kMaxAdditiveSafeIntegerFeedback", "kAdditiveSafeIntegerFeedbackBitLength"]]}
+              ],
+              "notes": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ranges",
+      "kicker": "Part 1",
+      "title": "Range analysis learns the interval",
+      "blocks": [
+        {"type": "prose", "md": "Three small pieces that only work together: name the interval, carry ranges through conversions, and let the optimizer act on the result."},
+        {
+          "type": "figure",
+          "id": "fig-ranges",
+          "title": "From a named range to a folded check",
+          "panes": [
+            {"kind": "source", "path": "src/maglev/maglev-range.h", "label": "Define", "ranges": [["#define KNOWN_RANGES(V)", "V(SafeInt, kMinSafeInteger"], ["#define WIDENING_STEPS(V)", "V(All, Range::kInfMin"]]},
+            {"kind": "source", "path": "src/maglev/maglev-range-analysis.h", "label": "Propagate", "ranges": [["ProcessResult Process(NodeT* node, const ProcessingState&) {", "UnionUpdate(node, Range::Uint32());"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Fold", "ranges": [["ProcessResult MaglevGraphOptimizer::VisitTruncateAsSafeIntToInt32(NodeT* node) {", "^}"]]}
+          ],
+          "notes": [
+            {"text": "`AdditiveSafeInt` becomes a known range **and** a widening step, so a loop Phi that grows past Int32 settles here before giving up at `All`.",
+             "anchors": [{"pane": 0, "from": "V(AdditiveSafeInt", "to": "kMaxAdditiveSafeIntegerFeedback)"}, {"pane": 0, "from": 131, "to": 132}]},
+            {"text": "Conversions now forward their input's range. This is generic: every `is_conversion()` node except the two listed.",
+             "status": "review",
+             "anchors": [{"pane": 1, "from": "if constexpr ((NodeT::kProperties.is_conversion()", "to": "UnionUpdate(node, r);"}]},
+            {"text": "A SafeInt check narrows its **input** from that point on. A later check of the same value reads the narrowed range.",
+             "status": "verified",
+             "anchors": [{"pane": 1, "from": "NarrowAfterCheck(input,", "to": "Range::Intersect(Get(input), Range::AdditiveSafeInt()));"}, {"pane": 2, "from": "auto range = GetRange(input);"}]},
+            {"text": "Proven input: the node is overwritten in place with the unchecked truncation. No deopt point remains.",
+             "anchors": [{"pane": 2, "from": "if ((range && range->IsAdditiveSafeInt())", "to": ": Opcode::kTruncateFloat64ToInt32);"}]},
+            {"text": "A constant that is not proven safe can never pass: deopt unconditionally.",
+             "anchors": [{"pane": 2, "from": "if (IsConstantNode(input->opcode())) {", "to": "DeoptAndTruncate"}]},
+            {"text": "Uint32 nodes get a default range, mirroring Int32.",
+             "anchors": [{"pane": 1, "from": "UnionUpdate(node, Range::Uint32());"}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "diamonds",
+      "kicker": "Part 2",
+      "title": "Splitting a diamond Phi",
+      "blocks": [
+        {"type": "prose", "md": "Same example as above, now on the patched build. Compare the merge block."},
+        {
+          "type": "figure",
+          "id": "fig-diamond-graph",
+          "title": "The check moves to the one predecessor that needs it",
+          "caption": "Final graphs for examples/diamond.js. Left: main. Right: patchset 7.",
+          "panes": [
+            {"kind": "capture", "file": "captures/diamond.base.graph", "label": "Before", "ranges": [[39, 42], [52, 56], [58, 63]]},
+            {"kind": "capture", "file": "captures/diamond.cl.graph", "label": "After", "ranges": [[39, 45], [55, 61], [63, 67]]}
+          ],
+          "notes": [
+            {"text": "The checked truncation leaves the merge block and lands at the end of the **double** predecessor.",
+             "status": "verified",
+             "anchors": [{"pane": 0, "from": "TruncateFloat64AsSafeIntToInt32 [n30]"}, {"pane": 1, "from": "TruncateFloat64AsSafeIntToInt32 [n20]"}]},
+            {"text": "The Uint32 predecessor gets a plain `TruncateUint32ToInt32`. No check, no deopt point.",
+             "status": "verified",
+             "anchors": [{"pane": 0, "from": "ChangeUint32ToFloat64"}, {"pane": 1, "from": "TruncateUint32ToInt32 [n26]"}]},
+            {"text": "A parallel **Int32 Phi** appears. The Float64 Phi stays for the uses that need the double.",
+             "status": "verified",
+             "anchors": [{"pane": 0, "from": "30: φᶠ r0 (n20, n64)"}, {"pane": 1, "from": "30: φᶠ r0 (n20, n64)", "to": "65: φᴵ r0 (n66, n67)"}]},
+            {"text": "`Int32Add` reads the Int32 Phi directly.",
+             "status": "verified",
+             "anchors": [{"pane": 0, "from": "Int32Add [n63"}, {"pane": 1, "from": "Int32Add [n65"}]},
+            {"text": "The moved check deopts to bytecode offset **2**, the keyed load, not 6. It borrows the frame of the last deopt point in its new block.",
+             "status": "verified",
+             "anchors": [{"pane": 0, "from": "↱ eager @6"}, {"pane": 1, "from": "↱ eager @2 (5 live vars)"}]}
+          ]
+        },
+        {"type": "prose", "md": "When it fires:"},
+        {
+          "type": "figure",
+          "id": "fig-diamond-when",
+          "title": "Preconditions",
+          "panes": [
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Find a candidate", "ranges": [["void MaglevGraphOptimizer::OptimizeSafeIntDiamondPhis", "bool has_safe = false;"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Can every input be converted?", "ranges": [["auto can_split", "if (!can_split(can_split"]]}
+          ],
+          "notes": [
+            {"text": "Trigger: a SafeInt truncation in a merge block.",
+             "anchors": [{"pane": 0, "from": "auto* trunc = node->TryCast<TruncateFloat64AsSafeIntToInt32>();"}]},
+            {"text": "The scan gives up at the first node that can deopt, throw or write. A truncation behind such a node is never considered.",
+             "status": "review",
+             "anchors": [{"pane": 0, "from": "if ((node->properties().can_deopt()", "to": "break;"}]},
+            {"text": "Its input must be a non-loop Float64 Phi of this same block.",
+             "anchors": [{"pane": 0, "from": "Phi* root_phi", "to": "safe_int_phi_to_int32_.contains(root_phi)) {"}]},
+            {"text": "Each input is one of: proven safe, a nested Phi that can itself be split (depth 4), or a value whose predecessor offers a deopt frame to borrow.",
+             "anchors": [{"pane": 1, "from": "if (IsProvenSafeIntAtExit(ranges_, pred, in)) {", "to": "if (!FindTailEagerDeoptAnchor(pred)) return false;"}]},
+            {"text": "At least one input must be proven safe. Otherwise the split only duplicates the check.",
+             "anchors": [{"pane": 1, "from": "has_safe = true;"}, {"pane": 1, "from": "if (!can_split(can_split"}]}
+          ]
+        },
+        {"type": "prose", "md": "What it emits. Follow the call chain left to right."},
+        {
+          "type": "figure",
+          "id": "fig-diamond-emit",
+          "title": "Building the Int32 Phi and its inputs",
+          "panes": [
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Build", "ranges": [["auto build_split", "build_split(build_split, root_phi, block);"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Convert one input", "ranges": [["ValueNode* EmitSafeIntInput", "^}"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Find a deopt frame", "ranges": [["NodeBase* FindTailEagerDeoptAnchor", "^}"]]}
+          ],
+          "notes": [
+            {"text": "One Int32 Phi per Float64 Phi, recorded in `safe_int_phi_to_int32_`.",
+             "anchors": [{"pane": 0, "from": "Phi* i32_phi = CreateParallelInt32Phi", "to": "safe_int_phi_to_int32_.emplace(phi, i32_phi);"}]},
+            {"text": "Each input is converted at the end of its predecessor block.",
+             "anchors": [{"pane": 0, "from": ": EmitSafeIntInput(graph, pred, in, phi, ranges_,"}, {"pane": 1, "from": "ValueNode* EmitSafeIntInput"}]},
+            {"text": "Proven safe: reuse the int32 behind a `ChangeInt32ToFloat64`, or emit an unchecked truncation.",
+             "anchors": [{"pane": 1, "from": "if (IsProvenSafeIntAtExit(ranges, pred, val)) {", "to": "return trunc;"}]},
+            {"text": "Not proven: emit a **checked** truncation that copies the deopt frame of an earlier node in the block.",
+             "status": "review",
+             "anchors": [{"pane": 1, "from": "NodeBase* anchor = FindTailEagerDeoptAnchor(pred);", "to": "AppendSafeIntNode(graph, pred, trunc, anchor);"}, {"pane": 2, "from": "NodeBase* FindTailEagerDeoptAnchor"}]},
+            {"text": "The donor is the last node with an eager deopt frame, provided nothing after it writes, throws or lazy-deopts. Deopting there re-executes from the donor's bytecode offset.",
+             "status": "review",
+             "anchors": [{"pane": 2, "from": "if (node->properties().can_write()", "to": "if (node->properties().has_eager_deopt_info()) return node;"}]},
+            {"text": "One check per (block, value), shared between Phis.",
+             "anchors": [{"pane": 1, "from": "auto key = std::make_pair(pred, val);", "to": "if (auto it = cache.find(key)"}, {"pane": 1, "from": "cache.emplace(key, trunc);"}]}
+          ]
+        },
+        {"type": "prose", "md": "How users of the Float64 Phi switch over: in two steps, during the normal optimizer walk."},
+        {
+          "type": "figure",
+          "id": "fig-consume",
+          "title": "Redirecting the truncation to the Int32 Phi",
+          "panes": [
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Step 1: drop the check", "ranges": [["ProcessResult MaglevGraphOptimizer::VisitTruncateAsSafeIntToInt32(NodeT* node) {", ": Opcode::kTruncateFloat64ToInt32);"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Step 2: use the Int32 Phi", "removed": true, "ranges": [["^ProcessResult MaglevGraphOptimizer::VisitTruncateFloat64ToInt32(", "^}"]]}
+          ],
+          "notes": [
+            {"text": "A checked truncation of a split Phi becomes an unchecked one.",
+             "anchors": [{"pane": 0, "from": "(!kIsHoley && input->Is<Phi>() &&", "to": ": Opcode::kTruncateFloat64ToInt32);"}]},
+            {"text": "An unchecked truncation of a split Phi is replaced by the Int32 Phi. The example graph confirms the end result; that step 1 leads into step 2 for the same node is not verified here.",
+             "status": "unverified",
+             "anchors": [{"pane": 1, "from": "if (Phi* phi = input->TryCast<Phi>()) {", "to": "return ReplaceWith(it->second);"}]},
+            {"text": "Unrelated to Phis: two more folds for Uint32 inputs and constants.",
+             "anchors": [{"pane": 1, "from": "if (input->Is<ChangeUint32ToFloat64>()) {", "to": "reducer_.GetInt32Constant(DoubleToInt32(cst->value().get_scalar())));"}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "loops",
+      "kicker": "Part 3",
+      "title": "Hoisting checks out of shift-register loops",
+      "blocks": [
+        {"type": "prose", "md": "SHA-256 rotates its working variables every round: `d = c; c = b; b = a; a = t`. Each is a loop Phi whose backedge is *another Phi of the same header*. Only the head of the chain receives a fresh value, and that value is an int32.\n\nThe initial values are arbitrary doubles. They shift down the chain for a few iterations and get checked each time they are used. The change checks them once, in the preheader."},
+        {
+          "type": "figure",
+          "id": "fig-loop-chain",
+          "title": "Recognising a chain and deciding whether hoisting is allowed",
+          "panes": [
+            {"kind": "source", "path": "test/mjsunit/maglev/truncate-safe-int-phi.js", "label": "Shape (test case 3)", "ranges": [["function shaLike", "return [a, b, c, d];"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Collect the chain", "ranges": [["// Walk backwards along backedges", "if (!valid) continue;"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Is hoisting allowed?", "ranges": [["// Every Phi that may hold", "if (!valid) continue;"]]}
+          ],
+          "notes": [
+            {"text": "The shift: each Phi's backedge input is another header Phi. The walk follows these links.",
+             "anchors": [{"pane": 0, "from": "d = c;", "to": "a = t;"}, {"pane": 1, "from": "if (Phi* bp = back->TryCast<Phi>(); is_header_f64_phi(bp)) {"}]},
+            {"text": "The chain must end in a value proven safe on the backedge. Here that is `t`, an `| 0` result.",
+             "anchors": [{"pane": 0, "from": "t = (t + ((a & b)"}, {"pane": 1, "from": "valid = IsProvenSafeIntAtExit(ranges_, backedge_pred, back);"}]},
+            {"text": "Bounded: at most 16 Phis, no cycles.",
+             "anchors": [{"pane": 1, "from": "if (chain.size() >= 16 ||", "to": "std::find(chain.begin()"}]},
+            {"text": "From the far end of the chain: once one initial value is unproven, every Phi it can shift into counts as unchecked.",
+             "anchors": [{"pane": 2, "from": "for (int i = static_cast<int>(chain.size()) - 1; i >= 0; --i) {", "to": "unchecked = true;"}]},
+            {"text": "An unchecked Phi is only acceptable if the preheader has a deopt frame to borrow **and** the Phi is checked on every loop exit anyway. These exit additions provide that.",
+             "anchors": [{"pane": 2, "from": "if (unchecked &&", "to": "valid = false;"}, {"pane": 0, "from": "state[0] = (state[0] + a) | 0;", "to": "state[3] = (state[3] + d) | 0;"}]},
+            {"text": "Why the Phis are Float64 in the first place: this deopt point keeps `a`..`d` alive as doubles.",
+             "anchors": [{"pane": 0, "from": "t = (t + triggerObj.v) | 0;"}]}
+          ]
+        },
+        {"type": "prose", "md": "The exit condition is what keeps hoisting from *adding* deopts. A hoisted check runs even if the loop body never would have looked at that value."},
+        {
+          "type": "figure",
+          "id": "fig-loop-exits",
+          "title": "Which Phis are checked anyway?",
+          "panes": [
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Collect checked Phis", "ranges": [["auto collect_checked", "if (checked_in_body.empty()) continue;"]]},
+            {"kind": "source", "path": "src/maglev/maglev-graph-optimizer.cc", "label": "Intersect over exits", "ranges": [["ZoneAbslFlatHashSet<Phi*> checked_on_all_exits(zone);", "NodeBase* preheader_anchor"]]},
+            {"kind": "source", "path": "test/mjsunit/maglev/truncate-safe-int-phi.js", "label": "Counter-example (test case 5)", "ranges": [["function shortShift", "return h;"]]}
+          ],
+          "notes": [
+            {"text": "Collects the header Phis that a block truncates as SafeInt.",
+             "anchors": [{"pane": 0, "from": "if (auto* trunc = n->TryCast<TruncateFloat64AsSafeIntToInt32>()) {", "to": "if (is_header_f64_phi(p)) out.insert(p);"}]},
+            {"text": "Stops at the first node that could leave the block early. On exit paths, any other deopt also stops it.",
+             "anchors": [{"pane": 0, "from": "} else if (n->properties().can_throw() ||", "to": "return;"}]},
+            {"text": "On exit paths it follows up to 8 unconditional jumps.",
+             "anchors": [{"pane": 0, "from": "for (int hops = 0; hops < 8"}, {"pane": 0, "from": "b = uncond ? uncond->target() : nullptr;"}]},
+            {"text": "A Phi counts only if **every** exit checks it.",
+             "anchors": [{"pane": 1, "from": "absl::erase_if(checked_on_all_exits,", "to": "[&](Phi* p) { return !checked_here.contains(p); });"}]},
+            {"text": "No exit additions here. With a short trip count, `a` and `b` are never truncated, so a hoisted check on them would deopt a program that was fine. My reading of the test comment, not traced.",
+             "status": "unverified",
+             "anchors": [{"pane": 2, "from": "h = (h + c) | 0;"}, {"pane": 2, "from": "return h;"}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "attention",
+      "kicker": "Review",
+      "title": "Where to spend attention",
+      "blocks": [
+        {
+          "type": "risks",
+          "items": [
+            {"level": "high", "status": "verified", "title": "Test case 2 does not exercise diamond splitting",
+             "md": "On the patchset 7 build, the optimized graph of `sumDiamond` in the test has `Number` feedback on the add, a `Float64Add`, no SafeInt truncation and no Int32 Phi. The split never runs, so the test passes with or without it.",
+             "see": "fig-test-gap"},
+            {"level": "medium", "status": "review", "title": "Borrowed deopt frames",
+             "md": "A moved check deopts with the frame of an earlier node in the block. That is sound only if re-executing from that node's bytecode offset is unobservable. The filter is `can_write`, `can_throw`, `can_lazy_deopt`. Worth checking that this set is complete, for example for allocations.",
+             "see": "fig-diamond-emit"},
+            {"level": "medium", "status": "review", "title": "Every conversion forwards its input range",
+             "md": "The new rule in `RangeProcessor::Process` applies to all `is_conversion()` nodes minus two. For Int32 results the range is intersected with Int32, which is wrong for a conversion that wraps instead of checking. The conversion list was not enumerated for this walkthrough.",
+             "see": "fig-ranges"},
+            {"level": "low", "status": "review", "title": "Untested limits",
+             "md": "8 jump hops, 16 chain Phis, nesting depth 4. No test sits at or just past a limit.",
+             "see": "fig-loop-exits"}
+          ]
+        },
+        {
+          "type": "figure",
+          "id": "fig-test-gap",
+          "title": "Evidence: the graph the test actually produces",
+          "caption": "Final graph of sumDiamond when running the test file on the patchset 7 build (arm64 release).",
+          "panes": [
+            {"kind": "source", "path": "test/mjsunit/maglev/truncate-safe-int-phi.js", "label": "Test case 2", "ranges": [["function sumDiamond", "%OptimizeFunctionOnNextCall(sumDiamond);"]]},
+            {"kind": "capture", "file": "captures/test-sumDiamond.cl.graph", "label": "Graph on patchset 7", "ranges": [[58, 69]],
+             "command": "d8 --allow-natives-syntax --turbolev --print-turbolev-frontend mjsunit.js truncate-safe-int-phi.js"}
+          ],
+          "notes": [
+            {"text": "Warm-up reads all three elements, including `-0.0`. The add then records `Number` feedback instead of AdditiveSafeInteger. Dropping the `-0.0` warm-up restores the feedback in a standalone copy.",
+             "status": "verified",
+             "anchors": [{"pane": 0, "from": "dbl[2] = -0.0;"}, {"pane": 0, "from": "for (let i = 0; i < 3; i++) {"}, {"pane": 1, "from": "Add r0, EmbeddedFeedback[Number]"}]},
+            {"text": "No checked truncation and no Int32 Phi: a plain `Float64Add`.",
+             "status": "verified",
+             "anchors": [{"pane": 1, "from": "ChangeInt32ToFloat64 [n35]", "to": "TruncateFloat64ToInt32 [n37]"}, {"pane": 1, "from": "31: φᶠ r0 (n21, n67)"}]},
+            {"text": "Second obstacle: `obj.k` puts a `CheckMaps` between the Phi and the add. With the feedback fixed, the standalone copy still did not split. The scan's early `break` is the likely cause; not traced.",
+             "status": "unverified",
+             "anchors": [{"pane": 0, "from": "let k = obj.k;"}, {"pane": 1, "from": "CheckMaps("}]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "skim",
+      "kicker": "Low attention",
+      "title": "Safe to skim",
+      "blocks": [
+        {
+          "type": "skim",
+          "items": [
+            {"path": "src/maglev/maglev-graph-optimizer.h", "md": "Declarations for the two passes and the shared visitor, plus the `safe_int_phi_to_int32_` map."},
+            {"path": "src/maglev/maglev-range-analysis.h", "md": "Uint32 Phis get the same three range clamps Int32 Phis already had: on merge, on loop initialisation, on widening."},
+            {"path": "src/maglev/maglev-ir.h", "md": "`HoleyFloat64Constant::range()`: a point range for safe integers, `All` for holes and everything else."},
+            {"path": "src/maglev/maglev-range.h", "md": "Macro bodies are re-indented; only the two `AdditiveSafeInt` entries are new."}
+          ]
+        }
+      ]
+    }
+  ]
+}
