@@ -1,0 +1,504 @@
+// Copyright 2026 The explain developers
+// SPDX-License-Identifier: MIT
+
+// Unit and contract tests for src/explain/viewer/renderer.js.
+//
+// Usage: node tests/test_renderer.cjs
+
+const assert = require('assert');
+const renderer = require('../src/explain/viewer/renderer.js');
+
+class El {
+  constructor(tag, ownerDocument) {
+    this.tag = tag;
+    this.ownerDocument = ownerDocument;
+    this.children = [];
+    this.attrs = {};
+    this.dataset = {};
+    this.listeners = {};
+    this.className = '';
+    this.innerHTML = '';
+    this.parent = null;
+    this.styleProps = {};
+    this.style = {
+      setProperty: (k, v) => { this.styleProps[k] = String(v); },
+    };
+    const self = this;
+    this.classList = {
+      add: c => { if (!self.has(c)) self.className = `${self.className} ${c}`.trim(); },
+      remove: c => { self.className = self.className.split(/\s+/).filter(x => x !== c).join(' '); },
+      contains: c => self.has(c),
+      toggle: (c, on) => (on ? self.classList.add(c) : self.classList.remove(c)),
+    };
+  }
+  has(c) { return this.className.split(/\s+/).includes(c); }
+  get id() { return this.attrs.id; }
+  setAttribute(k, v) {
+    if (k === 'style' || k.startsWith('on')) {
+      throw new Error(`CSP violation: setAttribute(${JSON.stringify(k)}, ...)`);
+    }
+    this.attrs[k] = String(v);
+    if (k === 'class') this.className = String(v);
+    if (k.startsWith('data-')) this.dataset[k.slice(5)] = String(v);
+  }
+  removeAttribute(k) {
+    delete this.attrs[k];
+    if (k.startsWith('data-')) delete this.dataset[k.slice(5)];
+  }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (n instanceof El) n.parent = this;
+      this.children.push(n);
+    }
+  }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  removeEventListener(type, fn) {
+    if (this.listeners[type]) this.listeners[type] = this.listeners[type].filter(f => f !== fn);
+  }
+  dispatch(type, event = {}) { for (const fn of this.listeners[type] || []) fn(event); }
+  matchesSimple(sel) {
+    const tagMatch = sel.match(/^([a-z]+)/);
+    if (tagMatch && this.tag !== tagMatch[1]) return false;
+    const classes = [...sel.matchAll(/\.([\w-]+)/g)].map(m => m[1]);
+    const attrs = [...sel.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)];
+    return classes.every(c => this.has(c)) &&
+        attrs.every(m => (m[2] === undefined ? m[1] in this.attrs : this.attrs[m[1]] === m[2]));
+  }
+  matches(sel) {
+    const parts = sel.trim().split(/\s+/);
+    if (!this.matchesSimple(parts[parts.length - 1])) return false;
+    let cur = this.parent;
+    for (let i = parts.length - 2; i >= 0; i--) {
+      while (cur && !cur.matchesSimple(parts[i])) cur = cur.parent;
+      if (!cur) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+  *walk() {
+    for (const c of this.children) {
+      if (c instanceof El) { yield c; yield* c.walk(); }
+    }
+  }
+  textContent() {
+    let out = '';
+    for (const c of this.children) {
+      if (c instanceof El) out += c.textContent();
+      else out += String(c);
+    }
+    return out + this.innerHTML;
+  }
+  querySelectorAll(sel) { return [...this.walk()].filter(e => e.matches(sel)); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  closest(sel) { for (let e = this; e; e = e.parent) if (e.matches(sel)) return e; return null; }
+  getBoundingClientRect() {
+    // Give panes distinct horizontal positions so drawLinks draws paths.
+    const idx = this.attrs['data-test-pane'];
+    if (idx != null) {
+      const i = Number(idx);
+      return {left: i * 320, right: i * 320 + 280, top: 0, bottom: 200};
+    }
+    return {left: 0, right: 900, top: 0, bottom: 200};
+  }
+  get offsetTop() { return 0; }
+  get offsetHeight() { return 20; }
+  get scrollTop() { return 0; }
+  get clientHeight() { return 100; }
+  scrollTo() {}
+}
+
+function makeEnv() {
+  const listeners = {};
+  const observers = [];
+  const doc = {
+    title: 'Original Host Title',
+    documentElement: null,
+    createElement: tag => new El(tag, doc),
+    createElementNS: (ns, tag) => new El(tag, doc),
+    getElementById: () => { throw new Error('renderer must not call document.getElementById'); },
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
+    removeEventListener: (type, fn) => {
+      if (listeners[type]) listeners[type] = listeners[type].filter(f => f !== fn);
+    },
+    dispatch: (type, event = {}) => { for (const fn of [...(listeners[type] || [])]) fn(event); },
+    listenerCount: type => (listeners[type] || []).length,
+  };
+  doc.documentElement = new El('html', doc);
+  doc.documentElement.dataset.theme = 'light';
+
+  class FakeResizeObserver {
+    constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
+    observe() {}
+    disconnect() { this.disconnected = true; }
+  }
+
+  global.ResizeObserver = FakeResizeObserver;
+  global.requestAnimationFrame = fn => fn();
+  return {doc, observers};
+}
+
+function sampleGerritDoc() {
+  return {
+    title: 'Fix range propagation',
+    lede: 'Short summary.',
+    change: {
+      commit: 'abc1234',
+      host: 'review.example.org',
+      project: 'v8/v8',
+      number: 42,
+      patchset: 3,
+      component: 'maglev',
+      owner: 'dev',
+      link: 'https://review.example.org/c/v8/v8/+/42',
+    },
+    parts: [{n: '1', title: 'Core', text: 'The rule.', to: 'sec-1'}],
+    files: [
+      {
+        path: 'src/a.cc',
+        added: 5,
+        removed: 2,
+        role: 'core',
+        note: 'Main change',
+        link: 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc',
+      },
+    ],
+    sections: [
+      {
+        id: 'sec-1',
+        kicker: 'Part 1',
+        title: 'First section',
+        blocks: [
+          {type: 'prose', md: 'Some `code` and **bold**.'},
+          {
+            type: 'figure',
+            id: 'fig-1',
+            title: 'Before and after',
+            caption: 'Two panes',
+            panes: [
+              {
+                kind: 'source',
+                label: 'Change',
+                path: 'src/a.cc',
+                lang: 'cpp',
+                rev: 'PS3',
+                link: 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc#1',
+                segments: [
+                  {
+                    start: 1,
+                    end: 2,
+                    rows: [
+                      {n: 1, t: 'ctx', text: 'int a() {'},
+                      {t: 'del', text: '  return 1;'},
+                      {n: 2, t: 'add', text: '  return 10;'},
+                    ],
+                  },
+                  {start: 10, end: 10, rows: [{n: 10, t: 'ctx', text: '}'}]},
+                ],
+              },
+              {
+                kind: 'capture',
+                path: 'captures/g.graph',
+                lang: 'maglev',
+                command: 'd8 --print-maglev-graph test.js',
+                segments: [
+                  {start: 1, end: 1, rows: [{n: 1, t: 'ctx', text: '1: n4 Int32Add [0, 10]'}]},
+                ],
+              },
+            ],
+            notes: [
+              {
+                text: 'Cross-pane note.',
+                status: 'verified',
+                anchors: [
+                  {pane: 0, start: 2, end: 2},
+                  {pane: 1, start: 1, end: 1},
+                ],
+              },
+            ],
+          },
+          {
+            type: 'aside',
+            title: 'Details',
+            blocks: [{type: 'prose', md: 'Collapsed text.'}],
+          },
+          {
+            type: 'risks',
+            items: [{level: 'high', status: 'review', title: 'Watch overflow', md: 'Check.', see: 'fig-1'}],
+          },
+          {
+            type: 'skim',
+            items: [{path: 'src/b.h', md: 'Header only.'}],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const tests = [];
+function test(name, fn) { tests.push({name, fn}); }
+
+test('no globals mutated and host state untouched', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+  const ctrl = renderer.render(sampleGerritDoc(), root);
+
+  assert.strictEqual(global.DATA, undefined);
+  assert.strictEqual(doc.title, 'Original Host Title');
+  assert.strictEqual(doc.documentElement.dataset.theme, 'light');
+  assert.strictEqual(ctrl.sections.length, 1);
+  assert.strictEqual(ctrl.sections[0].id, 'sec-1');
+  assert.strictEqual(root.querySelectorAll('.ex-gap').length, 1);
+  assert.strictEqual(root.querySelectorAll('.ex-cmd').length, 1);
+  assert.strictEqual(root.querySelectorAll('.ex-risk.high').length, 1);
+  assert.strictEqual(root.querySelectorAll('.ex-skim .ex-item').length, 1);
+  assert.strictEqual(root.querySelectorAll('details.ex-aside').length, 1);
+
+  ctrl.destroy();
+});
+
+test('multi-instance isolation and destroy cleanup', () => {
+  const {doc, observers} = makeEnv();
+  const rootA = doc.createElement('div');
+  const rootB = doc.createElement('div');
+
+  const ctrlA = renderer.render(sampleGerritDoc(), rootA);
+  const ctrlB = renderer.render(sampleGerritDoc(), rootB);
+
+  assert.strictEqual(doc.listenerCount('keydown'), 2);
+  assert.strictEqual(observers.length, 2);
+
+  // Pin in A; B stays unpinned.
+  const noteA = rootA.querySelector('.ex-note');
+  const noteB = rootB.querySelector('.ex-note');
+  noteA.dispatch('click');
+  assert.ok(noteA.has('pinned'));
+  assert.ok(!noteB.has('pinned'));
+
+  // focusTarget is scoped to its own instance (no global getElementById).
+  assert.strictEqual(ctrlA.focusTarget('fig-1'), true);
+  assert.ok(rootA.querySelector('.ex-figure').has('flash'));
+  assert.ok(!rootB.querySelector('.ex-figure').has('flash'));
+  assert.strictEqual(ctrlA.focusTarget('does-not-exist'), false);
+
+  // Destroy A cleans up A only; B keeps working.
+  ctrlA.destroy();
+  ctrlA.destroy(); // idempotent
+  assert.strictEqual(rootA.children.length, 0);
+  assert.strictEqual(observers[0].disconnected, true);
+  assert.strictEqual(observers[1].disconnected, false);
+  assert.strictEqual(doc.listenerCount('keydown'), 1);
+
+  noteB.dispatch('click');
+  assert.ok(noteB.has('pinned'));
+  doc.dispatch('keydown', {key: 'Escape'});
+  assert.ok(!noteB.has('pinned'));
+
+  ctrlB.destroy();
+  assert.strictEqual(observers[1].disconnected, true);
+  assert.strictEqual(doc.listenerCount('keydown'), 0);
+});
+
+test('re-rendering into same rootElement auto-destroys prior instance', () => {
+  const {doc, observers} = makeEnv();
+  const root = doc.createElement('div');
+
+  renderer.render(sampleGerritDoc(), root);
+  assert.strictEqual(observers.length, 1);
+  assert.strictEqual(doc.listenerCount('keydown'), 1);
+
+  const second = renderer.render(sampleGerritDoc(), root);
+  assert.strictEqual(observers[0].disconnected, true);
+  assert.strictEqual(observers.length, 2);
+  assert.strictEqual(observers[1].disconnected, false);
+  assert.strictEqual(doc.listenerCount('keydown'), 1);
+
+  second.destroy();
+  assert.strictEqual(observers[1].disconnected, true);
+  assert.strictEqual(doc.listenerCount('keydown'), 0);
+});
+
+test('onOpenLocation, onNavigate, and scoped setTheme', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+  const opened = [];
+  const navigated = [];
+
+  const ctrl = renderer.render(sampleGerritDoc(), root, {
+    theme: 'dark',
+    onOpenLocation: loc => opened.push(loc),
+    onNavigate: id => navigated.push(id),
+  });
+
+  // Theme stays scoped to .ex-doc, not documentElement.
+  assert.strictEqual(ctrl.root.dataset.theme, 'dark');
+  assert.strictEqual(doc.documentElement.dataset.theme, 'light');
+  ctrl.setTheme('light');
+  assert.strictEqual(ctrl.root.dataset.theme, 'light');
+  ctrl.setTheme(null);
+  assert.strictEqual(ctrl.root.dataset.theme, undefined);
+
+  // Source pane action button invokes onOpenLocation.
+  const paneBtn = root.querySelector('.ex-src-btn');
+  assert.ok(paneBtn, 'expected .ex-src-btn when onOpenLocation is set');
+  paneBtn.dispatch('click');
+  assert.deepStrictEqual(opened[0], {
+    kind: 'source',
+    path: 'src/a.cc',
+    line: 1,
+    endLine: 10,
+    link: 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc#1',
+    rev: 'PS3',
+  });
+
+  // File map row button invokes onOpenLocation.
+  const fileBtn = root.querySelector('.ex-file-btn');
+  assert.ok(fileBtn, 'expected .ex-file-btn when onOpenLocation is set');
+  fileBtn.dispatch('click');
+  assert.deepStrictEqual(opened[1], {
+    kind: 'file',
+    path: 'src/a.cc',
+    line: 1,
+    link: 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc',
+  });
+
+  // Risk 'see' link invokes onNavigate and calls preventDefault.
+  let prevented = false;
+  root.querySelector('.ex-see').dispatch('click', {preventDefault: () => { prevented = true; }});
+  assert.strictEqual(prevented, true);
+  assert.deepStrictEqual(navigated, ['fig-1']);
+
+  ctrl.destroy();
+});
+
+test('anchorless, local-file, versioned v1, and forward-compatible documents', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+  const opened = [];
+
+  const v1Doc = {
+    version: 1,
+    future_top_level_field: 'ignored',
+    title: 'Local investigation',
+    lede: 'No Gerrit, no files map.',
+    anchor: {label: 'b90d736', component: 'compiler', owner: 'jakob'},
+    sections: [
+      {
+        id: 'only',
+        kicker: 'Trace',
+        title: 'Local file',
+        blocks: [
+          {type: 'future_block_type', data: [1, 2, 3]},
+          {
+            type: 'figure',
+            id: 'local-fig',
+            panes: [
+              {
+                kind: 'source',
+                path: 'notes/demo.js',
+                lang: 'js',
+                segments: [{start: 1, end: 1, rows: [{n: 1, t: 'ctx', text: 'const x = 1;'}]}],
+              },
+            ],
+            notes: [{text: 'Line 1.', anchors: [{pane: 0, start: 1, end: 1}, {pane: 9, start: 1, end: 1}]}],
+          },
+        ],
+      },
+    ],
+  };
+
+  // Without onOpenLocation, a local source pane without link/rev renders cleanly.
+  const ctrl1 = renderer.render(v1Doc, root);
+  assert.strictEqual(root.querySelectorAll('.ex-map').length, 0);
+  assert.strictEqual(root.querySelectorAll('.ex-parts').length, 0);
+  assert.strictEqual(root.querySelectorAll('a.ex-src').length, 0);
+  assert.ok(root.querySelector('.ex-kicker').textContent().includes('b90d736'));
+  ctrl1.destroy();
+
+  // With onOpenLocation, even a linkless local source pane gets an open button.
+  const ctrl2 = renderer.render(v1Doc, root, {onOpenLocation: loc => opened.push(loc)});
+  root.querySelector('.ex-src-btn').dispatch('click');
+  assert.deepStrictEqual(opened, [
+    {kind: 'source', path: 'notes/demo.js', line: 1, endLine: 1, link: null, rev: null},
+  ]);
+  ctrl2.destroy();
+
+  // Captures-only document with neither change nor anchor.
+  const capOnly = {
+    version: 1,
+    title: 'Profile only',
+    lede: 'Just captures.',
+    sections: [{id: 's', kicker: '1', title: 'S', blocks: [{type: 'prose', md: 'Hi.'}]}],
+  };
+  const ctrl3 = renderer.render(capOnly, root);
+  assert.strictEqual(root.querySelectorAll('.ex-hero .ex-kicker').length, 0);
+  ctrl3.destroy();
+});
+
+test('rejects invalid inputs and unsupported versions', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+
+  assert.throws(() => renderer.render(null, root), TypeError);
+  assert.throws(() => renderer.render([], root), TypeError);
+  assert.throws(() => renderer.render(sampleGerritDoc(), null), TypeError);
+  assert.throws(
+      () => renderer.render({...sampleGerritDoc(), version: 2}, root),
+      /unsupported walkthrough version: 2/,
+  );
+  assert.throws(
+      () => renderer.render({...sampleGerritDoc(), version: '1'}, root),
+      /unsupported walkthrough version: 1/,
+  );
+});
+
+test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+  const hostile = sampleGerritDoc();
+  hostile.files[0].link = '//evil.example/phish';
+  hostile.files[0].role = 'core x" onclick="alert(1)';
+  hostile.sections[0].blocks[0].md = '<img src=x onerror=alert(1)> `<b>ok</b>`';
+  hostile.sections[0].blocks[1].panes[0].link = 'javascript:alert(1)';
+  hostile.sections[0].blocks[1].panes[0].segments[0].rows[0].text = '<script>alert(1)</script>';
+  hostile.sections[0].blocks[1].panes[0].segments[0].rows[0].t = 'add evil';
+  hostile.sections[0].blocks[3].items[0].level = 'high evil';
+
+  const ctrl = renderer.render(hostile, root);
+
+  // Protocol-relative and javascript: links must not produce <a href>.
+  assert.strictEqual(root.querySelectorAll('a.ex-file').length, 0);
+  assert.strictEqual(root.querySelectorAll('a.ex-src').length, 0);
+
+  // HTML is escaped in prose and code.
+  const proseHtml = root.querySelector('.ex-prose p').innerHTML;
+  assert.ok(!proseHtml.includes('<img'), proseHtml);
+  assert.ok(proseHtml.includes('&lt;img'), proseHtml);
+
+  const rowHtml = root.querySelector('.ex-row .ex-tx').innerHTML;
+  assert.ok(!rowHtml.includes('<script>'), rowHtml);
+  assert.ok(rowHtml.includes('&lt;script&gt;'), rowHtml);
+
+  // Untrusted enum values cannot inject extra CSS classes.
+  assert.strictEqual(root.querySelector('.ex-role').className, 'ex-role');
+  assert.strictEqual(root.querySelector('.ex-row').className, 'ex-row t-ctx');
+  assert.strictEqual(root.querySelector('.ex-risk').className, 'ex-risk low');
+  assert.strictEqual(renderer.renderChip('verified evil', doc), null);
+
+  ctrl.destroy();
+});
+
+let passed = 0;
+let failed = 0;
+for (const {name, fn} of tests) {
+  try {
+    fn();
+    passed++;
+  } catch (err) {
+    failed++;
+    console.error(`FAIL ${name}: ${err.stack || err}`);
+  }
+}
+console.log(`renderer tests: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

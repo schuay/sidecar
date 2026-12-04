@@ -179,9 +179,9 @@ class ClientTest(unittest.TestCase):
         output = self.root / "embed/out.html"
         operations.build(path, output)
         html = output.read_text()
-        # The data and the viewer are the only scripts, and no comment opens.
-        self.assertEqual(html.count("<script>"), 2)
-        self.assertEqual(html.count("</script>"), 2)
+        # The data, renderer and host are the only scripts, and no comment opens.
+        self.assertEqual(html.count("<script>"), 3)
+        self.assertEqual(html.count("</script>"), 3)
         self.assertNotIn("<!--", html)
         data = html.split("window.EXPLAIN_DATA = ", 1)[1].split(";</script>", 1)[0]
         self.assertEqual(json.loads(data)["title"], doc["title"])

@@ -35,11 +35,17 @@ def standalone(resolved: dict) -> str:
     # Inside <script>, "</script>" ends the element and "<!--<script>" changes
     # how the parser finds the end. JSON may spell every "<" as <.
     data = json.dumps(resolved, ensure_ascii=False).replace("<", "\\u003c")
-    css = (VIEWER / "viewer.css").read_text()
-    js = (VIEWER / "viewer.js").read_text()
+    renderer_css = (VIEWER / "renderer.css").read_text()
+    host_css = (VIEWER / "host.css").read_text()
+    renderer_js = (VIEWER / "renderer.js").read_text()
+    host_js = (VIEWER / "host.js").read_text()
     return SHELL.format(
-        head=f"<style>\n{css}</style>",
-        scripts=(f"<script>window.EXPLAIN_DATA = {data};</script>\n<script>\n{js}</script>"),
+        head=f"<style>\n{renderer_css}\n{host_css}</style>",
+        scripts=(
+            f"<script>window.EXPLAIN_DATA = {data};</script>\n"
+            f"<script>\n{renderer_js}</script>\n"
+            f"<script>\n{host_js}</script>"
+        ),
     )
 
 
@@ -48,8 +54,10 @@ def viewer_page() -> str:
     fetches the document that belongs to the address."""
     return SHELL.format(
         head=(
-            '<link rel="stylesheet" href="/static/viewer.css">\n'
-            '<link rel="stylesheet" href="/static/site.css">'
+            '<link rel="stylesheet" href="/static/renderer.css">\n'
+            '<link rel="stylesheet" href="/static/host.css">'
         ),
-        scripts='<script src="/static/viewer.js"></script>',
+        scripts=(
+            '<script src="/static/renderer.js"></script>\n<script src="/static/host.js"></script>'
+        ),
     )

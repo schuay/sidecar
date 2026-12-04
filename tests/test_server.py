@@ -194,7 +194,10 @@ class ServerTest(unittest.TestCase):
         slug = json.loads(self.push()[1])["slug"]
         response, data = self.request("GET", f"/{slug}")
         self.assertEqual(response.status, 200)
-        self.assertIn(b'src="/static/viewer.js"', data)
+        self.assertIn(b'src="/static/renderer.js"', data)
+        self.assertIn(b'src="/static/host.js"', data)
+        self.assertIn(b'href="/static/renderer.css"', data)
+        self.assertIn(b'href="/static/host.css"', data)
         self.assertNotIn(slug.encode(), data)
 
         response, data = self.request("GET", f"/{slug}.json")
@@ -231,8 +234,10 @@ class ServerTest(unittest.TestCase):
             "/",
             "/index.html",
             "/robots.txt",
-            "/static/viewer.js",
-            "/static/viewer.css",
+            "/static/renderer.js",
+            "/static/renderer.css",
+            "/static/host.js",
+            "/static/host.css",
             "/healthz",
             "/api/docs",
             "/sitemap.xml",

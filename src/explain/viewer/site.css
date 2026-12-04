@@ -1,8 +1,0 @@
-/* Copyright 2026 The explain developers
-   SPDX-License-Identifier: MIT */
-
-/* Additions for served pages. */
-
-.rail .cl { display: flex; flex-direction: column; gap: 10px; }
-.rail .cl .rev { font-weight: 500; letter-spacing: .04em; text-transform: none; }
-.load-error { margin-top: 20vh; text-align: center; color: var(--muted); font-size: 17px; }

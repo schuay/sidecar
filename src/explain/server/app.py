@@ -29,9 +29,10 @@ MAX_PUSH_BYTES = 8 * 1024 * 1024
 MAX_REPORTED_PROBLEMS = 20
 SOCKET_TIMEOUT_SECONDS = 30
 STATIC = {
-    "viewer.css": "text/css; charset=utf-8",
-    "site.css": "text/css; charset=utf-8",
-    "viewer.js": "text/javascript; charset=utf-8",
+    "renderer.css": "text/css; charset=utf-8",
+    "host.css": "text/css; charset=utf-8",
+    "renderer.js": "text/javascript; charset=utf-8",
+    "host.js": "text/javascript; charset=utf-8",
 }
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
