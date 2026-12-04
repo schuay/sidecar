@@ -13,22 +13,11 @@
   else Object.assign(global.ExplainUI, api);
 })(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, ChangeMap}) => {
 
-  // Supports both the future Gerrit-free `anchor` shape and the current
-  // `change` shape so UI elements stay independent of Gerrit fields.
   function headerInfo(data) {
     if (data.anchor && typeof data.anchor === 'object') {
       const a = data.anchor;
       const parts = [a.label, a.owner].filter(Boolean);
       return {component: a.component || null, about: parts.join(' · ')};
-    }
-    if (data.change && typeof data.change === 'object') {
-      const c = data.change;
-      const parts = [
-        c.number != null ? `CL ${c.number}` : null,
-        c.patchset != null ? `patchset ${c.patchset}` : null,
-        c.owner,
-      ].filter(Boolean);
-      return {component: c.component || null, about: parts.join(' · ')};
     }
     return {component: data.component || null, about: data.about || ''};
   }

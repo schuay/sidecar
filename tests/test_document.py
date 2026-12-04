@@ -11,6 +11,7 @@ from pathlib import Path
 
 from helpers import document, make_repo
 
+from explain.document import text
 from explain.document.check import BUDGETS, check_repo, check_source, errors
 from explain.document.resolve import ResolveError, resolve
 from explain.document.schema import RESOLVED, SOURCE, json_schema, validate
@@ -47,14 +48,14 @@ class SchemaTest(unittest.TestCase):
 
     def test_types_and_limits(self):
         doc = document("abc")
-        doc["change"]["number"] = "123"
+        doc["anchor"]["gerrit"]["number"] = "123"
         doc["title"] = "x" * 201
         figure = doc["sections"][0]["blocks"][0]
         figure["panes"] *= 2
         figure["notes"][0]["status"] = "proven"
         figure["notes"][0]["anchors"][0]["from"] = 0
         found = problems_at(check_source(doc, Path()))
-        self.assertEqual(found["change.number"].message, "expected a non-negative integer")
+        self.assertEqual(found["anchor.gerrit.number"].message, "expected a positive integer")
         self.assertEqual(found["title"].message, "longer than 200 characters")
         self.assertIn("expected 1 to 3 items", found["sections[0].blocks[0].panes"].message)
         self.assertIn("'verified'", found["sections[0].blocks[0].notes[0].status"].message)
@@ -62,13 +63,63 @@ class SchemaTest(unittest.TestCase):
             "line number or text", found["sections[0].blocks[0].notes[0].anchors[0].from"].message
         )
 
-    def test_missing_fields(self):
+    def test_missing_fields_and_version(self):
         doc = document("abc")
         del doc["lede"]
-        del doc["change"]["commit"]
+        del doc["version"]
         found = problems_at(check_source(doc, Path()))
         self.assertEqual(found["lede"].message, "missing")
-        self.assertEqual(found["change.commit"].message, "missing")
+        self.assertEqual(found["version"].message, "missing")
+        for bad_version in (2, 0, True, "1"):
+            bad = document("abc")
+            bad["version"] = bad_version
+            found = problems_at(check_source(bad, Path()))
+            self.assertEqual(found["version"].message, "expected 1", bad_version)
+
+    def test_anchor_layer_rules(self):
+        doc = document("abc")
+        del doc["anchor"]["commit"]
+        doc["anchor"]["base"] = "def"
+        found = problems_at(check_source(doc, Path()))
+        self.assertIn("base requires anchor.commit", found["anchor.base"].message)
+        self.assertIn("gerrit requires anchor.commit", found["anchor.gerrit"].message)
+
+        bad_num = document("abc")
+        bad_num["anchor"]["gerrit"]["number"] = 0
+        bad_num["anchor"]["gerrit"]["patchset"] = 0
+        found = problems_at(check_source(bad_num, Path()))
+        self.assertEqual(found["anchor.gerrit.number"].message, "expected a positive integer")
+        self.assertEqual(found["anchor.gerrit.patchset"].message, "expected a positive integer")
+
+    def test_source_path_traversal_is_rejected(self):
+        for bad_path in ("../a.cc", "/etc/passwd", "a/../../b", "a\\b", "./a.cc"):
+            doc = document("abc")
+            doc["sections"][0]["blocks"][0]["panes"][0]["path"] = bad_path
+            found = problems_at(check_source(doc, Path()))
+            self.assertIn("sections[0].blocks[0].panes[0].path", found, bad_path)
+
+    def test_git_option_injection_and_gerrit_host_validation(self):
+        for bad_rev in ("--output=/tmp/pwn", "-n", "a..b", "a:b", "a b"):
+            doc = document(bad_rev)
+            found = problems_at(check_source(doc, Path()))
+            self.assertIn("anchor.commit", found, bad_rev)
+
+            doc = document("abc")
+            doc["anchor"]["base"] = bad_rev
+            found = problems_at(check_source(doc, Path()))
+            self.assertIn("anchor.base", found, bad_rev)
+
+            doc = document("abc")
+            doc["sections"][0]["blocks"][0]["panes"][0]["rev"] = bad_rev
+            found = problems_at(check_source(doc, Path()))
+            self.assertIn("sections[0].blocks[0].panes[0].rev", found, bad_rev)
+
+        doc = document("abc")
+        doc["anchor"]["gerrit"]["host"] = "good@evil.example"
+        doc["anchor"]["gerrit"]["project"] = "v8/../evil"
+        found = problems_at(check_source(doc, Path()))
+        self.assertIn("anchor.gerrit.host", found)
+        self.assertIn("anchor.gerrit.project", found)
 
     def test_asides_do_not_nest(self):
         inner = {"type": "aside", "title": "inner", "blocks": []}
@@ -79,14 +130,20 @@ class SchemaTest(unittest.TestCase):
     def test_links_must_be_https(self):
         problems = []
         resolved = {"kind": "source", "link": "javascript:alert(1)"}
-        validate(RESOLVED, {"title": "t", "change": {"link": resolved["link"]}}, "", problems)
-        self.assertIn("change.link", problems_at(problems))
+        validate(
+            RESOLVED,
+            {"version": 1, "title": "t", "anchor": {"link": resolved["link"]}},
+            "",
+            problems,
+        )
+        self.assertIn("anchor.link", problems_at(problems))
 
     def test_json_schema_export(self):
         exported = json_schema(SOURCE)
         self.assertEqual(exported["type"], "object")
         self.assertFalse(exported["additionalProperties"])
-        self.assertEqual(sorted(exported["required"]), ["change", "lede", "sections", "title"])
+        self.assertEqual(exported["properties"]["version"], {"const": 1})
+        self.assertEqual(sorted(exported["required"]), ["lede", "sections", "title", "version"])
         block = exported["properties"]["sections"]["items"]["properties"]["blocks"]["items"]
         kinds = [variant["properties"]["type"]["const"] for variant in block["oneOf"]]
         self.assertEqual(sorted(kinds), ["aside", "figure", "prose", "risks", "skim"])
@@ -122,6 +179,77 @@ class ReferenceTest(unittest.TestCase):
         found = problems_at(check_source(doc, Path()))
         path = "sections[0].blocks[0].notes[0].anchors[0].pane"
         self.assertEqual(found[path].message, "no pane 2; the figure has 2")
+
+    def test_verified_status_requires_capture_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "captures").mkdir()
+            (base / "captures/run.txt").write_text("line 1\n")
+
+            # Figure note verified with only a source pane -> error.
+            doc = document("abc")
+            doc["sections"][0]["blocks"][0]["notes"][0]["status"] = "verified"
+            found = problems_at(check_source(doc, base))
+            self.assertIn("capture pane", found["sections[0].blocks[0].notes[0].status"].message)
+
+            # Figure note verified with no anchors -> error.
+            doc["sections"][0]["blocks"][0]["notes"][0]["anchors"] = []
+            found = problems_at(check_source(doc, base))
+            self.assertIn("capture pane", found["sections[0].blocks[0].notes[0].status"].message)
+
+            # Figure note verified anchoring a capture pane (plus a source pane) -> valid.
+            cap_pane = {"kind": "capture", "file": "captures/run.txt", "ranges": [[1, 1]]}
+            doc = document("abc")
+            fig = doc["sections"][0]["blocks"][0]
+            fig["panes"].append(cap_pane)
+            fig["notes"][0]["status"] = "verified"
+            fig["notes"][0]["anchors"].append({"pane": 2, "from": 1})
+            self.assertEqual(errors(check_source(doc, base)), [])
+
+            # Risk verified without `see` -> error.
+            doc["sections"][0]["blocks"].append(
+                {
+                    "type": "risks",
+                    "items": [{"level": "high", "status": "verified", "title": "R", "md": "M"}],
+                }
+            )
+            found = problems_at(check_source(doc, base))
+            self.assertIn("capture pane", found["sections[0].blocks[1].items[0].status"].message)
+
+            # Risk verified pointing to a section id (not a figure) -> error.
+            doc["sections"][0]["blocks"][1]["items"][0]["see"] = "one"
+            found = problems_at(check_source(doc, base))
+            self.assertIn("capture pane", found["sections[0].blocks[1].items[0].status"].message)
+
+            # Risk verified pointing to a source-only figure -> error.
+            src_only = document("abc")
+            src_only["sections"][0]["blocks"].append(
+                {
+                    "type": "risks",
+                    "items": [
+                        {
+                            "level": "high",
+                            "status": "verified",
+                            "title": "R",
+                            "md": "M",
+                            "see": "fig-a",
+                        }
+                    ],
+                }
+            )
+            found = problems_at(check_source(src_only, base))
+            self.assertIn("capture pane", found["sections[0].blocks[1].items[0].status"].message)
+
+            # Risk verified pointing to a figure inside an aside that has a capture pane -> valid.
+            doc["sections"][0]["blocks"].append(
+                {
+                    "type": "aside",
+                    "title": "Evidence",
+                    "blocks": [{"type": "figure", "id": "fig-ev", "panes": [cap_pane]}],
+                }
+            )
+            doc["sections"][0]["blocks"][1]["items"][0]["see"] = "fig-ev"
+            self.assertEqual(errors(check_source(doc, base)), [])
 
 
 class StyleTest(unittest.TestCase):
@@ -239,8 +367,10 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual((files["data.bin"]["added"], files["data.bin"]["removed"]), (0, 0))
         self.assertEqual((files["src/a.cc"]["added"], files["src/a.cc"]["removed"]), (3, 2))
         self.assertEqual(files["src/a.cc"]["role"], "core")
-        self.assertNotIn("repo", resolved["change"])
-        self.assertEqual(resolved["change"]["link"], "https://review.example.org/c/v8/v8/+/123")
+        self.assertNotIn("root", resolved["anchor"])
+        self.assertNotIn("gerrit", resolved["anchor"])
+        self.assertEqual(resolved["anchor"]["label"], "CL 123 · PS2")
+        self.assertEqual(resolved["anchor"]["link"], "https://review.example.org/c/v8/v8/+/123")
 
     def test_line_numbers_match_git(self):
         pane = {"kind": "source", "path": "src/crlf.txt", "ranges": [[1, 2]]}
@@ -361,10 +491,196 @@ class ResolveTest(unittest.TestCase):
 
     def test_unknown_commit_and_file(self):
         problems, _ = self.check(document("0" * 40))
-        self.assertIn("not found", problems_at(problems)["change.commit"].message)
+        self.assertIn("not found", problems_at(problems)["anchor.commit"].message)
         pane = {"kind": "source", "path": "src/missing.cc", "ranges": [[1, 1]]}
         problems, _ = self.check(document(self.commits["change"], blocks=[self.figure(pane)]))
         self.assertIn("sections[0].blocks[0].panes[0].path", problems_at(problems))
+
+    def test_git_range_snapshot_per_pane_rev_local_and_captures_only(self):
+        # 1. Non-Gerrit git range diff (base..commit): diff marks and files without links.
+        diff_doc = {
+            "version": 1,
+            "title": "Range diff",
+            "lede": "Between before and change.",
+            "anchor": {"commit": self.commits["change"], "base": self.commits["before"]},
+            "sections": [
+                {
+                    "id": "s",
+                    "kicker": "1",
+                    "title": "Diff",
+                    "blocks": [
+                        self.figure(
+                            {
+                                "kind": "source",
+                                "path": "src/a.cc",
+                                "removed": True,
+                                "ranges": [[1, 3]],
+                            }
+                        )
+                    ],
+                }
+            ],
+        }
+        problems, resolved = self.check(diff_doc)
+        self.assertEqual(problems, [])
+        self.assertNotIn("link", resolved["anchor"])
+        self.assertIn("..", resolved["anchor"]["label"])
+        self.assertTrue(any(f["path"] == "src/a.cc" and "link" not in f for f in resolved["files"]))
+        pane = resolved["sections"][0]["blocks"][0]["panes"][0]
+        self.assertNotIn("link", pane)
+        self.assertEqual(pane["rev"], self.commits["change"][:7])
+        self.assertIn("del", [r["t"] for r in pane["segments"][0]["rows"]])
+
+        # 2. Git snapshot (commit only, no base, no gerrit): no diff marks, no files map.
+        snap_doc = {
+            "version": 1,
+            "title": "Snapshot",
+            "lede": "Read-only code view.",
+            "anchor": {"commit": self.commits["change"]},
+            "sections": [
+                {
+                    "id": "s",
+                    "kicker": "1",
+                    "title": "Code",
+                    "blocks": [
+                        self.figure({"kind": "source", "path": "src/a.cc", "ranges": [[1, 3]]})
+                    ],
+                }
+            ],
+        }
+        problems, resolved = self.check(snap_doc)
+        self.assertEqual(problems, [])
+        self.assertNotIn("files", resolved)
+        self.assertEqual(resolved["anchor"]["label"], self.commits["change"][:7])
+        rows = resolved["sections"][0]["blocks"][0]["panes"][0]["segments"][0]["rows"]
+        self.assertEqual({r["t"] for r in rows}, {"ctx"})
+
+        # 3. Per-pane rev override: compare before vs change side by side.
+        bisect_doc = {
+            "version": 1,
+            "title": "Bisect",
+            "lede": "Before vs after.",
+            "anchor": {"commit": self.commits["change"], "base": self.commits["before"]},
+            "sections": [
+                {
+                    "id": "s",
+                    "kicker": "1",
+                    "title": "Compare",
+                    "blocks": [
+                        {
+                            "type": "figure",
+                            "id": "cmp",
+                            "panes": [
+                                {
+                                    "kind": "source",
+                                    "path": "src/a.cc",
+                                    "rev": self.commits["before"],
+                                    "ranges": [[1, 3]],
+                                },
+                                {
+                                    "kind": "source",
+                                    "path": "src/a.cc",
+                                    "ranges": [[1, 3]],
+                                },
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+        problems, resolved = self.check(bisect_doc)
+        self.assertEqual(problems, [])
+        before_pane, after_pane = resolved["sections"][0]["blocks"][0]["panes"]
+        self.assertEqual(before_pane["rev"], self.commits["before"][:7])
+        self.assertEqual(before_pane["segments"][0]["rows"][1]["text"], "  return 1;")
+        self.assertEqual({r["t"] for r in before_pane["segments"][0]["rows"]}, {"ctx"})
+        self.assertEqual(after_pane["segments"][0]["rows"][1]["t"], "add")
+
+        # 4. Local file (no git commit): resolves from disk, rejects escaping symlinks.
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "demo.js").write_text("const x = 1;\nconst y = 2;\n")
+            (work / "escape.js").symlink_to("/etc/hosts")
+            local_doc = {
+                "version": 1,
+                "title": "Local notes",
+                "lede": "Working tree file.",
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "Local",
+                        "blocks": [
+                            self.figure({"kind": "source", "path": "demo.js", "ranges": [[1, 2]]})
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(local_doc, work)
+            self.assertEqual(problems, [])
+            self.assertNotIn("anchor", resolved)
+            self.assertNotIn("files", resolved)
+            pane = resolved["sections"][0]["blocks"][0]["panes"][0]
+            self.assertNotIn("rev", pane)
+            self.assertNotIn("link", pane)
+            self.assertEqual(pane["segments"][0]["rows"][0]["text"], "const x = 1;")
+            # Plain-text consumer renders anchorless local doc cleanly.
+            rendered = text.render(resolved)
+            self.assertIn("(local)", rendered)
+            self.assertNotIn("Files\n", rendered)
+
+            # Symlink escaping root is rejected.
+            local_doc["sections"][0]["blocks"][0]["panes"][0]["path"] = "escape.js"
+            problems, resolved = check_repo(local_doc, work)
+            self.assertIsNone(resolved)
+            self.assertIn(
+                "escapes", problems_at(problems)["sections[0].blocks[0].panes[0].path"].message
+            )
+
+            # 5. Captures-only (no anchor, no git).
+            (work / "captures").mkdir()
+            (work / "captures/out.txt").write_text("sample 42\n")
+            cap_doc = {
+                "version": 1,
+                "title": "Profile",
+                "lede": "Captures only.",
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "Run",
+                        "blocks": [
+                            self.figure(
+                                {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]},
+                                [
+                                    {
+                                        "text": "Measured.",
+                                        "status": "verified",
+                                        "anchors": [{"pane": 0, "from": 1}],
+                                    }
+                                ],
+                            )
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(cap_doc, work)
+            self.assertEqual(problems, [])
+            self.assertNotIn("anchor", resolved)
+            self.assertNotIn("files", resolved)
+            # text.py ignores unknown future block types and rejects unsupported versions.
+            resolved_future = {
+                **resolved,
+                "sections": [
+                    {
+                        **resolved["sections"][0],
+                        "blocks": [*resolved["sections"][0]["blocks"], {"type": "future_widget"}],
+                    }
+                ],
+            }
+            self.assertIn("sample 42", text.render(resolved_future))
+            with self.assertRaisesRegex(ValueError, "unsupported walkthrough version"):
+                text.render({**resolved, "version": 2})
 
     def test_stale_role_entries_warn(self):
         doc = document(self.commits["change"])

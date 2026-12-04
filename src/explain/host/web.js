@@ -38,22 +38,11 @@
             ? data.anchor.link : null,
       };
     }
-    if (data.change && typeof data.change === 'object') {
-      const c = data.change;
-      const label = c.number != null
-          ? `CL ${c.number}${c.patchset != null ? ` · PS${c.patchset}` : ''}`
-          : null;
-      return {
-        label,
-        href: typeof c.link === 'string' && c.link.startsWith('https://') ? c.link : null,
-      };
-    }
     return {label: null, href: null};
   }
 
   function pageTitle(data) {
     if (data.anchor && data.anchor.label) return `${data.title} · ${data.anchor.label}`;
-    if (data.change && data.change.number != null) return `${data.title} · CL ${data.change.number}`;
     return data.title || 'Walkthrough';
   }
 

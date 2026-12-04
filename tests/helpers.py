@@ -71,15 +71,17 @@ def make_repo(root: Path) -> dict:
 
 
 def document(commit: str, repo: Path | None = None, blocks: list | None = None) -> dict:
-    change = {
+    anchor: dict = {
         "commit": commit,
-        "host": "review.example.org",
-        "project": "v8/v8",
-        "number": 123,
-        "patchset": 2,
+        "gerrit": {
+            "host": "review.example.org",
+            "project": "v8/v8",
+            "number": 123,
+            "patchset": 2,
+        },
     }
     if repo is not None:
-        change["repo"] = str(repo)
+        anchor["root"] = str(repo)
     if blocks is None:
         blocks = [
             {
@@ -97,16 +99,17 @@ def document(commit: str, repo: Path | None = None, blocks: list | None = None) 
                 "notes": [
                     {
                         "text": "The new value.",
-                        "status": "verified",
+                        "status": "unverified",
                         "anchors": [{"pane": 0, "from": "return 10"}],
                     }
                 ],
             }
         ]
     return {
+        "version": 1,
         "title": "Change things",
         "lede": "What and why.",
-        "change": change,
+        "anchor": anchor,
         "files": {"src/a.cc": {"role": "core", "note": "The change."}},
         "sections": [{"id": "one", "kicker": "Part 1", "title": "One", "blocks": blocks}],
     }

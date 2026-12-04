@@ -5,8 +5,8 @@
 
 - check_source: the document and its capture files. No repository, no
   network; fast enough to run after every edit.
-- check_repo: also resolves every reference against a checkout, and checks
-  the result against what the server accepts.
+- check_repo: also resolves every reference against a checkout or local root,
+  and checks the result against what the server accepts.
 - check_push: what the server accepts.
 
 Errors make a document unusable. Warnings point at things that read badly
@@ -50,6 +50,27 @@ CAPTURE_DIR = "captures"
 # Element ids of the page around the document.
 RESERVED_IDS = {"rail", "root"}
 CAPTURE_PART_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$")
+GIT_REV_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/^~@{}-]{0,63}$")
+HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$")
+GERRIT_PROJECT_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
+
+
+def valid_git_rev(rev) -> bool:
+    """Whether `rev` is a safe git revision (no leading '-', whitespace, ':',
+    or '..' range operator)."""
+    return isinstance(rev, str) and bool(GIT_REV_RE.match(rev)) and ".." not in rev
+
+
+def valid_host(host) -> bool:
+    return isinstance(host, str) and bool(HOST_RE.match(host)) and ".." not in host
+
+
+def valid_gerrit_project(project) -> bool:
+    return (
+        isinstance(project, str)
+        and bool(GERRIT_PROJECT_RE.match(project))
+        and all(part not in (".", "..") for part in project.split("/"))
+    )
 
 
 def errors(problems: list[Problem]) -> list[Problem]:
@@ -82,20 +103,51 @@ def valid_capture_name(name) -> bool:
     return first == CAPTURE_DIR and bool(parts) and all(CAPTURE_PART_RE.match(p) for p in parts)
 
 
+def valid_source_path(name) -> bool:
+    """Whether `name` is a safe relative path (no leading slash, no `..`, no
+    backslash or NUL)."""
+    if not isinstance(name, str) or not name or len(name) > 300:
+        return False
+    if name.startswith("/") or "\\" in name or "\x00" in name:
+        return False
+    parts = name.split("/")
+    return all(part not in ("", ".", "..") for part in parts)
+
+
 def capture_names(doc: dict) -> set[str]:
     """Return the capture files a valid source document references."""
     return {pane["file"] for _, pane in iter_panes(doc) if pane["kind"] == "capture"}
 
 
 def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Problem]:
-    """Check what the schema cannot express: unique ids, links between
-    parts of the document, and anchor pane indexes. Assumes a valid shape."""
+    """Check what the schema cannot express: anchor layer dependencies, unique
+    ids, links between parts of the document, anchor pane indexes, and
+    capture-backed `verified` claims. Assumes a valid shape."""
     problems = []
 
     def error(path, message, hint=""):
         problems.append(Problem("error", _at(prefix, path), message, hint))
 
+    anchor = doc.get("anchor") or {}
+    if not resolved:
+        if "commit" in anchor and not valid_git_rev(anchor["commit"]):
+            error("anchor.commit", "invalid git revision")
+        if "base" in anchor:
+            if "commit" not in anchor:
+                error("anchor.base", "base requires anchor.commit", "set anchor.commit")
+            elif not valid_git_rev(anchor["base"]):
+                error("anchor.base", "invalid git revision")
+        if "gerrit" in anchor:
+            if "commit" not in anchor:
+                error("anchor.gerrit", "gerrit requires anchor.commit", "set anchor.commit")
+            gerrit = anchor["gerrit"]
+            if not valid_host(gerrit["host"]):
+                error("anchor.gerrit.host", "invalid host name")
+            if not valid_gerrit_project(gerrit["project"]):
+                error("anchor.gerrit.project", "invalid project name")
+
     ids: dict[str, str] = {}
+    figure_has_capture: dict[str, bool] = {}
 
     def claim(value, path):
         if value in RESERVED_IDS:
@@ -111,12 +163,17 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
     for path, block in blocks:
         if block["type"] == "figure":
             claim(block["id"], f"{path}.id")
+            figure_has_capture[block["id"]] = any(
+                pane["kind"] == "capture" for pane in block["panes"]
+            )
 
-    def target(value, path):
+    def target(value, path) -> bool:
         if value not in ids:
             close = difflib.get_close_matches(value, list(ids), n=1)
             hint = f"did you mean {close[0]!r}?" if close else ""
             error(path, f"no section or figure with id {value!r}", hint)
+            return False
+        return True
 
     for i, part in enumerate(doc.get("parts", [])):
         target(part["to"], f"parts[{i}].to")
@@ -125,11 +182,36 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
     for path, block in blocks:
         if block["type"] == "risks":
             for i, item in enumerate(block["items"]):
+                see_ok = False
                 if "see" in item:
-                    target(item["see"], f"{path}.items[{i}].see")
+                    see_ok = target(item["see"], f"{path}.items[{i}].see")
+                if item.get("status") == "verified":
+                    if "see" not in item:
+                        error(
+                            f"{path}.items[{i}].status",
+                            "verified requires 'see' referencing a figure with a capture pane",
+                            "point 'see' at a figure with a capture pane, or use 'unverified' / 'review'",
+                        )
+                    elif see_ok and not figure_has_capture.get(item["see"], False):
+                        error(
+                            f"{path}.items[{i}].status",
+                            f"verified requires 'see' ({item['see']!r}) to be a figure with a capture pane",
+                            "add a capture pane to that figure, or use 'unverified' / 'review'",
+                        )
         if block["type"] != "figure":
             continue
         panes = block["panes"]
+        if not resolved:
+            for i, pane in enumerate(panes):
+                if pane["kind"] == "source":
+                    if not valid_source_path(pane["path"]):
+                        error(
+                            f"{path}.panes[{i}].path",
+                            "expected a relative path without '..'",
+                            "set anchor.root or pass --root for files outside the folder",
+                        )
+                    if "rev" in pane and not valid_git_rev(pane["rev"]):
+                        error(f"{path}.panes[{i}].rev", "invalid git revision")
         # The line numbers each resolved pane shows. A segment's numbered rows
         # must be exactly its lines, so that the viewer can trust the numbers.
         shown: list[set[int]] = []
@@ -154,14 +236,34 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                     numbers.update(found)
                 shown.append(numbers)
         for i, note in enumerate(block.get("notes", [])):
-            for j, anchor in enumerate(note.get("anchors", [])):
+            note_anchors = note.get("anchors", [])
+            bad_pane = False
+            has_capture_anchor = False
+            for j, note_anchor in enumerate(note_anchors):
                 where = f"{path}.notes[{i}].anchors[{j}]"
-                if anchor["pane"] >= len(panes):
-                    error(f"{where}.pane", f"no pane {anchor['pane']}; the figure has {len(panes)}")
-                elif resolved and anchor["start"] > anchor["end"]:
-                    error(where, "start is after end")
-                elif resolved and not {anchor["start"], anchor["end"]} <= shown[anchor["pane"]]:
-                    error(where, "the pane does not show these lines")
+                if note_anchor["pane"] >= len(panes):
+                    error(
+                        f"{where}.pane",
+                        f"no pane {note_anchor['pane']}; the figure has {len(panes)}",
+                    )
+                    bad_pane = True
+                else:
+                    if panes[note_anchor["pane"]]["kind"] == "capture":
+                        has_capture_anchor = True
+                    if resolved and note_anchor["start"] > note_anchor["end"]:
+                        error(where, "start is after end")
+                    elif (
+                        resolved
+                        and not {note_anchor["start"], note_anchor["end"]}
+                        <= shown[note_anchor["pane"]]
+                    ):
+                        error(where, "the pane does not show these lines")
+            if note.get("status") == "verified" and not bad_pane and not has_capture_anchor:
+                error(
+                    f"{path}.notes[{i}].status",
+                    "verified requires an anchor in a capture pane",
+                    "anchor a capture pane, or use 'unverified' / 'review'",
+                )
     if rows > MAX_ROWS:
         error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")
     return problems
@@ -237,6 +339,9 @@ def _check_style(doc: dict) -> list[Problem]:
         if text.lstrip().upper().startswith("TODO"):
             warn(path, "placeholder text")
 
+    anchor = doc.get("anchor") or {}
+    has_diff = bool(anchor.get("commit") and (anchor.get("base") or anchor.get("gerrit")))
+
     placeholder("title", doc["title"])
     placeholder("lede", doc["lede"])
     budget("lede", doc["lede"], "lede")
@@ -251,6 +356,13 @@ def _check_style(doc: dict) -> list[Problem]:
             placeholder(f"{path}.md", block["md"])
             budget(f"{path}.md", block["md"], "prose")
         elif kind == "figure":
+            for i, pane in enumerate(block["panes"]):
+                if pane["kind"] == "source" and pane.get("removed") and not has_diff:
+                    warn(
+                        f"{path}.panes[{i}].removed",
+                        "removed has no effect without a diff base",
+                        "set anchor.base or anchor.gerrit, or drop removed",
+                    )
             notes = block.get("notes", [])
             if len(notes) > BUDGETS["notes per figure"]:
                 warn(
@@ -291,7 +403,7 @@ def check_repo(
     if errors(problems):
         return problems, None
     if commit:
-        doc = {**doc, "change": {**doc["change"], "commit": commit}}
+        doc = {**doc, "anchor": {**(doc.get("anchor") or {}), "commit": commit}}
     resolved, found = diagnose(doc, base, repo)
     problems += found
     if resolved is not None:
@@ -311,12 +423,22 @@ def check_push(payload, key: tuple[str, str, str]) -> list[Problem]:
     problems += source_problems
     if source_problems:
         return problems
-    if "repo" in payload["source"]["change"]:
-        problems.append(Problem("error", "source.change.repo", "local paths must not be pushed"))
-    # A document describes one patchset of one change.
-    for form in ("source", "resolved"):
-        change = payload[form]["change"]
-        found = (id_project(change["project"]), str(change["number"]), str(change["patchset"]))
+    source_anchor = payload["source"].get("anchor") or {}
+    if "root" in source_anchor:
+        problems.append(Problem("error", "source.anchor.root", "local paths must not be pushed"))
+    # Until opaque store ids replace <project>/<change>/<patchset>, the pushed
+    # document must carry matching Gerrit coordinates.
+    gerrit = source_anchor.get("gerrit")
+    if not gerrit:
+        problems.append(
+            Problem(
+                "error",
+                "source.anchor.gerrit",
+                f"missing; the document is {'/'.join(key)}",
+            )
+        )
+    else:
+        found = (id_project(gerrit["project"]), str(gerrit["number"]), str(gerrit["patchset"]))
         for field, value, expected in zip(
             ("project", "number", "patchset"), found, key, strict=True
         ):
@@ -324,10 +446,28 @@ def check_push(payload, key: tuple[str, str, str]) -> list[Problem]:
                 problems.append(
                     Problem(
                         "error",
-                        f"{form}.change.{field}",
-                        f"is {change[field]}, but the document is {'/'.join(key)}",
+                        f"source.anchor.gerrit.{field}",
+                        f"is {gerrit[field]}, but the document is {'/'.join(key)}",
                     )
                 )
+        resolved_anchor = payload["resolved"].get("anchor") or {}
+        if resolved_anchor.get("commit") != source_anchor.get("commit"):
+            problems.append(
+                Problem(
+                    "error",
+                    "resolved.anchor.commit",
+                    "does not match source.anchor.commit",
+                )
+            )
+        expected_label = f"CL {gerrit['number']} · PS{gerrit['patchset']}"
+        if resolved_anchor.get("label") != expected_label:
+            problems.append(
+                Problem(
+                    "error",
+                    "resolved.anchor.label",
+                    f"is {resolved_anchor.get('label')!r}, expected {expected_label!r}",
+                )
+            )
     # Captures are only what the source document references; `pull` writes
     # them to disk.
     referenced = capture_names(payload["source"])

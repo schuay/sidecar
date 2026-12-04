@@ -1,12 +1,13 @@
 # Copyright 2026 The explain developers
 # SPDX-License-Identifier: MIT
 
-"""Resolve a walkthrough document against the change it describes.
+"""Resolve a walkthrough document against its anchor (git commit, diff range,
+local directory, or captures only).
 
-The document holds references only: file paths, line landmarks, captured
-output files. Resolving reads the referenced text from git and from capture
-files, so no code or output is ever authored by hand. A landmark that no
-longer matches is an error.
+The source document holds references only: file paths, line landmarks, captured
+output files. Resolving reads the referenced text from git, local files and
+capture files, so no code or output is ever authored by hand. A landmark that
+no longer matches is an error.
 
 Problem paths use the document's structure, e.g.
 `sections[1].blocks[2].panes[0].ranges[0][1]`.
@@ -24,6 +25,7 @@ from ..errors import ExplainError
 from .schema import Problem
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 LANG_BY_SUFFIX = {
     ".cc": "cpp",
     ".cpp": "cpp",
@@ -49,11 +51,13 @@ class ResolveError(ExplainError):
         return Problem("error", self.path, self.detail, self.hint)
 
 
-def git(repo: str, *args: str) -> str:
+def git(repo: str | Path, *args: str) -> str:
     try:
         # Paths are file names, not patterns: x[12].txt must not match x1.txt.
         result = subprocess.run(
-            ["git", "--literal-pathspecs", "-C", repo, *args], capture_output=True, check=False
+            ["git", "--literal-pathspecs", "-C", str(repo), *args],
+            capture_output=True,
+            check=False,
         )
     except OSError as e:
         raise ResolveError(f"cannot run git: {e}") from None
@@ -72,98 +76,238 @@ def split_lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in lines]
 
 
-class Change:
-    def __init__(self, spec: dict, repo: str | None = None):
-        self.spec = spec
-        self.repo = str(repo or spec.get("repo") or "")
-        if not self.repo:
-            raise ResolveError("no repository", "pass --repo or set it", "change.repo")
-        self.commit = spec["commit"]
+def short_rev(rev: str) -> str:
+    """Shorten a hex commit hash for display; keep short symbolic refs intact."""
+    if HEX_SHA_RE.match(rev):
+        return rev[:7]
+    return rev[:20]
+
+
+def contained_path(root: Path, name: str, label: str, path: str = "") -> Path:
+    """Resolve `name` under `root`, refusing anything that escapes `root`."""
+    resolved_root = root.resolve()
+    target = (resolved_root / name).resolve()
+    if not target.is_relative_to(resolved_root):
+        raise ResolveError(f"{label} escapes {resolved_root}: {name}", path=path)
+    return target
+
+
+def capture_path(base: Path, name: str) -> Path:
+    """Return the location of a capture file, which must lie under `base`."""
+    return contained_path(base, name, "capture path")
+
+
+def _parse_diff_edits(diff: str) -> tuple[set[int], dict[int, list[str]]]:
+    added: set[int] = set()
+    removed: dict[int, list[str]] = {}
+    before = None
+    for line in diff.split("\n"):
+        m = HUNK_RE.match(line)
+        if m:
+            start = int(m.group(1))
+            count = int(m.group(2) or "1")
+            added.update(range(start, start + count))
+            # A hunk that only removes lines reports the line before them.
+            before = start if count else start + 1
+        elif before is not None and line.startswith("-"):
+            removed.setdefault(before, []).append(line[1:])
+    return added, removed
+
+
+def _parse_numstat(out: str) -> list[dict]:
+    stats = []
+    for record in out.split("\0"):
+        if not record:
+            continue
+        added, removed, path = record.split("\t", 2)
+        # Binary files report "-" for both counts.
+        stats.append(
+            {
+                "path": path,
+                "added": int(added) if added.isdecimal() else 0,
+                "removed": int(removed) if removed.isdecimal() else 0,
+            }
+        )
+    return stats
+
+
+class SourceContext:
+    """Resolves files, diffs, links and display metadata for a document's
+    anchor: Gerrit CL, git commit/range, git snapshot, local files, or none."""
+
+    def __init__(self, anchor: dict, base_dir: Path, repo: str | None = None):
+        self.anchor = anchor
+        self.base_dir = base_dir.resolve()
+        raw_root = repo or anchor.get("root")
+        self.root: Path | None = (self.base_dir / raw_root).resolve() if raw_root else None
+        self.commit: str | None = anchor.get("commit")
+        self.base: str | None = anchor.get("base")
+        self.gerrit: dict | None = anchor.get("gerrit")
+        self.has_diff = bool(self.commit and (self.base or self.gerrit))
+
+        self._git_files: dict[tuple[str, str], list[str]] = {}
+        self._local_files: dict[str, list[str]] = {}
+        self._edits: dict[str, tuple[set[int], dict[int, list[str]]]] = {}
+        self._resolved_revs: dict[str, str] = {}
+
+        if self.commit:
+            self._require_repo("anchor.root")
+            self._commit_sha = self._resolve_commit(self.commit, "anchor.commit")
+        else:
+            self._commit_sha = None
+        if self.base:
+            self._require_repo("anchor.root")
+            self._base_sha = self._resolve_commit(self.base, "anchor.base")
+        else:
+            self._base_sha = None
+
+    def _require_repo(self, path: str) -> Path:
+        if self.root is None:
+            raise ResolveError("no repository", "pass --repo/--root or set anchor.root", path)
+        return self.root
+
+    def _resolve_commit(self, rev: str, path: str) -> str:
+        """Resolve `rev` to its canonical commit SHA, refusing option-like
+        values so untrusted refs cannot pass flags to git."""
+        if not rev or rev.startswith("-"):
+            raise ResolveError(f"invalid git revision: {rev!r}", path=path)
+        if rev in self._resolved_revs:
+            return self._resolved_revs[rev]
+        repo = self._require_repo(path)
         try:
-            git(self.repo, "rev-parse", "--verify", "--quiet", f"{self.commit}^{{commit}}")
+            sha = git(
+                repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{rev}^{{commit}}"
+            ).strip()
         except ResolveError:
             raise ResolveError(
-                f"commit {self.commit} not found in {self.repo}",
-                "fetch the patchset into this checkout",
-                "change.commit",
+                f"commit {rev} not found in {repo}",
+                "fetch the commit into this checkout",
+                path,
             ) from None
-        self._files: dict[str, list[str]] = {}
-        self._edits: dict[str, tuple[set[int], dict[int, list[str]]]] = {}
+        self._resolved_revs[rev] = sha
+        return sha
 
-    def file(self, path: str) -> list[str]:
-        if path not in self._files:
-            self._files[path] = split_lines(git(self.repo, "show", f"{self.commit}:{path}"))
-        return self._files[path]
+    def git_file(self, path: str, rev: str, where: str) -> list[str]:
+        sha = self._resolve_commit(rev, where)
+        key = (sha, path)
+        if key not in self._git_files:
+            repo = self._require_repo(where)
+            self._git_files[key] = split_lines(git(repo, "show", f"{sha}:{path}"))
+        return self._git_files[key]
+
+    def local_file(self, path: str, where: str) -> list[str]:
+        if path not in self._local_files:
+            root = self.root or self.base_dir
+            target = contained_path(root, path, "source path", where)
+            try:
+                text = target.read_text(encoding="utf-8", errors="replace")
+            except FileNotFoundError:
+                raise ResolveError(
+                    f"source file not found: {path}", f"looked under {root}", where
+                ) from None
+            except OSError as e:
+                raise ResolveError(f"cannot read {path}: {e}", path=where) from None
+            self._local_files[path] = split_lines(text)
+        return self._local_files[path]
 
     def edits(self, path: str) -> tuple[set[int], dict[int, list[str]]]:
-        """Return the lines the change adds to `path` and the lines it
-        removes, keyed by the new line they precede. Whitespace-only edits
-        do not count, so that reindented code is not marked."""
+        """Return lines added to `path` and lines removed (keyed by the new
+        line they precede). Whitespace-only edits do not count."""
+        if not self.has_diff or not self._commit_sha:
+            return set(), {}
         if path in self._edits:
             return self._edits[path]
-        diff = git(
-            self.repo,
-            "diff-tree",
-            "-r",
-            "-p",
-            "-U0",
-            "-w",
-            "--no-renames",
-            "--no-commit-id",
-            "--root",
-            self.commit,
-            "--",
-            path,
-        )
-        added: set[int] = set()
-        removed: dict[int, list[str]] = {}
-        before = None
-        for line in diff.split("\n"):
-            m = HUNK_RE.match(line)
-            if m:
-                start = int(m.group(1))
-                count = int(m.group(2) or "1")
-                added.update(range(start, start + count))
-                # A hunk that only removes lines reports the line before them.
-                before = start if count else start + 1
-            elif before is not None and line.startswith("-"):
-                removed.setdefault(before, []).append(line[1:])
-        self._edits[path] = (added, removed)
+        repo = self._require_repo("anchor.root")
+        if self._base_sha:
+            diff = git(
+                repo,
+                "diff",
+                "--no-ext-diff",
+                "-U0",
+                "-w",
+                "--no-renames",
+                self._base_sha,
+                self._commit_sha,
+                "--",
+                path,
+            )
+        else:
+            diff = git(
+                repo,
+                "diff-tree",
+                "--no-ext-diff",
+                "-r",
+                "-p",
+                "-U0",
+                "-w",
+                "--no-renames",
+                "--no-commit-id",
+                "--root",
+                self._commit_sha,
+                "--",
+                path,
+            )
+        self._edits[path] = _parse_diff_edits(diff)
         return self._edits[path]
 
     def numstat(self) -> list[dict]:
-        out = git(
-            self.repo,
-            "diff-tree",
-            "-r",
-            "-z",
-            "--numstat",
-            "--no-renames",
-            "--no-commit-id",
-            "--root",
-            self.commit,
-        )
-        stats = []
-        for record in out.split("\0"):
-            if not record:
-                continue
-            added, removed, path = record.split("\t", 2)
-            # Binary files report "-" for both counts.
-            stats.append(
-                {
-                    "path": path,
-                    "added": int(added) if added.isdecimal() else 0,
-                    "removed": int(removed) if removed.isdecimal() else 0,
-                }
+        if not self.has_diff or not self._commit_sha:
+            return []
+        repo = self._require_repo("anchor.root")
+        if self._base_sha:
+            out = git(
+                repo,
+                "diff",
+                "--no-ext-diff",
+                "-z",
+                "--numstat",
+                "--no-renames",
+                self._base_sha,
+                self._commit_sha,
             )
-        return stats
+        else:
+            out = git(
+                repo,
+                "diff-tree",
+                "-r",
+                "-z",
+                "--numstat",
+                "--no-renames",
+                "--no-commit-id",
+                "--root",
+                self._commit_sha,
+            )
+        return _parse_numstat(out)
 
-    def link(self, path: str = "", line: int | None = None) -> str:
-        spec = self.spec
-        url = f"https://{spec['host']}/c/{spec['project']}/+/{spec['number']}"
+    def gerrit_link(self, path: str = "", line: int | None = None) -> str | None:
+        if not self.gerrit:
+            return None
+        g = self.gerrit
+        url = f"https://{g['host']}/c/{g['project']}/+/{g['number']}"
         if path:
-            url += f"/{spec['patchset']}/{quote(path)}"
+            url += f"/{g['patchset']}/{quote(path)}"
         return f"{url}#{line}" if line else url
+
+    def resolved_anchor(self) -> dict | None:
+        """Flatten source anchor metadata into the Gerrit-free resolved form."""
+        out: dict = {}
+        if self.commit:
+            out["commit"] = self.commit
+        if self.base:
+            out["base"] = self.base
+        if self.gerrit:
+            out["label"] = f"CL {self.gerrit['number']} · PS{self.gerrit['patchset']}"
+            link = self.gerrit_link()
+            if link:
+                out["link"] = link
+        elif self.commit and self.base:
+            out["label"] = f"{short_rev(self.base)}..{short_rev(self.commit)}"
+        elif self.commit:
+            out["label"] = short_rev(self.commit)
+        for key in ("component", "owner"):
+            if key in self.anchor:
+                out[key] = self.anchor[key]
+        return out or None
 
 
 def matches(text: str, landmark: str) -> bool:
@@ -222,8 +366,8 @@ class _Resolver:
     """Resolves one document. With `collect`, errors are recorded and the
     walk goes on; otherwise the first error is raised."""
 
-    def __init__(self, change: Change, base: Path, collect: bool):
-        self.change = change
+    def __init__(self, ctx: SourceContext, base: Path, collect: bool):
+        self.ctx = ctx
         self.base = base
         self.collect = collect
         self.problems: list[Problem] = []
@@ -263,14 +407,29 @@ class _Resolver:
         return resolved
 
     def pane(self, pane: dict, path: str) -> dict:
-        change = self.change
+        ctx = self.ctx
+        pane_rev = pane.get("rev")
         if pane["kind"] == "source":
             name = pane["path"]
-            try:
-                lines = change.file(name)
-            except ResolveError as e:
-                raise ResolveError(e.detail, "check the path", f"{path}.path") from None
-            added, removed = change.edits(name)
+            target_rev = pane_rev or ctx.commit
+            if target_rev:
+                try:
+                    lines = ctx.git_file(
+                        name, target_rev, f"{path}.rev" if pane_rev else f"{path}.path"
+                    )
+                except ResolveError as e:
+                    where = e.path or f"{path}.path"
+                    hint = e.hint or "check the path"
+                    raise ResolveError(e.detail, hint, where) from None
+                # Only mark diff lines for the anchor's primary commit, not an
+                # overridden comparison revision.
+                if ctx.has_diff and (pane_rev is None or pane_rev == ctx.commit):
+                    added, removed = ctx.edits(name)
+                else:
+                    added, removed = set(), {}
+            else:
+                lines = ctx.local_file(name, f"{path}.path")
+                added, removed = set(), {}
         else:
             name = pane["file"]
             try:
@@ -303,8 +462,15 @@ class _Resolver:
             if key in pane:
                 resolved[key] = pane[key]
         if pane["kind"] == "source":
-            resolved["rev"] = f"PS{change.spec['patchset']}"
-            resolved["link"] = change.link(name, segments[0]["start"])
+            if pane_rev:
+                resolved["rev"] = short_rev(pane_rev)
+            elif ctx.gerrit:
+                resolved["rev"] = f"PS{ctx.gerrit['patchset']}"
+                link = ctx.gerrit_link(name, segments[0]["start"])
+                if link:
+                    resolved["link"] = link
+            elif ctx.commit:
+                resolved["rev"] = short_rev(ctx.commit)
         return resolved
 
     def anchor(self, pane: dict, anchor: dict, path: str) -> dict:
@@ -383,17 +549,25 @@ class _Resolver:
         return block
 
     def document(self, doc: dict) -> dict:
-        change = self.change
-        stats = change.numstat()
+        ctx = self.ctx
         roles = doc.get("files", {})
-        changed = {stat["path"] for stat in stats}
-        for name in roles:
-            if name not in changed:
-                self.warn(f"files[{name!r}]", "not part of the change", "check the path")
-        files = [
-            {**stat, **roles.get(stat["path"], {}), "link": change.link(stat["path"])}
-            for stat in stats
-        ]
+        files: list[dict] | None = None
+        if ctx.has_diff:
+            stats = ctx.numstat()
+            changed = {stat["path"] for stat in stats}
+            for name in roles:
+                if name not in changed:
+                    self.warn(f"files[{name!r}]", "not part of the change", "check the path")
+            files = []
+            for stat in stats:
+                entry = {**stat, **roles.get(stat["path"], {})}
+                link = ctx.gerrit_link(stat["path"])
+                if link:
+                    entry["link"] = link
+                files.append(entry)
+        elif roles:
+            self.warn("files", "ignored without a diff (set anchor.base or anchor.gerrit)")
+
         sections = [
             {
                 **section,
@@ -404,44 +578,43 @@ class _Resolver:
             }
             for i, section in enumerate(doc["sections"])
         ]
-        public_change = {k: v for k, v in doc["change"].items() if k != "repo"}
-        public_change["link"] = change.link()
-        return {**doc, "change": public_change, "files": files, "sections": sections}
+        result = {
+            "version": doc["version"],
+            "title": doc["title"],
+            "lede": doc["lede"],
+            "sections": sections,
+        }
+        if "parts" in doc:
+            result["parts"] = doc["parts"]
+        resolved_anchor = ctx.resolved_anchor()
+        if resolved_anchor is not None:
+            result["anchor"] = resolved_anchor
+        if files is not None:
+            result["files"] = files
+        return result
 
 
-def _change(doc: dict, base: Path, repo: str | None) -> Change:
-    """Return the change to resolve against: in `repo`, else in change.repo,
-    which is relative to the document's folder."""
-    if not repo and doc["change"].get("repo"):
-        repo = str(base / doc["change"]["repo"])
-    return Change(doc["change"], repo)
+def _context(doc: dict, base: Path, repo: str | None) -> SourceContext:
+    return SourceContext(doc.get("anchor", {}), base, repo)
 
 
 def resolve(doc: dict, base: Path, repo: str | None = None) -> dict:
     """Resolve a document that has passed the source check. Raises
     ResolveError at the first reference that does not resolve."""
-    return _Resolver(_change(doc, base, repo), base, collect=False).document(doc)
+    return _Resolver(_context(doc, base, repo), base, collect=False).document(doc)
 
 
 def diagnose(doc: dict, base: Path, repo: str | None = None) -> tuple[dict | None, list[Problem]]:
     """Resolve like `resolve`, but report every problem instead of stopping
     at the first. The resolved document is None if there were errors."""
     try:
-        resolver = _Resolver(_change(doc, base, repo), base, collect=True)
+        resolver = _Resolver(_context(doc, base, repo), base, collect=True)
     except ResolveError as e:
         return None, [e.problem()]
     resolved = resolver.document(doc)
     if any(p.severity == "error" for p in resolver.problems):
         return None, resolver.problems
     return resolved, resolver.problems
-
-
-def capture_path(base: Path, name: str) -> Path:
-    """Return the location of a capture file, which must lie under `base`."""
-    target = (base / name).resolve()
-    if not target.is_relative_to(base.resolve()):
-        raise ResolveError(f"capture path escapes the document folder: {name}")
-    return target
 
 
 def iter_panes(doc: dict):

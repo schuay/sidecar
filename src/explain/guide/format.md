@@ -1,24 +1,34 @@
 # Document format
 
-A walkthrough is one JSON file and describes one patchset of one change.
-`explain schema` prints its JSON Schema, and the repository has a complete
-example in `examples/`. Unknown fields are errors.
-
-On the server, the document is named `<project>/<change>/<patchset>`, e.g.
-`v8/8871610/7` for Gerrit project `v8/v8`.
+A walkthrough is one JSON file with required `"version": 1`.
+`explain schema` prints the source JSON Schema (`explain schema --resolved` for
+the resolved interchange form), and the repository has a complete example in
+`examples/`. Unknown fields are errors in authoring checks and pushes;
+consumers ignore unknown optional fields.
 
 ## Top level
 
 | Field | |
 |---|---|
+| `version` | Required integer, currently `1`. |
 | `title`, `lede` | Heading and a two- or three-sentence summary. |
-| `change` | `commit`; `host`, `project`, `number`, `patchset` for Gerrit links; optional `component` and `owner` for display; optional `repo`, the local checkout (relative to the document's folder, or absolute), which `--repo` overrides and which is never pushed. |
+| `anchor` | Optional resolution context (see below). Omit for captures-only walkthroughs. |
 | `parts` | Up to 6 cards under the summary: `n`, `title`, `text`, `to` (a section or figure id). |
-| `files` | Per changed path: optional `role` (`core`, `support`, `mechanical`, `test`) and `note`. Sizes come from git. |
+| `files` | Optional per changed path (when diffed): `role` (`core`, `support`, `mechanical`, `test`) and `note`. Sizes come from git. |
 | `sections` | `id`, `kicker`, `title`, `blocks`. |
 
 Section and figure ids are lowercase letters, digits and dashes, unique
 across the document, and not `rail` or `root`.
+
+## Anchor (optional, progressive layers)
+
+| Field | |
+|---|---|
+| `root` | Local directory (git checkout or plain folder, relative to the document's folder or absolute). Overridden by `--repo` / `--root` and never pushed. Defaults to the document folder for local files. |
+| `commit` | Optional git commit. Source panes read via `git show`. Without `base` or `gerrit`, resolves as a snapshot (no diff marks or `files` map). |
+| `base` | Optional git revision (requires `commit`). Marks `+/-` diffs and builds the `files` map for `base..commit`. |
+| `gerrit` | Optional `{host, project, number, patchset}` (requires `commit`). Implies `base = commit^` when `base` is omitted and synthesizes Gerrit links and label in resolved form. |
+| `component`, `owner` | Optional display metadata. |
 
 ## Blocks
 
@@ -37,7 +47,7 @@ Text fields take a small markdown subset: `` `code` ``, `**bold**`,
 
 | `kind` | Fields |
 |---|---|
-| `source` | `path` in the repository at `change.commit`. Lines the change adds are marked; `"removed": true` also shows removed lines. |
+| `source` | Relative `path` (no `..`). Reads from git at `rev` or `anchor.commit`, or from disk under `anchor.root` when no commit is set. With a diff, added lines are marked and `"removed": true` also shows removed lines. Optional `rev` overrides the git revision for one pane. |
 | `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. `command` records how it was produced; `explain capture` writes both. |
 
 Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `maglev`;
@@ -62,6 +72,8 @@ matches several lines, the first is used and the check warns.
 
 `status` says how far a claim can be trusted:
 
-- `verified`: checked against a run or a trace.
+- `verified`: checked against a run or a trace. Must reference a capture (an
+  anchor in a `capture` pane for figure notes; `see` pointing to a figure with
+  a `capture` pane for risk items).
 - `unverified`: inferred from reading.
 - `review`: needs the reader's judgement.

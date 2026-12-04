@@ -7,9 +7,10 @@ space.
 ## Workflow
 
 1. `explain init DIR --repo CHECKOUT --change GERRIT_URL` writes
-   `DIR/walkthrough.json` with the change metadata and file list.
-2. Read the change. Decide what the reader must understand, and in which
-   order.
+   `DIR/walkthrough.json` with the anchor metadata and file list (or omit
+   `--change` for a git diff/snapshot, or omit `--repo` for local files or
+   captures only).
+2. Read the code. Decide what the reader must understand, and in which order.
 3. Produce examples with `explain capture NAME --dir DIR -- COMMAND...`. It
    stores the output and prints a pane to paste into a figure.
 4. Write the document. After each edit run `explain check DIR/walkthrough.json`;
@@ -17,14 +18,16 @@ space.
 5. `explain check --repo CHECKOUT ...` resolves every landmark. Fix all
    errors; treat warnings as review comments.
 6. `explain show --repo CHECKOUT ...` prints the result as text. Read it as
-   the reviewer would.
-7. `explain build` writes a page; `explain push` publishes it.
+   the reader would.
+7. `explain resolve` writes the resolved JSON interchange form; `explain build`
+   writes a self-contained HTML page; `explain push` publishes it.
 
-A walkthrough describes one patchset. For a newer one, start from the old
-walkthrough (`explain pull ID DIR` if it is on the server), run
+A review walkthrough describes one patchset. For a newer one, start from the
+old walkthrough (`explain pull ID DIR` if it is on the server), run
 `explain check DIR/walkthrough.json --repo CHECKOUT --commit NEW_SHA` to list
-what broke, fix it, and set `change.commit` and `change.patchset`. Pushing
-it creates a new document with its own address; the old one stays as it was.
+what broke, fix it, and set `anchor.commit` and `anchor.gerrit.patchset`.
+Pushing it creates a new document with its own address; the old one stays as it
+was.
 
 The token that first pushes a document owns it. Others can read and pull it,
 but not push to it or delete it.
@@ -43,9 +46,10 @@ but not push to it or delete it.
   before and after, the rule and its test.
 - Notes are short, one claim each, anchored to the lines they explain. A
   note without an anchor is usually prose that belongs elsewhere.
-- Mark claims honestly: `verified` only when a run or trace shows it,
-  `unverified` when inferred from reading, `review` when the reader has to
-  judge. Never mark a claim verified to make the page look stronger.
+- Mark claims honestly: `verified` only when backed by a capture pane (enforced
+  by `explain check`), `unverified` when inferred from reading, `review` when
+  the reader has to judge. Never mark a claim verified to make the page look
+  stronger.
 - The attention list names concrete risks, most severe first, each with a
   figure that shows the code.
 - Be brief. The check warns when text exceeds its budget.

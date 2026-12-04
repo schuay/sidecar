@@ -84,11 +84,14 @@ class ClientTest(unittest.TestCase):
         )
         self.assertEqual(status, 0)
         doc = json.loads((target / "walkthrough.json").read_text())
+        self.assertEqual(doc["version"], 1)
         self.assertEqual(doc["title"], "Change things")
-        self.assertEqual(doc["change"]["component"], "maglev, arm64")
-        self.assertEqual(doc["change"]["owner"], "tester")
-        self.assertEqual(doc["change"]["commit"], self.commits["change"])
-        self.assertEqual((doc["change"]["number"], doc["change"]["patchset"]), (123, 2))
+        self.assertEqual(doc["anchor"]["component"], "maglev, arm64")
+        self.assertEqual(doc["anchor"]["owner"], "tester")
+        self.assertEqual(doc["anchor"]["commit"], self.commits["change"])
+        self.assertEqual(
+            (doc["anchor"]["gerrit"]["number"], doc["anchor"]["gerrit"]["patchset"]), (123, 2)
+        )
         self.assertEqual(doc["files"]["test/t.js"], {"role": "test"})
         self.assertEqual(doc["files"]["src/a.cc"], {})
 
@@ -103,6 +106,42 @@ class ClientTest(unittest.TestCase):
             "init", str(self.root / "x"), "--repo", str(self.repo), "--change", URL[:-2]
         )
         self.assertIn("missing Gerrit patchset", err)
+
+    def test_init_supports_git_diff_snapshot_local_and_captures_only(self):
+        # Git diff against parent commit (no Gerrit, --commit defaults to HEAD).
+        diff_dir = self.root / "init-diff"
+        status, _, err = run_cli("init", str(diff_dir), "--repo", str(self.repo))
+        self.assertEqual(status, 0, err)
+        diff_doc = json.loads((diff_dir / "walkthrough.json").read_text())
+        self.assertEqual(diff_doc["anchor"]["commit"], self.commits["change"])
+        self.assertEqual(diff_doc["anchor"]["base"], self.commits["before"])
+        self.assertNotIn("gerrit", diff_doc["anchor"])
+        self.assertIn("src/a.cc", diff_doc["files"])
+
+        # Snapshot (no diff, no files map).
+        snap_dir = self.root / "init-snap"
+        status, _, err = run_cli("init", str(snap_dir), "--repo", str(self.repo), "--snapshot")
+        self.assertEqual(status, 0, err)
+        snap_doc = json.loads((snap_dir / "walkthrough.json").read_text())
+        self.assertEqual(snap_doc["anchor"]["commit"], self.commits["change"])
+        self.assertNotIn("base", snap_doc["anchor"])
+        self.assertNotIn("files", snap_doc)
+
+        # Local root directory (no git commit).
+        local_dir = self.root / "init-local"
+        status, _, err = run_cli("init", str(local_dir), "--root", str(self.repo))
+        self.assertEqual(status, 0, err)
+        local_doc = json.loads((local_dir / "walkthrough.json").read_text())
+        self.assertEqual(local_doc["anchor"], {"root": str(self.repo.resolve())})
+        self.assertNotIn("files", local_doc)
+
+        # Captures-only (no anchor at all).
+        cap_dir = self.root / "init-cap"
+        status, _, err = run_cli("init", str(cap_dir))
+        self.assertEqual(status, 0, err)
+        cap_doc = json.loads((cap_dir / "walkthrough.json").read_text())
+        self.assertNotIn("anchor", cap_doc)
+        self.assertEqual(run_cli("check", str(cap_dir / "walkthrough.json"), "--resolve")[0], 0)
 
     def test_check_output_and_status(self):
         doc = document(self.commits["change"], self.repo)
@@ -134,8 +173,8 @@ class ClientTest(unittest.TestCase):
 
     def test_minor_cli_behavior(self):
         doc = document(self.commits["change"])
-        # change.repo is relative to the document's folder.
-        doc["change"]["repo"] = "../repo"
+        # anchor.root is relative to the document's folder.
+        doc["anchor"]["root"] = "../repo"
         doc["title"] = "Title \x1b]0;evil\x07 \x1b[2J"
         path = write(self.root / "minor", doc)
         status, out, err = run_cli("check", "--repo", str(self.repo), str(path))
@@ -168,9 +207,24 @@ class ClientTest(unittest.TestCase):
         self.assertIn("-- figure #fig-a", out)
         self.assertIn("[1]    2 +   return 10;", out)
         self.assertIn("          -   return 1;", out)
-        self.assertIn("[1] (verified) The new value.  @ pane 0:2", out)
+        self.assertIn("[1] (unverified) The new value.  @ pane 0:2", out)
         status, out, _ = run_cli("show", str(path), "--outline")
-        self.assertNotIn("return 10;", out.split("[1] (verified)")[0])
+        self.assertNotIn("return 10;", out.split("[1] (unverified)")[0])
+
+    def test_resolve_command(self):
+        path = write(self.root / "resolve", document(self.commits["change"], self.repo))
+        status, out, err = run_cli("resolve", str(path))
+        self.assertEqual(status, 0, err)
+        resolved = json.loads(out)
+        self.assertEqual(resolved["version"], 1)
+        self.assertEqual(resolved["anchor"]["label"], "CL 123 · PS2")
+        self.assertNotIn("gerrit", resolved["anchor"])
+        self.assertNotIn("root", resolved["anchor"])
+
+        out_file = self.root / "resolve/resolved.json"
+        status, _, err = run_cli("resolve", str(path), "-o", str(out_file))
+        self.assertEqual(status, 0, err)
+        self.assertEqual(json.loads(out_file.read_text()), resolved)
 
     def test_standalone_page_embeds_text_safely(self):
         doc = document(self.commits["change"], self.repo)
@@ -243,16 +297,19 @@ class ClientTest(unittest.TestCase):
         self.assertIn("# Writing a walkthrough", out)
         self.assertIn("# Document format", out)
         status, out, _ = run_cli("schema")
-        self.assertEqual(json.loads(out)["title"], "walkthrough")
+        self.assertEqual(json.loads(out)["title"], "walkthrough v1")
         status, out, _ = run_cli("schema", "--resolved")
         self.assertIn("segments", out)
 
     def test_document_id(self):
         doc = document("abc")
         self.assertEqual(operations.document_id(doc), "v8/123/2")
-        doc["change"]["project"] = "chromium/src"
+        doc["anchor"]["gerrit"]["project"] = "chromium/src"
         self.assertEqual(operations.document_id(doc), "src/123/2")
-        doc["change"]["project"] = "Weird_Name"
+        doc["anchor"]["gerrit"]["project"] = "Weird_Name"
+        with self.assertRaises(ExplainError):
+            operations.document_id(doc)
+        del doc["anchor"]["gerrit"]
         with self.assertRaises(ExplainError):
             operations.document_id(doc)
         for bad in ("v8/123", "v8/../x", "v8/123/2/x", "V8/1/1"):
@@ -290,14 +347,14 @@ class PushTest(unittest.TestCase):
         self.assertEqual((meta["id"], meta["rev"], meta["owner"]), ("v8/123/2", 1, "agent"))
 
         stored = self.store.get(("v8", "123", "2"))
-        self.assertNotIn("repo", stored["source"]["change"])
+        self.assertNotIn("root", stored["source"]["anchor"])
         self.assertNotIn(str(self.repo), json.dumps(stored))
 
         pulled = self.root / "pulled"
         operations.pull(self.url, self.token, "v8/123/2", pulled)
         self.assertEqual((pulled / "captures/out.txt").read_text(), "one\ntwo\n")
         again = json.loads((pulled / "walkthrough.json").read_text())
-        self.assertEqual(again, {**doc, "change": stored["source"]["change"]})
+        self.assertEqual(again, {**doc, "anchor": stored["source"]["anchor"]})
         # The pulled copy builds to the same page as the original.
         first, second = self.root / "1.html", self.root / "2.html"
         operations.build(path, first)

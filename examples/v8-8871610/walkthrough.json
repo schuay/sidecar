@@ -1,10 +1,13 @@
 {
-  "change": {
-    "number": 8871610,
-    "patchset": 7,
+  "version": 1,
+  "anchor": {
     "commit": "454fbd299417ac229a3cec8efccd0f10d8c4c858",
-    "host": "chromium-review.googlesource.com",
-    "project": "v8/v8",
+    "gerrit": {
+      "host": "chromium-review.googlesource.com",
+      "project": "v8/v8",
+      "number": 8871610,
+      "patchset": 7
+    },
     "component": "maglev",
     "owner": "jgruber"
   },
@@ -90,7 +93,7 @@
              "status": "review",
              "anchors": [{"pane": 1, "from": "if constexpr ((NodeT::kProperties.is_conversion()", "to": "UnionUpdate(node, r);"}]},
             {"text": "A SafeInt check narrows its **input** from that point on. A later check of the same value reads the narrowed range.",
-             "status": "verified",
+             "status": "unverified",
              "anchors": [{"pane": 1, "from": "NarrowAfterCheck(input,", "to": "Range::Intersect(Get(input), Range::AdditiveSafeInt()));"}, {"pane": 2, "from": "auto range = GetRange(input);"}]},
             {"text": "Proven input: the node is overwritten in place with the unchecked truncation. No deopt point remains.",
              "anchors": [{"pane": 2, "from": "if ((range && range->IsAdditiveSafeInt())", "to": ": Opcode::kTruncateFloat64ToInt32);"}]},

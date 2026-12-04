@@ -194,14 +194,12 @@ function sampleFigure() {
 
 function sampleGerritDoc() {
   return {
+    version: 1,
     title: 'Fix range propagation',
     lede: 'Short summary.',
-    change: {
+    anchor: {
       commit: 'abc1234',
-      host: 'review.example.org',
-      project: 'v8/v8',
-      number: 42,
-      patchset: 3,
+      label: 'CL 42 · PS3',
       component: 'maglev',
       owner: 'dev',
       link: 'https://review.example.org/c/v8/v8/+/42',

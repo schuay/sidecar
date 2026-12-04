@@ -32,6 +32,7 @@ from .document.schema import (
     PATCHSET_RE,
     PROJECT_RE,
     RESOLVED,
+    SCHEMA_VERSION,
     SOURCE,
     Any,
     Map,
@@ -75,7 +76,8 @@ def check(
 ) -> list[Problem]:
     """Check a document. Without `resolve`, only the document and its capture
     files are read. With it, every reference is resolved against `repo` (by
-    default the document's `change.repo`), at `commit` if given."""
+    default `anchor.root`, or the document folder for local files), at
+    `commit` if given."""
     doc, base = load(path)
     if not resolve:
         return check_source(doc, base)
@@ -91,6 +93,13 @@ def prepare(path: Path, repo: str | None = None) -> tuple[dict, Path, dict, list
     if resolved is None:
         raise CheckFailed(problems)
     return doc, base, resolved, problems
+
+
+def resolve(path: Path, repo: str | None = None) -> tuple[dict, list[Problem]]:
+    """Load, check and resolve a document into its self-contained interchange
+    form. Returns the resolved document and any warnings."""
+    _, _, resolved, warnings = prepare(path, repo)
+    return resolved, warnings
 
 
 def build(path: Path, output: Path, repo: str | None = None) -> list[Problem]:
@@ -109,20 +118,23 @@ def show(path: Path, repo: str | None = None, code: bool = True) -> tuple[str, l
 
 def init(
     directory: Path,
-    repo: str,
-    commit: str = "HEAD",
+    repo: str | None = None,
+    commit: str | None = None,
     change_url: str | None = None,
     gerrit: dict | None = None,
+    base: str | None = None,
+    snapshot: bool = False,
+    root: str | None = None,
     force: bool = False,
 ) -> Path:
-    """Write a new document for a commit into `directory`. Gerrit coordinates
-    come from `change_url`; entries in `gerrit` override them."""
+    """Write a new v1 document into `directory`. Gerrit coordinates come from
+    `change_url`; entries in `gerrit` override them."""
     coordinates = scaffold.parse_change_url(change_url) if change_url else {}
     coordinates.update({k: v for k, v in (gerrit or {}).items() if v is not None})
     target = Path(directory) / DOCUMENT_NAME
     if target.exists() and not force:
         raise ExplainError(f"{target} exists", "pass --force to replace it")
-    doc = scaffold.scaffold(repo, commit, coordinates)
+    doc = scaffold.scaffold(repo, commit, coordinates, base=base, snapshot=snapshot, root=root)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return target
@@ -141,7 +153,11 @@ def guide() -> str:
 
 
 def schema(resolved: bool = False) -> dict:
-    spec, title = (RESOLVED, "resolved walkthrough") if resolved else (SOURCE, "walkthrough")
+    spec, title = (
+        (RESOLVED, f"resolved walkthrough v{SCHEMA_VERSION}")
+        if resolved
+        else (SOURCE, f"walkthrough v{SCHEMA_VERSION}")
+    )
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": title,
@@ -164,10 +180,25 @@ def valid_id(value: str) -> str:
 
 
 def document_id(doc: dict) -> str:
-    """Return the id a document has on the server. A document describes one
-    patchset: Gerrit project v8/v8, change 123, patchset 4 gives v8/123/4."""
-    change = doc["change"]
-    return valid_id(f"{id_project(change['project'])}/{change['number']}/{change['patchset']}")
+    """Return the id a Gerrit walkthrough has on the server:
+    `<project>/<change>/<patchset>`, e.g. `v8/123/4`."""
+    gerrit = (doc.get("anchor") or {}).get("gerrit")
+    if not gerrit:
+        raise ExplainError(
+            "document has no anchor.gerrit",
+            "pushing non-Gerrit walkthroughs requires opaque store ids (planned)",
+        )
+    return valid_id(f"{id_project(gerrit['project'])}/{gerrit['number']}/{gerrit['patchset']}")
+
+
+def _strip_local_anchor(doc: dict) -> dict:
+    anchor = doc.get("anchor")
+    if not anchor or "root" not in anchor:
+        return doc
+    cleaned = {k: v for k, v in anchor.items() if k != "root"}
+    if cleaned:
+        return {**doc, "anchor": cleaned}
+    return {k: v for k, v in doc.items() if k != "anchor"}
 
 
 def push(
@@ -181,7 +212,7 @@ def push(
     tokens get an error."""
     doc, base, resolved, warnings = prepare(path, repo)
     name = document_id(doc)
-    source = {**doc, "change": {k: v for k, v in doc["change"].items() if k != "repo"}}
+    source = _strip_local_anchor(doc)
     payload = {"source": source, "captures": collect_captures(doc, base), "resolved": resolved}
     return client.put(server, token, name, payload), warnings
 

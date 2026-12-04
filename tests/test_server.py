@@ -18,8 +18,7 @@ from explain.document.check import check_push
 from explain.server.app import make_server
 from explain.server.store import NotOwner, Store, valid_key
 
-CHANGE = {
-    "commit": "0123456789abcdef",
+GERRIT = {
     "host": "example.org",
     "project": "v8/v8",
     "number": 1,
@@ -31,9 +30,13 @@ def source(patchset=1):
     pane = {"kind": "source", "path": "src/a.cc", "ranges": [[1, 1]]}
     capture = {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]}
     return {
+        "version": 1,
         "title": "Agent-side title",
         "lede": "Lede.",
-        "change": {**CHANGE, "patchset": patchset},
+        "anchor": {
+            "commit": "0123456789abcdef",
+            "gerrit": {**GERRIT, "patchset": patchset},
+        },
         "sections": [
             {
                 "id": "one",
@@ -54,27 +57,41 @@ def payload(patchset=1):
         "kind": "source",
         "lang": "cpp",
         "path": "src/a.cc",
-        "rev": "PS1",
-        "link": "https://example.org/c/1/1/src/a.cc#1",
+        "rev": f"PS{patchset}",
+        "link": f"https://example.org/c/1/{patchset}/src/a.cc#1",
         "segments": [{"start": 1, "end": 1, "rows": [row]}],
+    }
+    cap_pane = {
+        "kind": "capture",
+        "lang": "",
+        "path": "captures/out.txt",
+        "segments": [{"start": 1, "end": 1, "rows": [{"n": 1, "t": "ctx", "text": "hello"}]}],
     }
     figure = {
         "type": "figure",
         "id": "fig-a",
-        "panes": [pane],
+        "panes": [pane, cap_pane],
         "notes": [
-            {"text": "note", "status": "verified", "anchors": [{"pane": 0, "start": 1, "end": 1}]}
+            {
+                "text": "note",
+                "status": "verified",
+                "anchors": [
+                    {"pane": 0, "start": 1, "end": 1},
+                    {"pane": 1, "start": 1, "end": 1},
+                ],
+            }
         ],
     }
     return {
         "source": source(patchset),
         "captures": {"captures/out.txt": "hello"},
         "resolved": {
+            "version": 1,
             "title": "A <b>title</b>",
             "lede": "Lede.",
-            "change": {
-                **CHANGE,
-                "patchset": patchset,
+            "anchor": {
+                "commit": "0123456789abcdef",
+                "label": f"CL 1 · PS{patchset}",
                 "component": "maglev",
                 "owner": "someone",
                 "link": "https://example.org/c/1",
@@ -85,7 +102,7 @@ def payload(patchset=1):
                     "added": 1,
                     "removed": 0,
                     "role": "core",
-                    "link": "https://example.org/c/1/1/src/a.cc",
+                    "link": f"https://example.org/c/1/{patchset}/src/a.cc",
                 }
             ],
             "sections": [
@@ -206,7 +223,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(sorted(shown), ["meta", "resolved"])
         self.assertEqual(sorted(shown["meta"]), ["pushed_at", "rev"])
         # Agent-side content and the token name stay behind the API.
-        for hidden in (b"Agent-side title", b"writer", b"captures/out.txt"):
+        for hidden in (b"Agent-side title", b"writer"):
             self.assertNotIn(hidden, data)
         self.assertEqual(self.status("GET", f"/{slug}.json?rev=1"), 200)
         self.assertEqual(self.status("GET", f"/{slug}.json?rev=7"), 404)
@@ -318,8 +335,9 @@ class ServerTest(unittest.TestCase):
         response, data = self.push(payload(patchset=2))
         self.assertEqual(response.status, 422)
         details = json.loads(data)["details"]
-        self.assertIn("error: resolved.change.patchset: is 2, but the document is v8/1/1", details)
-        self.assertIn("error: source.change.patchset: is 2, but the document is v8/1/1", details)
+        self.assertIn(
+            "error: source.anchor.gerrit.patchset: is 2, but the document is v8/1/1", details
+        )
         self.assertEqual(self.push(path="/api/docs/v8/7/1")[0].status, 422)
         self.assertEqual(self.store.list(), [])
 
@@ -339,9 +357,12 @@ class ServerTest(unittest.TestCase):
 
         # Each case breaks one thing; the rejection must name it.
         cases = {
-            "resolved.change.link": lambda d: d["resolved"]["change"].update(
+            "resolved.version": lambda d: d["resolved"].update(version=2),
+            "source.version": lambda d: d["source"].pop("version"),
+            "resolved.anchor.link": lambda d: d["resolved"]["anchor"].update(
                 link="javascript:alert(1)"
             ),
+            "resolved.anchor.gerrit": lambda d: d["resolved"]["anchor"].update(gerrit=GERRIT),
             "resolved.files[0].link": lambda d: d["resolved"]["files"][0].update(
                 link="http://example.org/"
             ),
@@ -354,15 +375,43 @@ class ServerTest(unittest.TestCase):
             "resolved.sections[0].blocks[1].notes[0].anchors[0].pane": lambda d: figure(d)["notes"][
                 0
             ]["anchors"][0].update(pane=3),
+            "resolved.sections[0].blocks[1].notes[0].status": lambda d: figure(d)["notes"][
+                0
+            ].update(anchors=[{"pane": 0, "start": 1, "end": 1}]),
+            "resolved.sections[0].blocks[2].items[0].status": lambda d: d["resolved"]["sections"][
+                0
+            ]["blocks"].append(
+                {
+                    "type": "risks",
+                    "items": [{"level": "high", "status": "verified", "title": "r", "md": "m"}],
+                }
+            ),
             "resolved.sections[0].blocks[1].panes[0].onload": lambda d: figure(d)["panes"][
                 0
             ].update(onload="x"),
-            "resolved.change.repo": lambda d: d["resolved"]["change"].update(repo="/home/x/v8"),
-            "source.change.repo": lambda d: d["source"]["change"].update(repo="/home/x/v8"),
+            "resolved.anchor.root": lambda d: d["resolved"]["anchor"].update(root="/home/x/v8"),
+            "source.anchor.root": lambda d: d["source"]["anchor"].update(root="/home/x/v8"),
+            "source.anchor.base": lambda d: (
+                d["source"]["anchor"].pop("commit"),
+                d["source"]["anchor"].update(base="abc"),
+            ),
+            "source.anchor.gerrit.number": lambda d: d["source"]["anchor"]["gerrit"].update(
+                number=0
+            ),
+            "source.anchor.commit": lambda d: d["source"]["anchor"].update(
+                commit="--output=/tmp/x"
+            ),
+            "resolved.anchor.commit": lambda d: d["resolved"]["anchor"].update(commit="deadbeef"),
             "source.title": lambda d: d["source"].pop("title"),
             "source.sections[0].blocks[0].panes[0].rangez": lambda d: d["source"]["sections"][0][
                 "blocks"
             ][0]["panes"][0].update(rangez=[]),
+            "source.sections[0].blocks[0].panes[0].path": lambda d: d["source"]["sections"][0][
+                "blocks"
+            ][0]["panes"][0].update(path="../etc/passwd"),
+            "source.sections[0].blocks[0].panes[0].rev": lambda d: d["source"]["sections"][0][
+                "blocks"
+            ][0]["panes"][0].update(rev="x" * 65),
             "captures['../../etc/passwd']": lambda d: d["captures"].update(
                 {"../../etc/passwd": "x"}
             ),
@@ -378,7 +427,7 @@ class ServerTest(unittest.TestCase):
                 {"captures/extra.txt": "not referenced"}
             ),
             "captures['captures/out.txt']": lambda d: d.update(captures={}),
-            "resolved.change.project": lambda d: d["resolved"]["change"].update(
+            "source.anchor.gerrit.project": lambda d: d["source"]["anchor"]["gerrit"].update(
                 project="chromium/src"
             ),
             # Line numbers the viewer would loop over.

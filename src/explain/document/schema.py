@@ -4,9 +4,9 @@
 """The shape of a walkthrough document, declared once.
 
 Two forms share most of it: the source form an author writes, which refers to
-code by landmarks, and the resolved form the viewer renders, which carries
-the text. The client check, the server check and the JSON Schema export are
-all derived from the specs built here.
+code by landmarks, and the resolved form consumers render, which carries the
+text. The client check, the server check and the JSON Schema export are all
+derived from the specs built here.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import dataclass, field
+
+SCHEMA_VERSION = 1
 
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 LINK_UNSAFE_RE = re.compile(r"[\s\"'<>\\]")
@@ -60,13 +62,20 @@ class Problem:
 
 
 @dataclass(frozen=True)
+class Const:
+    """An exact JSON scalar value (e.g. schema version)."""
+
+    value: int | str
+
+
+@dataclass(frozen=True)
 class Text:
     limit: int
 
 
 @dataclass(frozen=True)
 class Int:
-    pass
+    minimum: int = 0
 
 
 @dataclass(frozen=True)
@@ -158,7 +167,7 @@ def _pane(resolved: bool) -> Tagged:
         return Tagged(
             "kind",
             {
-                "source": Obj({**body, "link": Link(), "rev": Text(20)}, optional),
+                "source": Obj(body, {**optional, "link": Link(), "rev": Text(20)}),
                 "capture": Obj(body, optional),
             },
         )
@@ -167,7 +176,10 @@ def _pane(resolved: bool) -> Tagged:
     return Tagged(
         "kind",
         {
-            "source": Obj({"path": Text(300), "ranges": ranges}, {**shared, "removed": Bool()}),
+            "source": Obj(
+                {"path": Text(300), "ranges": ranges},
+                {**shared, "removed": Bool(), "rev": Text(64)},
+            ),
             "capture": Obj({"file": Text(200), "ranges": ranges}, {**shared, "command": Text(600)}),
         },
     )
@@ -205,22 +217,36 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
 
 
 def document_spec(resolved: bool) -> Obj:
-    change = {
-        "commit": Text(64),
-        "host": Text(200),
-        "project": Text(200),
-        "number": Int(),
-        "patchset": Int(),
-    }
     about = {"component": Text(60), "owner": Text(100)}
     role = {"role": Choice(ROLES), "note": Text(300)}
     if resolved:
-        change_spec = Obj({**change, "link": Link()}, about)
+        anchor_spec = Obj(
+            {},
+            {"commit": Text(64), "base": Text(64), "label": Text(120), "link": Link(), **about},
+        )
         files = Items(
-            Obj({"path": Text(300), "added": Int(), "removed": Int(), "link": Link()}, role), 500
+            Obj({"path": Text(300), "added": Int(), "removed": Int()}, {**role, "link": Link()}),
+            500,
         )
     else:
-        change_spec = Obj(change, {**about, "repo": Text(1000)})
+        gerrit = Obj(
+            {
+                "host": Text(200),
+                "project": Text(200),
+                "number": Int(minimum=1),
+                "patchset": Int(minimum=1),
+            }
+        )
+        anchor_spec = Obj(
+            {},
+            {
+                "root": Text(1000),
+                "commit": Text(64),
+                "base": Text(64),
+                "gerrit": gerrit,
+                **about,
+            },
+        )
         files = Map(Obj({}, role), 500)
     section = Obj(
         {
@@ -233,15 +259,15 @@ def document_spec(resolved: bool) -> Obj:
     part = Obj({"n": Text(4), "title": Text(100), "text": Text(400), "to": Slug()})
     return Obj(
         {
+            "version": Const(SCHEMA_VERSION),
             "title": Text(200),
             "lede": Text(1000),
-            "change": change_spec,
             "sections": Items(section, 40, 1),
-            **({"files": files} if resolved else {}),
         },
         {
+            "anchor": anchor_spec,
             "parts": Items(part, 6),
-            **({} if resolved else {"files": files}),
+            "files": files,
         },
     )
 
@@ -268,14 +294,18 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
     match spec:
         case Any():
             pass
+        case Const(expected):
+            if type(value) is not type(expected) or value != expected:
+                fail(f"expected {expected!r}")
         case Text(limit):
             if not isinstance(value, str):
                 fail("expected text")
             elif len(value) > limit:
                 fail(f"longer than {limit} characters")
-        case Int():
-            if type(value) is not int or not 0 <= value < 10**9:
-                fail("expected a non-negative integer")
+        case Int(minimum):
+            if type(value) is not int or not minimum <= value < 10**9:
+                desc = "a positive integer" if minimum >= 1 else "a non-negative integer"
+                fail(f"expected {desc}")
         case Bool():
             if type(value) is not bool:
                 fail("expected true or false")
@@ -360,10 +390,12 @@ def json_schema(spec) -> dict:
     match spec:
         case Any():
             return {}
+        case Const(expected):
+            return {"const": expected}
         case Text(limit):
             return {"type": "string", "maxLength": limit}
-        case Int():
-            return {"type": "integer", "minimum": 0}
+        case Int(minimum):
+            return {"type": "integer", "minimum": minimum}
         case Bool():
             return {"type": "boolean"}
         case Choice(options):

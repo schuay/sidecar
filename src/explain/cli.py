@@ -74,7 +74,15 @@ def cmd_init(args) -> int:
         "patchset": args.patchset,
     }
     target = operations.init(
-        args.directory, args.repo, args.commit, args.change, gerrit, force=args.force
+        args.directory,
+        args.repo,
+        args.commit,
+        args.change,
+        gerrit,
+        base=args.base,
+        snapshot=args.snapshot,
+        root=args.root,
+        force=args.force,
     )
     print(f"wrote {target}")
     return 0
@@ -95,6 +103,19 @@ def cmd_capture(args) -> int:
         f"the command exited with status {result['exit_code']}",
         file=sys.stderr,
     )
+    return 0
+
+
+def cmd_resolve(args) -> int:
+    resolved, warnings = operations.resolve(args.document, args.repo)
+    _print_problems(warnings, sys.stderr)
+    encoded = json.dumps(resolved, ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(encoded, encoding="utf-8")
+        print(f"wrote {args.output}")
+    else:
+        sys.stdout.write(encoded)
     return 0
 
 
@@ -191,7 +212,12 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("document", type=Path, help="the walkthrough.json")
 
     def repo(p):
-        p.add_argument("--repo", help="checkout that has the commit (default: change.repo)")
+        p.add_argument(
+            "--repo",
+            "--root",
+            dest="repo",
+            help="git checkout or local root directory (default: anchor.root)",
+        )
 
     def server(p):
         p.add_argument("--server", help="base URL (default: $EXPLAIN_SERVER)")
@@ -209,9 +235,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--resolve",
         action="store_true",
-        help="also resolve every reference, in change.repo",
+        help="also resolve every reference (against anchor.root or the document folder)",
     )
-    p.add_argument("--repo", help="resolve in this checkout instead; implies --resolve")
+    p.add_argument(
+        "--repo",
+        "--root",
+        dest="repo",
+        help="resolve in this checkout or directory instead; implies --resolve",
+    )
     p.add_argument(
         "--commit", help="resolve at this commit, e.g. a newer patchset; implies --resolve"
     )
@@ -219,10 +250,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print the problems as JSON")
     p.set_defaults(run=cmd_check)
 
-    p = sub.add_parser("init", help="start a document for a commit")
+    p = sub.add_parser("init", help="start a new walkthrough document")
     p.add_argument("directory", type=Path, help="folder for the document and its captures")
-    p.add_argument("--repo", required=True, help="checkout that has the commit")
-    p.add_argument("--commit", default="HEAD", help="default: HEAD")
+    p.add_argument("--repo", help="git checkout to anchor at --commit (default: HEAD)")
+    p.add_argument("--root", help="local directory for non-git file walkthroughs")
+    p.add_argument("--commit", help="git commit to anchor (default: HEAD with --repo)")
+    p.add_argument("--base", help="base commit for diff highlights and change map")
+    p.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="anchor at commit without diff marks or a change map",
+    )
     p.add_argument("--change", help="Gerrit URL: https://HOST/c/PROJECT/+/NUMBER/PATCHSET")
     p.add_argument("--host", help="Gerrit host; overrides --change")
     p.add_argument("--project", help="Gerrit project; overrides --change")
@@ -245,6 +283,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="replace hex addresses of 6+ digits with 0x…, for output that differs per run",
     )
     p.set_defaults(run=cmd_capture)
+
+    p = sub.add_parser("resolve", help="print or write the resolved JSON interchange document")
+    document(p)
+    repo(p)
+    p.add_argument("-o", "--output", type=Path, help="write JSON here instead of stdout")
+    p.set_defaults(run=cmd_resolve)
 
     p = sub.add_parser("show", help="print the resolved walkthrough as text")
     document(p)
