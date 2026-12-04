@@ -8,20 +8,101 @@ from __future__ import annotations
 
 import re
 
+from ..errors import ExplainError
 from .schema import SCHEMA_VERSION
 
 MARKS = {"add": "+", "del": "-", "ctx": " "}
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
-def render(resolved: dict, code: bool = True) -> str:
-    """Return the walkthrough as text in reading order. Without `code`, panes
-    show only their location, which is enough to review structure and notes."""
+def _find_figure(blocks: list, target_id: str) -> dict | None:
+    for block in blocks:
+        kind = block.get("type")
+        if kind == "figure" and block.get("id") == target_id:
+            return block
+        if kind == "aside":
+            found = _find_figure(block.get("blocks", []), target_id)
+            if found is not None:
+                return found
+    return None
+
+
+def _render_summary(resolved: dict) -> str:
+    out: list[str] = [resolved["title"]]
+    anchor = resolved.get("anchor") or {}
+    subtitle = "  ".join(
+        filter(None, [anchor.get("label"), anchor.get("component"), anchor.get("owner")])
+    )
+    if subtitle:
+        out.append(subtitle)
+    for section in resolved["sections"]:
+        out.append("")
+        out.append(f"== {section['kicker']}: {section['title']}  #{section['id']}")
+        _summary_blocks(section["blocks"], out, "  ")
+    return CONTROL_RE.sub("?", "\n".join(out)) + "\n"
+
+
+def _summary_blocks(blocks: list, out: list[str], indent: str) -> None:
+    for block in blocks:
+        kind = block.get("type")
+        if kind == "figure":
+            title = f": {block['title']}" if "title" in block else ""
+            notes = len(block.get("notes", []))
+            out.append(f"{indent}figure #{block['id']}{title} ({notes} notes)")
+            for i, pane in enumerate(block["panes"]):
+                segments = pane["segments"]
+                spans = ", ".join(f"{s['start']}-{s['end']}" for s in segments)
+                rows = sum(len(s["rows"]) for s in segments)
+                label = f" [{pane['label']}]" if "label" in pane else ""
+                out.append(f"{indent}  pane {i}{label}: {pane['path']}  {spans}  ({rows} lines)")
+        elif kind == "aside":
+            out.append(f"{indent}aside: {block['title']}")
+            _summary_blocks(block.get("blocks", []), out, indent + "  ")
+        elif kind == "risks":
+            out.append(f"{indent}risks ({len(block.get('items', []))} items)")
+        elif kind == "skim":
+            out.append(f"{indent}skim ({len(block.get('items', []))} files)")
+
+
+def render(
+    resolved: dict,
+    code: bool = True,
+    *,
+    section: str | None = None,
+    figure: str | None = None,
+    summary: bool = False,
+) -> str:
+    """Return the walkthrough as text in reading order.
+
+    Without `code`, panes show only their location. `section` or `figure`
+    limits output to one target id. `summary` lists resolved line spans and
+    counts per pane."""
     version = resolved.get("version")
     if version is not None and version != SCHEMA_VERSION:
         raise ValueError(f"unsupported walkthrough version: {version}")
+    if section and figure:
+        raise ExplainError("cannot pass both --section and --figure")
+    if summary:
+        if section or figure:
+            raise ExplainError("cannot combine --summary with --section or --figure")
+        return _render_summary(resolved)
+    if figure:
+        for sec in resolved["sections"]:
+            found = _find_figure(sec["blocks"], figure)
+            if found is not None:
+                out: list[str] = []
+                _figure(found, out, code, "")
+                return CONTROL_RE.sub("?", "\n".join(out)) + "\n"
+        raise ExplainError(f"no figure with id {figure!r}")
+    if section:
+        for sec in resolved["sections"]:
+            if sec["id"] == section:
+                out = [f"== {sec['kicker']}: {sec['title']}  #{sec['id']}"]
+                _blocks(sec["blocks"], out, code, "")
+                return CONTROL_RE.sub("?", "\n".join(out)) + "\n"
+        raise ExplainError(f"no section with id {section!r}")
 
-    out: list[str] = []
+    out = []
     anchor = resolved.get("anchor") or {}
     subtitle = "  ".join(
         filter(None, [anchor.get("label"), anchor.get("component"), anchor.get("owner")])
@@ -41,10 +122,10 @@ def render(resolved: dict, code: bool = True) -> str:
             role = entry.get("role", "")
             size = f"+{entry['added']} -{entry['removed']}"
             out.append(f"  {role:<10} {entry['path']}  {size}  {entry.get('note', '')}".rstrip())
-    for section in resolved["sections"]:
+    for sec in resolved["sections"]:
         out.append("")
-        out.append(f"== {section['kicker']}: {section['title']}  #{section['id']}")
-        _blocks(section["blocks"], out, code, "")
+        out.append(f"== {sec['kicker']}: {sec['title']}  #{sec['id']}")
+        _blocks(sec["blocks"], out, code, "")
     # Document text may come from elsewhere (`pull`); keep terminal control
     # sequences in it from reaching the terminal.
     return CONTROL_RE.sub("?", "\n".join(out)) + "\n"

@@ -38,18 +38,23 @@ class Problem:
     path: str
     message: str
     hint: str = ""
+    context: str = ""
 
     def __str__(self) -> str:
-        text = f"{self.severity}: {self.path or 'document'}: {self.message}"
+        body = f"[{self.context}] {self.message}" if self.context else self.message
+        text = f"{self.severity}: {self.path or 'document'}: {body}"
         return f"{text} ({self.hint})" if self.hint else text
 
     def as_dict(self) -> dict:
-        return {
+        out = {
             "severity": self.severity,
             "path": self.path,
             "message": self.message,
             "hint": self.hint,
         }
+        if self.context:
+            out["context"] = self.context
+        return out
 
 
 @dataclass(frozen=True)
@@ -322,7 +327,9 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
         case Landmark():
             is_line = type(value) is int and 0 < value < 10**9
             is_text = isinstance(value, str) and 0 < len(value.lstrip("^")) <= 300
-            if not (is_line or is_text):
+            if is_text and ("\n" in value or "\r" in value):
+                fail("landmark must not span multiple lines", "match text within a single line")
+            elif not (is_line or is_text):
                 fail("expected a line number or text to find")
         case Items(item, limit, least):
             if not isinstance(value, list):

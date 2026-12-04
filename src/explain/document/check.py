@@ -327,12 +327,17 @@ def _check_captures(doc: dict, base: Path) -> list[Problem]:
 def _check_style(doc: dict) -> list[Problem]:
     problems = []
 
-    def warn(path, message, hint=""):
-        problems.append(Problem("warning", path, message, hint))
+    def warn(path, message, hint="", context=""):
+        problems.append(Problem("warning", path, message, hint, context))
 
-    def budget(path, text, name):
+    def budget(path, text, name, context=""):
         if len(text) > BUDGETS[name]:
-            warn(path, f"{len(text)} characters; the budget is {BUDGETS[name]}", "shorten it")
+            warn(
+                path,
+                f"{len(text)} characters; the budget is {BUDGETS[name]}",
+                "shorten it",
+                context,
+            )
 
     def placeholder(path, text):
         if text.lstrip().upper().startswith("TODO"):
@@ -355,12 +360,14 @@ def _check_style(doc: dict) -> list[Problem]:
             placeholder(f"{path}.md", block["md"])
             budget(f"{path}.md", block["md"], "prose")
         elif kind == "figure":
+            fig_ctx = f"#{block['id']}"
             for i, pane in enumerate(block["panes"]):
                 if pane["kind"] == "source" and pane.get("removed") and not has_diff:
                     warn(
                         f"{path}.panes[{i}].removed",
                         "removed has no effect without a diff base",
                         "set anchor.base or anchor.gerrit, or drop removed",
+                        f"{fig_ctx}, {pane['path']}",
                     )
             notes = block.get("notes", [])
             if len(notes) > BUDGETS["notes per figure"]:
@@ -368,11 +375,17 @@ def _check_style(doc: dict) -> list[Problem]:
                     f"{path}.notes",
                     f"{len(notes)} notes; the budget is {BUDGETS['notes per figure']}",
                     "split the figure",
+                    fig_ctx,
                 )
             for i, note in enumerate(notes):
-                budget(f"{path}.notes[{i}].text", note["text"], "note")
+                budget(f"{path}.notes[{i}].text", note["text"], "note", fig_ctx)
                 if not note.get("anchors"):
-                    warn(f"{path}.notes[{i}]", "no anchors", "anchor it to the lines it explains")
+                    warn(
+                        f"{path}.notes[{i}]",
+                        "no anchors",
+                        "anchor it to the lines it explains",
+                        fig_ctx,
+                    )
         elif kind == "risks":
             for i, item in enumerate(block["items"]):
                 budget(f"{path}.items[{i}].md", item["md"], "risk")

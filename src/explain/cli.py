@@ -142,7 +142,14 @@ def cmd_resolve(args) -> int:
 
 
 def cmd_show(args) -> int:
-    rendered, warnings = operations.show(args.document, args.repo, code=not args.outline)
+    rendered, warnings = operations.show(
+        args.document,
+        args.repo,
+        code=not args.outline,
+        section=args.section,
+        figure=args.figure,
+        summary=args.summary,
+    )
     _print_problems(warnings, sys.stderr)
     sys.stdout.write(rendered)
     return 0
@@ -380,6 +387,11 @@ def build_parser() -> argparse.ArgumentParser:
     document(p)
     repo(p)
     p.add_argument("--outline", action="store_true", help="omit code; show structure and notes")
+    p.add_argument(
+        "--summary", action="store_true", help="list resolved line spans and counts per pane"
+    )
+    p.add_argument("--section", help="show only the section with this id")
+    p.add_argument("--figure", help="show only the figure with this id")
     p.set_defaults(run=cmd_show)
 
     p = sub.add_parser("build", help="write a self-contained page")

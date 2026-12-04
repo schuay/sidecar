@@ -559,6 +559,8 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
   const {doc} = makeEnv();
   const root = doc.createElement('div');
   const hostile = sampleGerritDoc();
+  hostile.lede = '<img src=x onerror=alert(1)> `safe()`';
+  hostile.parts[0].text = '<b>no</b> `ok`';
   hostile.files[0].link = '//evil.example/phish';
   hostile.files[0].role = 'core x" onclick="alert(1)';
   hostile.sections[0].blocks[0].md = '<img src=x onerror=alert(1)> `<b>ok</b>`';
@@ -571,6 +573,14 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
 
   assert.strictEqual(root.querySelectorAll('a.ex-file').length, 0);
   assert.strictEqual(root.querySelectorAll('a.ex-src').length, 0);
+
+  const ledeHtml = root.querySelector('.ex-lede').innerHTML;
+  assert.ok(!ledeHtml.includes('<img'), ledeHtml);
+  assert.ok(ledeHtml.includes('<code>safe()</code>'), ledeHtml);
+
+  const partHtml = root.querySelector('.ex-part p').innerHTML;
+  assert.ok(!partHtml.includes('<b>no</b>'), partHtml);
+  assert.ok(partHtml.includes('<code>ok</code>'), partHtml);
 
   const proseHtml = root.querySelector('.ex-prose p').innerHTML;
   assert.ok(!proseHtml.includes('<img'), proseHtml);

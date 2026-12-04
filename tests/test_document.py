@@ -121,6 +121,14 @@ class SchemaTest(unittest.TestCase):
         self.assertIn("anchor.gerrit.host", found)
         self.assertIn("anchor.gerrit.project", found)
 
+    def test_multiline_landmark_is_rejected(self):
+        doc = document("abc")
+        doc["sections"][0]["blocks"][0]["panes"][0]["ranges"][0][0] = "int a() {\n  return 10;"
+        found = problems_at(check_source(doc, Path()))
+        p = found["sections[0].blocks[0].panes[0].ranges[0][0]"]
+        self.assertIn("multiple lines", p.message)
+        self.assertIn("single line", p.hint)
+
     def test_asides_do_not_nest(self):
         inner = {"type": "aside", "title": "inner", "blocks": []}
         doc = document("abc", blocks=[{"type": "aside", "title": "outer", "blocks": [inner]}])
@@ -478,6 +486,55 @@ class ResolveTest(unittest.TestCase):
         self.assertIsNotNone(resolved)
         warning = problems_at(problems, "warning")["sections[0].blocks[0].notes[0].anchors[0].from"]
         self.assertIn("matches lines 1, 2; using 1", warning.message)
+        self.assertIn("#f, src/same.h", str(warning))
+
+    def test_ambiguous_range_start_collapsed_note_to_and_pane_budget(self):
+        # Ambiguous range start warns (while end landmark `^}` stays silent).
+        pane = {"kind": "source", "path": "src/same.h", "ranges": [["#define X", 2]]}
+        problems, resolved = self.check(
+            document(self.commits["change"], blocks=[self.figure(pane)])
+        )
+        self.assertIsNotNone(resolved)
+        w = problems_at(problems, "warning")["sections[0].blocks[0].panes[0].ranges[0][0]"]
+        self.assertIn("matches 2 lines (1, 2); using 1", w.message)
+        self.assertEqual(w.context, "#f, src/same.h")
+        self.assertIn("[#f, src/same.h]", str(w))
+
+        # Note `to` differing from `from` yet matching the same line warns.
+        pane = {"kind": "source", "path": "src/a.cc", "ranges": [[1, 3]]}
+        notes = [{"text": "n", "anchors": [{"pane": 0, "from": "return 10;", "to": "return"}]}]
+        problems, resolved = self.check(
+            document(self.commits["change"], blocks=[self.figure(pane, notes)])
+        )
+        self.assertIsNotNone(resolved)
+        w = problems_at(problems, "warning")["sections[0].blocks[0].notes[0].anchors[0].to"]
+        self.assertIn("matched the same line as 'from' (line 2)", w.message)
+        self.assertEqual(w.context, "#f, src/a.cc")
+
+        # Pane exceeding line budget warns.
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "big.txt").write_text("".join(f"line {i}\n" for i in range(1, 91)))
+            big_doc = {
+                "version": 1,
+                "title": "Big",
+                "lede": "Many lines.",
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "S",
+                        "blocks": [
+                            self.figure({"kind": "source", "path": "big.txt", "ranges": [[1, 90]]})
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(big_doc, work)
+            self.assertIsNotNone(resolved)
+            w = problems_at(problems, "warning")["sections[0].blocks[0].panes[0].ranges"]
+            self.assertIn("90 lines; the budget is 80", w.message)
+            self.assertEqual(w.context, "#f, big.txt")
 
     def test_newer_commit_lists_what_broke(self):
         doc = document(self.commits["change"])

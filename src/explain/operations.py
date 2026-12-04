@@ -128,10 +128,18 @@ def build(path: Path, output: Path, repo: str | None = None) -> list[Problem]:
     return warnings
 
 
-def show(path: Path, repo: str | None = None, code: bool = True) -> tuple[str, list[Problem]]:
+def show(
+    path: Path,
+    repo: str | None = None,
+    code: bool = True,
+    *,
+    section: str | None = None,
+    figure: str | None = None,
+    summary: bool = False,
+) -> tuple[str, list[Problem]]:
     """Return the walkthrough as text, and warnings."""
     _, _, resolved, warnings = prepare(path, repo)
-    return text.render(resolved, code), warnings
+    return text.render(resolved, code, section=section, figure=figure, summary=summary), warnings
 
 
 def init(

@@ -40,8 +40,9 @@ across the document, and not `rail` or `root`.
 | `risks` | `items`: `level` (`high`, `medium`, `low`), `title`, `md`, optional `status` and `see` (an id) |
 | `skim` | `items`: `path`, `md` |
 
-Text fields take a small markdown subset: `` `code` ``, `**bold**`,
-`*italic*`, `^2` for superscript, a blank line for a new paragraph.
+Text fields (`lede`, `parts[].text`, `md`, `notes[].text`) take a small
+markdown subset: `` `code` ``, `**bold**`, `*italic*`, `^2` for superscript,
+and (in `prose`) a blank line for a new paragraph.
 
 ## Panes
 
@@ -53,7 +54,8 @@ Text fields take a small markdown subset: `` `code` ``, `**bold**`,
 Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `maglev`;
 default from the file suffix).
 
-`ranges` is a list of up to 12 `[start, end]` pairs. Each end is a landmark:
+`ranges` is a list of up to 12 `[start, end]` pairs. Each end is a landmark
+(matched within a single line — newlines are not allowed):
 
 - a line number, or
 - text the line must contain, or
@@ -61,14 +63,17 @@ default from the file suffix).
 
 Ranges are searched in file order: each starts after the previous one ends,
 and its end is searched from its start line, so `["text", "text"]` is one
-line.
+line. If a range's `start` text matches more than one line, the first is used
+and the check warns.
 
 ## Notes
 
 `text`, an optional `status`, and `anchors`: a list of `{pane, from, to}`.
-`pane` is an index into the figure's panes; `from` and `to` are landmarks
-searched among the lines the pane shows (`to` is optional). If `from`
-matches several lines, the first is used and the check warns.
+`pane` is an index into the figure's panes; `from` and `to` are single-line
+landmarks searched among the lines the pane shows (`to` is optional, searched
+from `from`'s line inclusive). If `from` matches several lines, the first is
+used and the check warns; if an explicit `to` differs from `from` yet matches
+the same line, the check warns.
 
 `status` says how far a claim can be trusted:
 

@@ -6,21 +6,27 @@ space.
 
 ## Workflow
 
-1. `explain init DIR --repo CHECKOUT --change GERRIT_URL` writes
-   `DIR/walkthrough.json` with the anchor metadata and file list (or omit
-   `--change` for a git diff/snapshot, or omit `--repo` for local files or
-   captures only).
+1. `explain init DIR --repo CHECKOUT --change GERRIT_URL [--commit SHA]` writes
+   `DIR/walkthrough.json` with the anchor metadata and file list. Pass
+   `--commit SHA` when the CL is fetched into the repo without checking it out
+   (otherwise `--commit` defaults to `HEAD`). Omit `--change` for a git
+   diff/snapshot, use `--root DIR` for local files, or omit both for captures
+   only.
 2. Read the code. Decide what the reader must understand, and in which order.
 3. Produce examples with `explain capture NAME --dir DIR -- COMMAND...`. It
    stores the output and prints a pane to paste into a figure.
 4. Write the document. After each edit run `explain check DIR/walkthrough.json`;
    it needs no repository and takes milliseconds.
-5. `explain check --repo CHECKOUT ...` resolves every landmark. Fix all
-   errors; treat warnings as review comments.
-6. `explain show --repo CHECKOUT ...` prints the result as text. Read it as
-   the reader would.
+5. `explain check DIR/walkthrough.json --resolve --strict` resolves every
+   landmark using `anchor.root` (pass `--repo` only to override). Fix all
+   errors and treat warnings as review comments.
+6. `explain show DIR/walkthrough.json` prints the result as text (`--summary`
+   for pane spans and line counts; `--figure ID` / `--section ID` to inspect
+   one part). Read it as the reader would.
 7. `explain resolve` writes the resolved JSON interchange form; `explain build`
-   writes a self-contained HTML page; `explain push` publishes it.
+   writes a self-contained HTML page; `explain push` publishes it. Against a
+   local server (`explain serve --local`), `--server http://127.0.0.1:8080`
+   reads `local.token` automatically without setting `EXPLAIN_TOKEN`.
 
 To update a published walkthrough, pass `--id <id>` (printed by `push` and
 `list`) to store a new revision at the same address. For a newer patchset,
@@ -52,7 +58,14 @@ but not push to it or delete it.
   stronger.
 - The attention list names concrete risks, most severe first, each with a
   figure that shows the code.
-- Be brief. The check warns when text exceeds its budget.
+- Be brief. The check warns when text or panes exceed their budgets: `lede`
+  400 chars, `part` 160, `prose` 600, `note` 240, `risk` 400, 7 notes per
+  figure, and 80 lines per pane.
+- Write plain prose, especially in `lede` and `parts`. Describe concepts in
+  words and let the figures show the code; do not pack snippets or backticks
+  into the lede. Use `` `code` `` sparingly in prose and notes — only for
+  exact identifiers or operators that would otherwise be ambiguous, not every
+  pass or concept name.
 - Write from a fresh read of the change. An author who wrote the change will
   explain its intent rather than what the code does.
 - A published page is public to whoever has its address. Do not publish

@@ -37,18 +37,21 @@ LANG_BY_SUFFIX = {
 # How much of a missing landmark must appear, in order, in a line for that
 # line to be suggested instead.
 CLOSE_MATCH = 0.8
+# Soft warning threshold for total rendered lines in a single pane.
+PANE_LINE_BUDGET = 80
 
 
 class ResolveError(ExplainError):
     """A reference does not resolve. `path` locates it in the document."""
 
-    def __init__(self, message: str, hint: str = "", path: str = ""):
+    def __init__(self, message: str, hint: str = "", path: str = "", context: str = ""):
         super().__init__(f"{path}: {message}" if path else message, hint)
         self.path = path
         self.detail = message
+        self.context = context
 
     def problem(self) -> Problem:
-        return Problem("error", self.path, self.detail, self.hint)
+        return Problem("error", self.path, self.detail, self.hint, self.context)
 
 
 def git(repo: str | Path, *args: str) -> str:
@@ -377,40 +380,65 @@ class _Resolver:
             raise error
         self.problems.append(error.problem())
 
-    def warn(self, path: str, message: str, hint: str = "") -> None:
+    def warn(self, path: str, message: str, hint: str = "", context: str = "") -> None:
         if self.collect:
-            self.problems.append(Problem("warning", path, message, hint))
+            self.problems.append(Problem("warning", path, message, hint, context))
 
-    def locate(self, lines: list[str], landmark, lo: int, path: str) -> int:
+    def locate(
+        self,
+        lines: list[str],
+        landmark,
+        lo: int,
+        path: str,
+        *,
+        warn_ambiguous: bool = False,
+        context: str = "",
+    ) -> int:
         hi = len(lines)
         if isinstance(landmark, int):
             if not lo <= landmark <= hi:
-                raise ResolveError(f"line {landmark} is outside {lo}-{hi}", path=path)
+                raise ResolveError(
+                    f"line {landmark} is outside {lo}-{hi}", path=path, context=context
+                )
             return landmark
-        for n in range(lo, hi + 1):
-            if matches(lines[n - 1], landmark):
-                return n
-        raise ResolveError(
-            f"{landmark!r} not found in lines {lo}-{hi}",
-            closest_line(lines, landmark, lo, hi),
-            path,
-        )
+        hits = [n for n in range(lo, hi + 1) if matches(lines[n - 1], landmark)]
+        if not hits:
+            raise ResolveError(
+                f"{landmark!r} not found in lines {lo}-{hi}",
+                closest_line(lines, landmark, lo, hi),
+                path,
+                context,
+            )
+        if warn_ambiguous and len(hits) > 1:
+            shown = ", ".join(map(str, hits[:5])) + ("..." if len(hits) > 5 else "")
+            self.warn(
+                path,
+                f"{landmark!r} matches {len(hits)} lines ({shown}); using {hits[0]}",
+                "make the start text specific to one line",
+                context,
+            )
+        return hits[0]
 
-    def ranges(self, lines: list[str], ranges: list, path: str) -> list[tuple[int, int]]:
+    def ranges(
+        self, lines: list[str], ranges: list, path: str, context: str = ""
+    ) -> list[tuple[int, int]]:
         resolved = []
         cursor = 1
         for i, (start_spec, end_spec) in enumerate(ranges):
-            start = self.locate(lines, start_spec, cursor, f"{path}[{i}][0]")
-            end = self.locate(lines, end_spec, start, f"{path}[{i}][1]")
+            start = self.locate(
+                lines, start_spec, cursor, f"{path}[{i}][0]", warn_ambiguous=True, context=context
+            )
+            end = self.locate(lines, end_spec, start, f"{path}[{i}][1]", context=context)
             resolved.append((start, end))
             cursor = end + 1
         return resolved
 
-    def pane(self, pane: dict, path: str) -> dict:
+    def pane(self, pane: dict, path: str, fig_id: str = "") -> dict:
         ctx = self.ctx
         pane_rev = pane.get("rev")
+        name = pane["path"] if pane["kind"] == "source" else pane["file"]
+        pane_ctx = f"#{fig_id}, {name}" if fig_id else name
         if pane["kind"] == "source":
-            name = pane["path"]
             target_rev = pane_rev or ctx.commit
             if target_rev:
                 try:
@@ -420,7 +448,7 @@ class _Resolver:
                 except ResolveError as e:
                     where = e.path or f"{path}.path"
                     hint = e.hint or "check the path"
-                    raise ResolveError(e.detail, hint, where) from None
+                    raise ResolveError(e.detail, hint, where, pane_ctx) from None
                 # Only mark diff lines for the anchor's primary commit, not an
                 # overridden comparison revision.
                 if ctx.has_diff and (pane_rev is None or pane_rev == ctx.commit):
@@ -428,19 +456,26 @@ class _Resolver:
                 else:
                     added, removed = set(), {}
             else:
-                lines = ctx.local_file(name, f"{path}.path")
+                try:
+                    lines = ctx.local_file(name, f"{path}.path")
+                except ResolveError as e:
+                    raise ResolveError(
+                        e.detail, e.hint, e.path or f"{path}.path", pane_ctx
+                    ) from None
                 added, removed = set(), {}
         else:
-            name = pane["file"]
             try:
                 text = capture_path(self.base, name).read_text(encoding="utf-8", errors="replace")
             except FileNotFoundError:
-                raise ResolveError("capture file not found", path=f"{path}.file") from None
+                raise ResolveError(
+                    "capture file not found", path=f"{path}.file", context=pane_ctx
+                ) from None
             lines = split_lines(text)
             added, removed = set(), {}
 
         segments = []
-        for start, end in self.ranges(lines, pane["ranges"], f"{path}.ranges"):
+        total_rows = 0
+        for start, end in self.ranges(lines, pane["ranges"], f"{path}.ranges", pane_ctx):
             rows = []
             for n in range(start, end + 1):
                 if pane.get("removed") and n in removed:
@@ -450,7 +485,16 @@ class _Resolver:
             # them after the last one.
             if pane.get("removed") and end == len(lines) and end + 1 in removed:
                 rows.extend({"t": "del", "text": text} for text in removed[end + 1])
+            total_rows += len(rows)
             segments.append({"start": start, "end": end, "rows": rows})
+
+        if total_rows > PANE_LINE_BUDGET:
+            self.warn(
+                f"{path}.ranges",
+                f"{total_rows} lines; the budget is {PANE_LINE_BUDGET}",
+                "narrow the ranges or split the pane",
+                pane_ctx,
+            )
 
         resolved = {
             "kind": pane["kind"],
@@ -473,8 +517,9 @@ class _Resolver:
                 resolved["rev"] = short_rev(ctx.commit)
         return resolved
 
-    def anchor(self, pane: dict, anchor: dict, path: str) -> dict:
+    def anchor(self, pane: dict, anchor: dict, path: str, fig_id: str = "") -> dict:
         """Resolve a note anchor to a line range inside a resolved pane."""
+        pane_ctx = f"#{fig_id}, {pane['path']}" if fig_id else pane["path"]
         numbered = [
             (row["n"], row["text"])
             for segment in pane["segments"]
@@ -497,24 +542,36 @@ class _Resolver:
                     hint = removed_line_hint(pane, landmark) or closest(
                         ((n, t) for n, t in numbered if n >= after), landmark
                     )
-                raise ResolveError(f"{landmark!r} not found in the pane", hint, where)
+                raise ResolveError(f"{landmark!r} not found in the pane", hint, where, pane_ctx)
             if len(hits) > 1 and where.endswith(".from"):
                 self.warn(
                     where,
                     f"{landmark!r} matches lines {', '.join(map(str, hits))}; using {hits[0]}",
                     "make the text specific to one line",
+                    pane_ctx,
                 )
             return hits[0]
 
         start = find(anchor["from"], 0, f"{path}.from")
-        end = find(anchor["to"], start, f"{path}.to") if "to" in anchor else start
+        if "to" in anchor:
+            end = find(anchor["to"], start, f"{path}.to")
+            if end == start and anchor["to"] != anchor["from"]:
+                self.warn(
+                    f"{path}.to",
+                    f"{anchor['to']!r} matched the same line as 'from' (line {start})",
+                    "omit 'to' for a single-line anchor, or use text that does not appear on the 'from' line",
+                    pane_ctx,
+                )
+        else:
+            end = start
         return {"pane": anchor["pane"], "start": start, "end": end}
 
     def figure(self, block: dict, path: str) -> dict | None:
+        fig_id = block.get("id", "")
         panes = []
         for i, pane in enumerate(block["panes"]):
             try:
-                panes.append(self.pane(pane, f"{path}.panes[{i}]"))
+                panes.append(self.pane(pane, f"{path}.panes[{i}]", fig_id))
             except ResolveError as e:
                 self.fail(e)
                 panes.append(None)
@@ -525,10 +582,16 @@ class _Resolver:
                 where = f"{path}.notes[{i}].anchors[{j}]"
                 index = anchor["pane"]
                 if not 0 <= index < len(panes):
-                    self.fail(ResolveError(f"no pane {index}", path=f"{where}.pane"))
+                    self.fail(
+                        ResolveError(
+                            f"no pane {index}",
+                            path=f"{where}.pane",
+                            context=f"#{fig_id}" if fig_id else "",
+                        )
+                    )
                 elif panes[index] is not None:
                     try:
-                        anchors.append(self.anchor(panes[index], anchor, where))
+                        anchors.append(self.anchor(panes[index], anchor, where, fig_id))
                     except ResolveError as e:
                         self.fail(e)
             notes.append({**note, "anchors": anchors})

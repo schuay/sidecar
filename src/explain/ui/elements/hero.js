@@ -11,7 +11,7 @@
   const api = factory(deps);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else Object.assign(global.ExplainUI, api);
-})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, ChangeMap}) => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, ChangeMap}) => {
 
   function headerInfo(data) {
     if (data.anchor && typeof data.anchor === 'object') {
@@ -38,7 +38,7 @@
         },
         h('div', {class: 'ex-num'}, p.n),
         h('h3', {}, p.title),
-        h('p', {}, p.text))));
+        h('p', {html: inline(p.text)}))));
   }
 
   function Hero(data, context) {
@@ -54,7 +54,7 @@
     return h('header', {class: 'ex-hero'},
         kicker,
         h('h1', {}, data.title),
-        h('p', {class: 'ex-lede ex-measure'}, data.lede),
+        h('p', {class: 'ex-lede ex-measure', html: inline(data.lede)}),
         PartsGrid(data.parts, ctx),
         ChangeMap(data.files, ctx));
   }

@@ -211,6 +211,24 @@ class ClientTest(unittest.TestCase):
         status, out, _ = run_cli("show", str(path), "--outline")
         self.assertNotIn("return 10;", out.split("[1] (unverified)")[0])
 
+        status, out, err = run_cli("show", str(path), "--summary")
+        self.assertEqual(status, 0, err)
+        self.assertIn("figure #fig-a", out)
+        self.assertIn("src/a.cc  1-3, 5-8  (8 lines)", out)
+
+        status, out, err = run_cli("show", str(path), "--figure", "fig-a")
+        self.assertEqual(status, 0, err)
+        self.assertTrue(out.startswith("-- figure #fig-a"))
+        self.assertNotIn("== Part 1", out)
+
+        status, out, err = run_cli("show", str(path), "--section", "one")
+        self.assertEqual(status, 0, err)
+        self.assertTrue(out.startswith("== Part 1: One  #one"))
+        self.assertNotIn("Files\n", out)
+
+        self.assertEqual(run_cli("show", str(path), "--figure", "nope")[0], 1)
+        self.assertEqual(run_cli("show", str(path), "--section", "nope")[0], 1)
+
     def test_resolve_command(self):
         path = write(self.root / "resolve", document(self.commits["change"], self.repo))
         status, out, err = run_cli("resolve", str(path))
