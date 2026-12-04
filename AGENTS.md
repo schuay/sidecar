@@ -6,27 +6,39 @@ Guidance for agents working in this repository.
 
 `explain` turns a JSON document of references into an annotated walkthrough
 of a code change, and serves such pages. Read `README.md`, then
-`docs/document.md` and `docs/server.md`.
+`src/explain/guide/` and `docs/server.md`.
 
 ## Layout
 
 ```
 src/explain/
-  cli.py              command line
-  client.py           push, pull, list, unpublish over HTTP
+  cli.py              command line; parses and prints, nothing else
+  operations.py       client operations with plain arguments and results;
+                      the layer an MCP server would wrap
+  client.py           HTTP calls to the server API
+  errors.py           ExplainError and subclasses, with hints
   page.py             HTML assembly: self-contained build and served page
   document/
+    schema.py         the document shape, declared once; validation and
+                      JSON Schema export are derived from it
+    check.py          checks: source (no repository), repo, push
     resolve.py        references to text, read from git and capture files
-    validate.py       shape and size checks on pushed documents
+    text.py           plain-text rendering for `show`
+    scaffold.py       `init`
+    capture.py        `capture`
   server/
     app.py            HTTP handler and routes
-    store.py          documents, slugs and tokens on disk
+    store.py          documents, ownership, slugs and tokens on disk
+  guide/              authoring guide and format reference; `explain guide`
   viewer/             viewer.js, viewer.css, site.css (served pages only)
 tests/
-  test_server.py      server tests over real HTTP
+  helpers.py          a git repository with known changes
+  test_document.py    schema, checks, resolving
+  test_client.py      operations and command line, against a real server
+  test_server.py      server over real HTTP
   viewer_smoke.cjs    runs the viewer script in Node against a DOM stand-in
 examples/             complete walkthroughs with their captures
-docs/                 document format, server
+docs/                 server
 scripts/              git hook, hook installer, screenshot helper
 ```
 
@@ -51,23 +63,29 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
 - The viewer has no dependencies and no build step.
 - Displayed code and output is never authored. Documents reference it and
   `resolve.py` reads it. Do not add a block type that carries pasted code.
-- Pushed documents are untrusted input. A new field needs a check in
-  `validate.py` and a rejection case in `tests/test_server.py`. Links must be
-  https. The viewer escapes all document text.
+- The document shape lives in `document/schema.py` only. Client and server
+  checks use it; do not add a second, hand-written validator.
+- Pushed documents are untrusted input. A new field needs a rejection case in
+  `tests/test_server.py`. Links must be https. The viewer escapes all
+  document text.
 - Served pages run under a content security policy without inline script or
   style. Do not set `style` attributes or inline handlers from the viewer;
   use classes and the CSSOM.
 - A page's slug is its only protection. Do not log slugs, list pages, link
   to pages, or put a slug in served HTML. See `docs/server.md`.
 - Everything under `/api/` requires a token. Public routes return only what
-  the viewer shows.
+  the viewer shows. Only a document's owner can change it.
+- A document describes one patchset. Do not let a push change which change
+  or patchset a document describes.
+- New front ends call `operations.py`, not the CLI or the modules below it.
 - New source files start with the copyright and SPDX lines.
 
 ## Verification
 
-Run the tests after every server or validator change. After a viewer change,
-build the example and run the smoke test. The smoke test checks that the
-script runs and that every note highlights its lines; it does not check
+Run the tests after every change. A test that guards a protection must fail
+when the protection is removed; check that when adding one. After a viewer
+change, build the example and run the smoke test. The smoke test checks that
+the script runs and that every note highlights its lines; it does not check
 layout. If a headless browser is unavailable, say that rendering is
 unverified.
 

@@ -1,0 +1,312 @@
+# Copyright 2026 The explain developers
+# SPDX-License-Identifier: MIT
+
+"""Tests of the client operations and the command line."""
+
+import contextlib
+import http.server
+import io
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from helpers import document, make_repo, write
+
+from explain import cli, operations
+from explain.client import ClientError
+from explain.document.capture import clean
+from explain.document.scaffold import guess_role, parse_change_url, split_subject
+from explain.errors import CheckFailed, ExplainError
+from explain.server.app import make_server
+from explain.server.store import Store
+
+URL = "https://review.example.org/c/v8/v8/+/123/2"
+
+
+def run_cli(*argv):
+    """Run the command line. Returns (exit status, stdout, stderr)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            status = cli.main(list(argv))
+        except SystemExit as e:
+            status = e.code
+    return status, out.getvalue(), err.getvalue()
+
+
+class ScaffoldTest(unittest.TestCase):
+    def test_parse_change_url(self):
+        self.assertEqual(
+            parse_change_url("https://chromium-review.googlesource.com/c/v8/v8/+/8871610/7"),
+            {
+                "host": "chromium-review.googlesource.com",
+                "project": "v8/v8",
+                "number": 8871610,
+                "patchset": 7,
+            },
+        )
+        found = parse_change_url("https://h.example/c/chromium/src/+/5/3/src/a.cc#12")
+        self.assertEqual((found["project"], found["patchset"]), ("chromium/src", 3))
+        self.assertNotIn("patchset", parse_change_url("https://h.example/c/v8/v8/+/5"))
+        for bad in ("http://h.example/c/v8/v8/+/5", "https://h.example/5", "not a url"):
+            with self.assertRaises(ExplainError, msg=bad):
+                parse_change_url(bad)
+
+    def test_subject_and_roles(self):
+        self.assertEqual(split_subject("[maglev][arm64] Do it"), ("maglev, arm64", "Do it"))
+        self.assertEqual(split_subject("Do it [later]"), ("", "Do it [later]"))
+        self.assertEqual(guess_role("test/mjsunit/a.js"), "test")
+        self.assertEqual(guess_role("src/foo_unittest.cc"), "test")
+        self.assertEqual(guess_role("tools/testrunner/a.py"), "")
+        self.assertEqual(guess_role("src/maglev/maglev-ir.h"), "")
+
+
+class ClientTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.repo = cls.root / "repo"
+        cls.commits = make_repo(cls.repo)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_init_writes_a_document_that_passes_the_check(self):
+        target = self.root / "init"
+        status, out, _ = run_cli(
+            "init", str(target), "--repo", str(self.repo), "--change", URL, "--commit", "HEAD"
+        )
+        self.assertEqual(status, 0)
+        doc = json.loads((target / "walkthrough.json").read_text())
+        self.assertEqual(doc["title"], "Change things")
+        self.assertEqual(doc["change"]["component"], "maglev, arm64")
+        self.assertEqual(doc["change"]["owner"], "tester")
+        self.assertEqual(doc["change"]["commit"], self.commits["change"])
+        self.assertEqual((doc["change"]["number"], doc["change"]["patchset"]), (123, 2))
+        self.assertEqual(doc["files"]["test/t.js"], {"role": "test"})
+        self.assertEqual(doc["files"]["src/a.cc"], {})
+
+        status, out, err = run_cli("check", str(target / "walkthrough.json"), "--repo")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(out.count("placeholder text"), 3)
+
+        status, _, err = run_cli("init", str(target), "--repo", str(self.repo), "--change", URL)
+        self.assertEqual(status, 1)
+        self.assertIn("pass --force", err)
+        status, _, err = run_cli(
+            "init", str(self.root / "x"), "--repo", str(self.repo), "--change", URL[:-2]
+        )
+        self.assertIn("missing Gerrit patchset", err)
+
+    def test_check_output_and_status(self):
+        doc = document(self.commits["change"], self.repo)
+        path = write(self.root / "check", doc)
+        self.assertEqual(run_cli("check", str(path))[0], 0)
+
+        doc["sections"][0]["blocks"][0]["notes"][0]["anchors"][0]["from"] = "return 100"
+        write(self.root / "check", doc)
+        self.assertEqual(run_cli("check", str(path))[0], 0)
+        status, out, _ = run_cli("check", str(path), "--repo", "--json")
+        self.assertEqual(status, 1)
+        result = json.loads(out)
+        self.assertFalse(result["ok"])
+        self.assertEqual(
+            [p["path"] for p in result["problems"]],
+            ["sections[0].blocks[0].notes[0].anchors[0].from"],
+        )
+        # A newer commit is resolved without changing the document.
+        doc["sections"][0]["blocks"][0]["notes"][0]["anchors"][0]["from"] = "return 10"
+        write(self.root / "check", doc)
+        status, out, _ = run_cli("check", str(path), "--commit", self.commits["later"])
+        self.assertEqual(status, 1)
+        self.assertIn("'return 10' not found", out)
+
+        (self.root / "check/walkthrough.json").write_text('{"title": 1,\n  oops}')
+        status, _, err = run_cli("check", str(path))
+        self.assertEqual(status, 1)
+        self.assertIn("walkthrough.json:2:3: Expecting property name", err)
+
+    def test_strict_fails_on_warnings(self):
+        doc = document(self.commits["change"], self.repo)
+        doc["lede"] = "TODO"
+        path = write(self.root / "strict", doc)
+        self.assertEqual(run_cli("check", str(path))[0], 0)
+        self.assertEqual(run_cli("check", str(path), "--strict")[0], 1)
+
+    def test_build_and_show(self):
+        path = write(self.root / "build", document(self.commits["change"], self.repo))
+        output = self.root / "build/out.html"
+        status, _, err = run_cli("build", str(path), "-o", str(output))
+        self.assertEqual(status, 0, err)
+        html = output.read_text()
+        self.assertIn("window.EXPLAIN_DATA = ", html)
+        self.assertNotIn(str(self.repo), html)
+
+        status, out, _ = run_cli("show", str(path))
+        self.assertEqual(status, 0)
+        self.assertIn("-- figure #fig-a", out)
+        self.assertIn("[1]    2 +   return 10;", out)
+        self.assertIn("          -   return 1;", out)
+        self.assertIn("[1] (verified) The new value.  @ pane 0:2", out)
+        status, out, _ = run_cli("show", str(path), "--outline")
+        self.assertNotIn("return 10;", out.split("[1] (verified)")[0])
+
+    def test_build_refuses_a_broken_document(self):
+        doc = document(self.commits["change"], self.repo)
+        doc["sections"][0]["blocks"][0]["panes"][0]["ranges"][0][0] = "int z()"
+        path = write(self.root / "broken", doc)
+        with self.assertRaises(CheckFailed) as caught:
+            operations.build(path, self.root / "broken/out.html")
+        self.assertEqual(len(caught.exception.problems), 1)
+        self.assertFalse((self.root / "broken/out.html").exists())
+
+    def test_capture(self):
+        target = self.root / "capture"
+        script = 'printf "\\033[1;31mred\\033[0m\\n"; echo "$HOME/x"; echo err >&2; exit 3'
+        status, out, err = run_cli(
+            "capture", "out.txt", "--dir", str(target), "--", "sh", "-c", script
+        )
+        self.assertEqual(status, 0, err)
+        self.assertIn("exited with status 3", err)
+        self.assertEqual((target / "captures/out.txt").read_text(), "red\n~/x\nerr\n")
+        pane = json.loads(out)
+        self.assertEqual(pane["file"], "captures/out.txt")
+        self.assertEqual(pane["ranges"], [[1, 3]])
+        self.assertTrue(pane["command"].startswith("sh -c "))
+
+        # Options of the captured command are not ours.
+        status, out, _ = run_cli("capture", "o.txt", "--dir", str(target), "--", "echo", "--dir")
+        self.assertEqual((target / "captures/o.txt").read_text(), "--dir\n")
+        for argv, message in (
+            (["capture", "../x", "--dir", str(target), "--", "echo"], "bad capture name"),
+            (["capture", "e.txt", "--dir", str(target), "--", "true"], "printed nothing"),
+            (["capture", "m.txt", "--dir", str(target), "--", "no-such-command-x"], "not found"),
+        ):
+            status, _, err = run_cli(*argv)
+            self.assertEqual(status, 1, argv)
+            self.assertIn(message, err)
+        self.assertEqual(run_cli("capture", "y.txt")[0], 2)
+        self.assertEqual(run_cli("check", "x.json", "--", "echo")[0], 2)
+
+    def test_clean(self):
+        text = "\x1b[1;31mred\x1b[0m \x1b]0;title\x07/home/u/a /home/u2/b 0x0153abcdef 0x12\r\n"
+        self.assertEqual(clean(text, "/home/u", False), "red ~/a /home/u2/b 0x0153abcdef 0x12\n")
+        self.assertEqual(clean(text, "/home/u", True), "red ~/a /home/u2/b 0x… 0x12\n")
+
+    def test_guide_and_schema(self):
+        status, out, _ = run_cli("guide")
+        self.assertEqual(status, 0)
+        self.assertIn("# Writing a walkthrough", out)
+        self.assertIn("# Document format", out)
+        status, out, _ = run_cli("schema")
+        self.assertEqual(json.loads(out)["title"], "walkthrough")
+        status, out, _ = run_cli("schema", "--resolved")
+        self.assertIn("segments", out)
+
+    def test_document_id(self):
+        doc = document("abc")
+        self.assertEqual(operations.document_id(doc), "v8/123/2")
+        doc["change"]["project"] = "chromium/src"
+        self.assertEqual(operations.document_id(doc), "src/123/2")
+        doc["change"]["project"] = "Weird_Name"
+        with self.assertRaises(ExplainError):
+            operations.document_id(doc)
+        for bad in ("v8/123", "v8/../x", "v8/123/2/x", "V8/1/1"):
+            with self.assertRaises(ExplainError, msg=bad):
+                operations.valid_id(bad)
+
+
+class PushTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.commits = make_repo(self.repo)
+        self.store = Store(self.root / "data")
+        self.token = self.store.add_token("agent", "write")
+        self.server = make_server(self.store, "127.0.0.1", 0, hsts=False)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def test_push_pull_round_trip(self):
+        (self.root / "doc/captures").mkdir(parents=True)
+        (self.root / "doc/captures/out.txt").write_text("one\ntwo\n")
+        capture = {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 2]]}
+        doc = document(self.commits["change"], self.repo)
+        doc["sections"][0]["blocks"].append({"type": "figure", "id": "g", "panes": [capture]})
+        path = write(self.root / "doc", doc)
+
+        meta, warnings = operations.push(path, self.url, self.token)
+        self.assertEqual(warnings, [])
+        self.assertEqual((meta["id"], meta["rev"], meta["owner"]), ("v8/123/2", 1, "agent"))
+
+        stored = self.store.get(("v8", "123", "2"))
+        self.assertNotIn("repo", stored["source"]["change"])
+        self.assertNotIn(str(self.repo), json.dumps(stored))
+
+        pulled = self.root / "pulled"
+        operations.pull(self.url, self.token, "v8/123/2", pulled)
+        self.assertEqual((pulled / "captures/out.txt").read_text(), "one\ntwo\n")
+        again = json.loads((pulled / "walkthrough.json").read_text())
+        self.assertEqual(again, {**doc, "change": stored["source"]["change"]})
+        # The pulled copy builds to the same page as the original.
+        first, second = self.root / "1.html", self.root / "2.html"
+        operations.build(path, first)
+        operations.build(pulled / "walkthrough.json", second, str(self.repo))
+        self.assertEqual(first.read_text(), second.read_text())
+
+        self.assertEqual(
+            [d["id"] for d in operations.list_documents(self.url, self.token)], ["v8/123/2"]
+        )
+        operations.unpublish(self.url, self.token, "v8/123/2")
+        self.assertEqual(operations.list_documents(self.url, self.token), [])
+
+    def test_errors_reach_the_user(self):
+        path = write(self.root / "doc", document(self.commits["change"], self.repo))
+        with self.assertRaisesRegex(ClientError, "401 a token is required"):
+            operations.push(path, self.url, "explain_wrong")
+        with self.assertRaisesRegex(ClientError, "404 not found"):
+            operations.pull(self.url, self.token, "v8/9/9", self.root / "x")
+
+    def test_token_stays_on_the_machine_or_on_https(self):
+        with self.assertRaisesRegex(ClientError, "over plain http"):
+            operations.list_documents("http://example.org", self.token)
+        with self.assertRaisesRegex(ClientError, "bad server URL"):
+            operations.list_documents("ftp://example.org", self.token)
+
+    def test_redirects_are_not_followed(self):
+        seen = []
+
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(302)
+                self.send_header("Location", self.path + "/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with self.assertRaisesRegex(ClientError, "302"):
+                operations.list_documents(f"http://127.0.0.1:{server.server_port}", self.token)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(len(seen), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -171,11 +171,12 @@ function renderFigure(fig) {
       panes);
 
   const state = {hover: null, pinned: null};
-  const rowsOf = fig.notes.map(() => []);
+  const notes = fig.notes || [];
+  const rowsOf = notes.map(() => []);
 
-  fig.notes.forEach((note, i) => {
+  notes.forEach((note, i) => {
     const color = `var(--n${i % NOTE_COLORS + 1})`;
-    for (const anchor of note.anchors) {
+    for (const anchor of note.anchors || []) {
       const code = paneEls[anchor.pane].querySelector('.code-inner');
       const group = [];
       for (let n = anchor.start; n <= anchor.end; n++) {
@@ -369,13 +370,15 @@ function renderHero() {
   const c = DATA.change;
   const added = DATA.files.reduce((s, f) => s + f.added, 0);
   const removed = DATA.files.reduce((s, f) => s + f.removed, 0);
-  const scale = Math.sqrt(Math.max(...DATA.files.map(f => f.added + f.removed)));
+  const scale = Math.sqrt(Math.max(1, ...DATA.files.map(f => f.added + f.removed)));
   const width = n => `${(Math.sqrt(n) / scale * 100).toFixed(1)}%`;
+  const about = [`CL ${c.number}`, `patchset ${c.patchset}`, c.owner].filter(Boolean).join(' · ');
   return h('header', {class: 'hero'},
-      h('div', {class: 'kicker'}, `${c.component} `, h('span', {}, `· CL ${c.number} · patchset ${c.patchset} · ${c.owner}`)),
+      h('div', {class: 'kicker'}, c.component ? `${c.component} ` : null,
+        h('span', {}, c.component ? `· ${about}` : about)),
       h('h1', {}, DATA.title),
       h('p', {class: 'lede measure'}, DATA.lede),
-      h('div', {class: 'parts'}, DATA.parts.map(p =>
+      h('div', {class: 'parts'}, (DATA.parts || []).map(p =>
           h('a', {class: 'part', href: `#${p.to}`},
               h('div', {class: 'num'}, p.n), h('h3', {}, p.title), h('p', {}, p.text)))),
       h('div', {class: 'map'},

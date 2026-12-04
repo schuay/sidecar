@@ -3,19 +3,46 @@
 
 """End-to-end tests of the server over HTTP. Run: python3 -m unittest"""
 
+import contextlib
 import http.client
+import io
 import json
 import tempfile
 import threading
 import unittest
 from pathlib import Path
 
-from explain.document.validate import validate_push
+from explain.document.check import check_push
 from explain.server.app import make_server
-from explain.server.store import Store, valid_id
+from explain.server.store import NotOwner, Store, valid_key
+
+CHANGE = {
+    "commit": "0123456789abcdef",
+    "host": "example.org",
+    "project": "v8/v8",
+    "number": 1,
+    "patchset": 1,
+}
 
 
-def payload():
+def source(patchset=1):
+    pane = {"kind": "source", "path": "src/a.cc", "ranges": [[1, 1]]}
+    return {
+        "title": "Agent-side title",
+        "lede": "Lede.",
+        "change": {**CHANGE, "patchset": patchset},
+        "sections": [
+            {
+                "id": "one",
+                "kicker": "Part 1",
+                "title": "One",
+                "blocks": [{"type": "figure", "id": "fig-a", "panes": [pane]}],
+            }
+        ],
+    }
+
+
+def payload(patchset=1):
     row = {"n": 1, "t": "add", "text": "<script>alert(1)</script>"}
     pane = {
         "kind": "source",
@@ -34,14 +61,14 @@ def payload():
         ],
     }
     return {
-        "source": {"title": "T", "secret_note": "agent side only"},
+        "source": source(patchset),
         "captures": {"captures/out.txt": "hello"},
         "resolved": {
             "title": "A <b>title</b>",
             "lede": "Lede.",
             "change": {
-                "number": 1,
-                "patchset": 1,
+                **CHANGE,
+                "patchset": patchset,
                 "component": "maglev",
                 "owner": "someone",
                 "link": "https://example.org/c/1",
@@ -102,18 +129,18 @@ class ServerTest(unittest.TestCase):
     def status(self, *args, **kwargs):
         return self.request(*args, **kwargs)[0].status
 
-    def push(self, body=None, token=None, path="/api/docs/v8/1"):
+    def push(self, body=None, token=None, path="/api/docs/v8/1/1"):
         return self.request("PUT", path, body or payload(), token or self.write)
 
     def test_api_requires_a_token(self):
         self.push()
         for method, path in (
             ("GET", "/api/docs"),
-            ("GET", "/api/docs/v8/1"),
-            ("GET", "/api/docs/v8/missing"),
+            ("GET", "/api/docs/v8/1/1"),
+            ("GET", "/api/docs/v8/9/1"),
             ("GET", "/api/anything"),
-            ("PUT", "/api/docs/v8/1"),
-            ("DELETE", "/api/docs/v8/1"),
+            ("PUT", "/api/docs/v8/1/1"),
+            ("DELETE", "/api/docs/v8/1/1"),
         ):
             self.assertEqual(self.status(method, path), 401, (method, path))
             self.assertEqual(self.status(method, path, token="explain_bogus"), 401)
@@ -123,7 +150,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.push(token=self.read)[0].status, 403)
         self.assertEqual(self.store.list(), [])
         self.push()
-        self.assertEqual(self.status("DELETE", "/api/docs/v8/1", token=self.read), 403)
+        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=self.read), 403)
         self.assertEqual(len(self.store.list()), 1)
         self.store.revoke_token("writer")
         self.assertEqual(self.push()[0].status, 401)
@@ -139,19 +166,21 @@ class ServerTest(unittest.TestCase):
         second["resolved"]["title"] = "Second"
         again = json.loads(self.push(second)[1])
         self.assertEqual((again["rev"], again["slug"]), (2, first["slug"]))
-        other = json.loads(self.push(path="/api/docs/v8/2")[1])
+        # A newer patchset is a document of its own, at its own address.
+        other = json.loads(self.push(payload(patchset=2), path="/api/docs/v8/1/2")[1])
+        self.assertEqual(other["rev"], 1)
         self.assertNotEqual(other["slug"], first["slug"])
 
-        _, data = self.request("GET", "/api/docs/v8/1", token=self.read)
+        _, data = self.request("GET", "/api/docs/v8/1/1", token=self.read)
         stored = json.loads(data)
         self.assertEqual(stored["resolved"]["title"], "Second")
-        self.assertEqual(stored["meta"]["pushed_by"], "writer")
+        self.assertEqual(stored["meta"]["owner"], "writer")
         self.assertEqual(stored["revisions"], [1, 2])
         self.assertEqual(stored["captures"], {"captures/out.txt": "hello"})
-        _, data = self.request("GET", "/api/docs/v8/1?rev=1", token=self.read)
+        _, data = self.request("GET", "/api/docs/v8/1/1?rev=1", token=self.read)
         self.assertEqual(json.loads(data)["resolved"]["title"], "A <b>title</b>")
-        self.assertEqual(self.status("GET", "/api/docs/v8/1?rev=9", token=self.read), 404)
-        self.assertEqual(self.status("GET", "/api/docs/v8/3", token=self.read), 404)
+        self.assertEqual(self.status("GET", "/api/docs/v8/1/1?rev=9", token=self.read), 404)
+        self.assertEqual(self.status("GET", "/api/docs/v8/1/3", token=self.read), 404)
         _, data = self.request("GET", "/api/docs", token=self.read)
         self.assertEqual(len(json.loads(data)["docs"]), 2)
 
@@ -168,7 +197,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(sorted(shown), ["meta", "resolved"])
         self.assertEqual(sorted(shown["meta"]), ["pushed_at", "rev"])
         # Agent-side content and the token name stay behind the API.
-        for hidden in (b"agent side only", b"writer", b"captures/out.txt"):
+        for hidden in (b"Agent-side title", b"writer", b"captures/out.txt"):
             self.assertNotIn(hidden, data)
         self.assertEqual(self.status("GET", f"/{slug}.json?rev=1"), 200)
         self.assertEqual(self.status("GET", f"/{slug}.json?rev=7"), 404)
@@ -207,52 +236,126 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.status("GET", "/"), 404)
         self.assertIn(b"Disallow: /", self.request("GET", "/robots.txt")[1])
 
+    def test_documents_belong_to_the_first_pusher(self):
+        other = self.store.add_token("other", "write")
+        self.assertEqual(self.push()[0].status, 201)
+
+        response, data = self.push(token=other)
+        self.assertEqual(response.status, 403)
+        self.assertEqual(json.loads(data)["error"], "the document belongs to writer")
+        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=other), 403)
+        self.assertEqual(self.store.revisions(("v8", "1", "1")), [1])
+
+        # Every token can read it.
+        self.assertEqual(self.status("GET", "/api/docs/v8/1/1", token=other), 200)
+        self.assertEqual(self.status("GET", "/api/docs/v8/1/1", token=self.read), 200)
+        # The other token owns what it pushes first, including newer patchsets.
+        self.assertEqual(self.push(payload(2), token=other, path="/api/docs/v8/1/2")[0].status, 201)
+        self.assertEqual(self.push(payload(2), path="/api/docs/v8/1/2")[0].status, 403)
+
+        # Ownership follows the token's name, so a reissued token keeps it.
+        self.store.revoke_token("writer")
+        self.write = self.store.add_token("writer", "write")
+        self.assertEqual(self.push()[0].status, 201)
+
+    def test_other_tokens_are_refused_before_the_body_is_read(self):
+        other = self.store.add_token("other", "write")
+        self.push()
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        conn.putrequest("PUT", "/api/docs/v8/1/1")
+        conn.putheader("Authorization", f"Bearer {other}")
+        conn.putheader("Content-Length", "1000")
+        conn.endheaders()
+        # No body follows; a server waiting for it would time out instead.
+        self.assertEqual(conn.getresponse().status, 403)
+        conn.close()
+
+    def test_slugs_stay_out_of_the_log(self):
+        slug = json.loads(self.push()[1])["slug"]
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            self.request("GET", f"/{slug}")
+            self.request("GET", f"/{slug}.json?rev=1")
+        self.assertNotIn(slug, log.getvalue())
+        self.assertIn('"GET /<slug>" 200', log.getvalue())
+        self.assertIn('"GET /<slug>.json?rev=1" 200', log.getvalue())
+
+    def test_ownership_is_rechecked_when_storing(self):
+        self.store.put(("v8", "1", "1"), payload(), pushed_by="writer")
+        with self.assertRaises(NotOwner):
+            self.store.put(("v8", "1", "1"), payload(), pushed_by="other")
+        with self.assertRaises(NotOwner):
+            self.store.delete(("v8", "1", "1"), deleted_by="other")
+        self.assertEqual(self.store.revisions(("v8", "1", "1")), [1])
+
+    def test_content_must_match_the_document_id(self):
+        response, data = self.push(payload(patchset=2))
+        self.assertEqual(response.status, 422)
+        details = json.loads(data)["details"]
+        self.assertIn("error: resolved.change.patchset: is 2, but the document is v8/1/1", details)
+        self.assertIn("error: source.change.patchset: is 2, but the document is v8/1/1", details)
+        self.assertEqual(self.push(path="/api/docs/v8/7/1")[0].status, 422)
+        self.assertEqual(self.store.list(), [])
+
     def test_unpublish(self):
         slug = json.loads(self.push()[1])["slug"]
-        self.assertEqual(self.status("DELETE", "/api/docs/v8/1", token=self.write), 200)
+        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=self.write), 200)
         self.assertEqual(self.status("GET", f"/{slug}"), 404)
         self.assertEqual(self.status("GET", f"/{slug}.json"), 404)
-        self.assertEqual(self.status("GET", "/api/docs/v8/1", token=self.read), 404)
-        self.assertEqual(self.status("DELETE", "/api/docs/v8/1", token=self.write), 404)
+        self.assertEqual(self.status("GET", "/api/docs/v8/1/1", token=self.read), 404)
+        self.assertEqual(self.status("DELETE", "/api/docs/v8/1/1", token=self.write), 404)
         # A new push gets a new address.
         self.assertNotEqual(json.loads(self.push()[1])["slug"], slug)
 
     def test_invalid_documents_are_rejected(self):
-        cases = []
-        bad = payload()
-        bad["resolved"]["change"]["link"] = "javascript:alert(1)"
-        cases.append(bad)
-        bad = payload()
-        bad["resolved"]["files"][0]["link"] = "http://example.org/"
-        cases.append(bad)
-        bad = payload()
-        bad["resolved"]["sections"][0]["id"] = 'x" onclick="y'
-        cases.append(bad)
-        bad = payload()
-        bad["resolved"]["sections"][0]["blocks"].append({"type": "html", "html": "<p>"})
-        cases.append(bad)
-        bad = payload()
-        bad["resolved"]["sections"][0]["blocks"][1]["notes"][0]["anchors"][0]["pane"] = 3
-        cases.append(bad)
-        bad = payload()
-        bad["captures"] = {"../../etc/passwd": "x"}
-        cases.append(bad)
-        bad = payload()
-        bad["resolved"]["change"]["repo"] = "/home/someone/v8"
-        cases.append(bad)
-        for bad in cases:
+        def figure(doc):
+            return doc["resolved"]["sections"][0]["blocks"][1]
+
+        # Each case breaks one thing; the rejection must name it.
+        cases = {
+            "resolved.change.link": lambda d: d["resolved"]["change"].update(
+                link="javascript:alert(1)"
+            ),
+            "resolved.files[0].link": lambda d: d["resolved"]["files"][0].update(
+                link="http://example.org/"
+            ),
+            "resolved.sections[0].id": lambda d: d["resolved"]["sections"][0].update(
+                id='x" onclick="y'
+            ),
+            "resolved.sections[0].blocks[2].type": lambda d: d["resolved"]["sections"][0][
+                "blocks"
+            ].append({"type": "html", "html": "<p>"}),
+            "resolved.sections[0].blocks[1].notes[0].anchors[0].pane": lambda d: figure(d)["notes"][
+                0
+            ]["anchors"][0].update(pane=3),
+            "resolved.sections[0].blocks[1].panes[0].onload": lambda d: figure(d)["panes"][
+                0
+            ].update(onload="x"),
+            "resolved.change.repo": lambda d: d["resolved"]["change"].update(repo="/home/x/v8"),
+            "source.change.repo": lambda d: d["source"]["change"].update(repo="/home/x/v8"),
+            "source.title": lambda d: d["source"].pop("title"),
+            "source.sections[0].blocks[0].panes[0].rangez": lambda d: d["source"]["sections"][0][
+                "blocks"
+            ][0]["panes"][0].update(rangez=[]),
+            "captures['../../etc/passwd']": lambda d: d.update(captures={"../../etc/passwd": "x"}),
+            "captures['a\\\\b']": lambda d: d.update(captures={"a\\b": "x"}),
+        }
+        for path, breaks in cases.items():
+            bad = payload()
+            breaks(bad)
             response, data = self.push(bad)
-            self.assertEqual(response.status, 422, data)
-            self.assertTrue(json.loads(data)["details"])
+            self.assertEqual(response.status, 422, path)
+            details = json.loads(data)["details"]
+            self.assertTrue(any(f": {path}:" in d for d in details), (path, details))
         self.assertEqual(self.push("{not json")[0].status, 400)
         self.assertEqual(self.push("[" * 100000)[0].status, 400)
         self.assertEqual(self.store.list(), [])
-        self.assertEqual(validate_push(payload()), [])
+        self.assertEqual(check_push(payload(), ("v8", "1", "1")), [])
 
     def test_oversized_push_is_rejected(self):
         # The server answers from the headers alone, so do not send the body.
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
-        conn.putrequest("PUT", "/api/docs/v8/1")
+        conn.putrequest("PUT", "/api/docs/v8/1/1")
         conn.putheader("Authorization", f"Bearer {self.write}")
         conn.putheader("Content-Length", str(9 * 1024 * 1024))
         conn.endheaders()
@@ -262,16 +365,20 @@ class ServerTest(unittest.TestCase):
 
     def test_document_ids(self):
         for path in (
-            "/api/docs/v8/..",
-            "/api/docs/V8/1",
-            "/api/docs/v8/a%2Fb",
-            "/api/docs/v8/.hidden",
-            "/api/docs/v8",
+            "/api/docs/v8/1/..",
+            "/api/docs/V8/1/1",
+            "/api/docs/v8/a%2Fb/1",
+            "/api/docs/v8/.hidden/1",
+            "/api/docs/v8/1/0",
+            "/api/docs/v8/01/1",
+            "/api/docs/v8/1",
+            "/api/docs/v8/1/1/1",
         ):
             self.assertEqual(self.push(path=path)[0].status, 404, path)
-        self.assertFalse(valid_id("v8", "../x"))
-        self.assertFalse(valid_id("..", "1"))
-        self.assertTrue(valid_id("v8", "8871610"))
+        self.assertFalse(valid_key(("v8", "..", "1")))
+        self.assertFalse(valid_key(("..", "1", "1")))
+        self.assertFalse(valid_key(("v8", "1")))
+        self.assertTrue(valid_key(("v8", "8871610", "7")))
 
     def test_headers(self):
         slug = json.loads(self.push()[1])["slug"]
@@ -298,15 +405,15 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status("GET", f"/{slug}", "EXPLAIN.TEST"), 200)
         self.assertEqual(status("GET", f"/{slug}", "evil.example"), 421)
         self.assertEqual(status("GET", "/api/docs", "evil.example", self.read), 421)
-        self.assertEqual(status("PUT", "/api/docs/v8/1", "evil.example", self.write), 421)
-        self.assertEqual(status("DELETE", "/api/docs/v8/1", "evil.example", self.write), 421)
+        self.assertEqual(status("PUT", "/api/docs/v8/1/1", "evil.example", self.write), 421)
+        self.assertEqual(status("DELETE", "/api/docs/v8/1/1", "evil.example", self.write), 421)
         self.assertEqual(status("GET", "/healthz", "localhost"), 200)
 
     def test_only_known_methods(self):
         slug = json.loads(self.push()[1])["slug"]
         for method in ("POST", "PATCH", "OPTIONS"):
             self.assertEqual(self.status(method, f"/{slug}"), 501, method)
-            self.assertEqual(self.status(method, "/api/docs/v8/1", token=self.write), 501)
+            self.assertEqual(self.status(method, "/api/docs/v8/1/1", token=self.write), 501)
 
     def test_secret_files_are_private(self):
         self.push()

@@ -1,8 +1,8 @@
 # Copyright 2026 The explain developers
 # SPDX-License-Identifier: MIT
 
-"""Command line: build, push and pull walkthroughs; run and administer the
-server."""
+"""Command line. Client commands call explain.operations; `serve` and
+`token` run and administer a server."""
 
 from __future__ import annotations
 
@@ -13,58 +13,140 @@ import os
 import sys
 from pathlib import Path
 
-from . import client, page
-from .document.resolve import ResolveError, resolve
+from . import operations
+from .document.check import errors
+from .errors import CheckFailed, ExplainError
 from .server.app import make_server
 from .server.store import Store
 
 
-def cmd_build(args) -> int:
-    document = args.document.resolve()
-    resolved = resolve(json.loads(document.read_text()), document.parent, args.repo)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(page.standalone(resolved))
-    print(f"wrote {args.output}")
-    return 0
+def _print_problems(problems, stream=None) -> None:
+    for problem in problems:
+        print(problem, file=stream or sys.stdout)
+
+
+def _summary(problems) -> str:
+    n_errors = len(errors(problems))
+    n_warnings = len(problems) - n_errors
+    if not problems:
+        return "ok"
+    return f"{n_errors} error(s), {n_warnings} warning(s)"
 
 
 def _server_and_token(args) -> tuple[str, str]:
     server = args.server or os.environ.get("EXPLAIN_SERVER")
     token = os.environ.get("EXPLAIN_TOKEN")
     if not server:
-        raise client.ClientError("no server: pass --server or set EXPLAIN_SERVER")
+        raise ExplainError("no server", "pass --server or set EXPLAIN_SERVER")
     if not token:
-        raise client.ClientError("no token: set EXPLAIN_TOKEN")
+        raise ExplainError("no token", "set EXPLAIN_TOKEN")
     return server, token
+
+
+def cmd_check(args) -> int:
+    problems = operations.check(
+        args.document,
+        resolve=args.repo is not None or args.commit is not None,
+        repo=args.repo or None,
+        commit=args.commit,
+    )
+    failed = bool(errors(problems)) or (args.strict and bool(problems))
+    if args.json:
+        print(
+            json.dumps(
+                {"ok": not failed, "problems": [p.as_dict() for p in problems]},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        _print_problems(problems)
+        sys.stdout.flush()
+        print(_summary(problems), file=sys.stderr)
+    return 1 if failed else 0
+
+
+def cmd_init(args) -> int:
+    gerrit = {
+        "host": args.host,
+        "project": args.project,
+        "number": args.number,
+        "patchset": args.patchset,
+    }
+    target = operations.init(
+        args.directory, args.repo, args.commit, args.change, gerrit, force=args.force
+    )
+    print(f"wrote {target}")
+    return 0
+
+
+def cmd_capture(args) -> int:
+    result = operations.capture(
+        args.dir,
+        args.name,
+        args.argv,
+        cwd=args.cwd,
+        timeout=args.timeout,
+        mask_addresses=args.mask_addresses,
+    )
+    print(json.dumps(result["pane"], ensure_ascii=False))
+    print(
+        f"wrote {result['file']} ({result['lines']} lines); "
+        f"the command exited with status {result['exit_code']}",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def cmd_show(args) -> int:
+    rendered, warnings = operations.show(args.document, args.repo, code=not args.outline)
+    _print_problems(warnings, sys.stderr)
+    sys.stdout.write(rendered)
+    return 0
+
+
+def cmd_build(args) -> int:
+    warnings = operations.build(args.document, args.output, args.repo)
+    _print_problems(warnings, sys.stderr)
+    print(f"wrote {args.output}")
+    return 0
+
+
+def cmd_schema(args) -> int:
+    print(json.dumps(operations.schema(args.resolved), indent=2))
+    return 0
+
+
+def cmd_guide(args) -> int:
+    sys.stdout.write(operations.guide())
+    return 0
 
 
 def cmd_push(args) -> int:
     server, token = _server_and_token(args)
-    meta = client.push(server, token, args.document, args.repo, args.id)
+    meta, warnings = operations.push(args.document, server, token, args.repo)
+    _print_problems(warnings, sys.stderr)
     print(f"{server.rstrip('/')}{meta['path']} (rev {meta['rev']})")
     return 0
 
 
 def cmd_pull(args) -> int:
     server, token = _server_and_token(args)
-    meta = client.pull(server, token, args.id, args.directory, args.rev)
-    print(f"wrote {args.directory}/walkthrough.json (rev {meta['rev']})")
+    meta = operations.pull(server, token, args.id, args.directory, args.rev)
+    print(f"wrote {args.directory / operations.DOCUMENT_NAME} (rev {meta['rev']})")
     return 0
 
 
 def cmd_list(args) -> int:
     server, token = _server_and_token(args)
-    for doc in client.list_docs(server, token):
-        print(
-            f"{doc['project']}/{doc['change']}\t{server.rstrip('/')}/{doc['slug']}"
-            f"\trev {doc['rev']}\t{doc['title']}"
-        )
+    for doc in operations.list_documents(server, token):
+        print(f"{doc['id']}\t{server.rstrip('/')}/{doc['slug']}\trev {doc['rev']}\t{doc['title']}")
     return 0
 
 
 def cmd_unpublish(args) -> int:
     server, token = _server_and_token(args)
-    client.unpublish(server, token, args.id)
+    operations.unpublish(server, token, args.id)
     print(f"removed {args.id}")
     return 0
 
@@ -82,7 +164,10 @@ def cmd_serve(args) -> int:
 def cmd_token(args) -> int:
     store = Store(args.data)
     if args.action == "add":
-        token = store.add_token(args.name, "read" if args.read_only else "write")
+        try:
+            token = store.add_token(args.name, "read" if args.read_only else "write")
+        except ValueError as e:
+            raise ExplainError(str(e)) from None
         print(token)
     elif args.action == "revoke":
         if not store.revoke_token(args.name):
@@ -94,52 +179,114 @@ def cmd_token(args) -> int:
     return 0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(prog="explain", description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="explain",
+        description="Annotated walkthroughs of code changes. `explain guide` explains how to "
+        "write one.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
-    def data_arg(p):
+    def document(p):
+        p.add_argument("document", type=Path, help="the walkthrough.json")
+
+    def repo(p):
+        p.add_argument("--repo", help="checkout that has the commit (default: change.repo)")
+
+    def server(p):
+        p.add_argument("--server", help="base URL (default: $EXPLAIN_SERVER)")
+
+    def data(p):
         p.add_argument(
             "--data",
             type=Path,
             default=Path(os.environ.get("EXPLAIN_DATA", "data")),
-            help="server data directory (default: $EXPLAIN_DATA or ./data)",
+            help="server data directory (default: $EXPLAIN_DATA, else ./data)",
         )
 
-    def server_arg(p):
-        p.add_argument("--server", help="base URL (default: $EXPLAIN_SERVER)")
+    p = sub.add_parser("check", help="check a document; fast without --repo")
+    document(p)
+    p.add_argument(
+        "--repo",
+        nargs="?",
+        const="",
+        help="also resolve every reference, in this checkout (default: change.repo)",
+    )
+    p.add_argument("--commit", help="resolve at this commit, e.g. a newer patchset; implies --repo")
+    p.add_argument("--strict", action="store_true", help="fail on warnings too")
+    p.add_argument("--json", action="store_true", help="print the problems as JSON")
+    p.set_defaults(run=cmd_check)
+
+    p = sub.add_parser("init", help="start a document for a commit")
+    p.add_argument("directory", type=Path, help="folder for the document and its captures")
+    p.add_argument("--repo", required=True, help="checkout that has the commit")
+    p.add_argument("--commit", default="HEAD", help="default: HEAD")
+    p.add_argument("--change", help="Gerrit URL: https://HOST/c/PROJECT/+/NUMBER/PATCHSET")
+    p.add_argument("--host", help="Gerrit host; overrides --change")
+    p.add_argument("--project", help="Gerrit project; overrides --change")
+    p.add_argument("--number", type=int, help="change number; overrides --change")
+    p.add_argument("--patchset", type=int, help="patchset; overrides --change")
+    p.add_argument("--force", action="store_true", help="replace an existing document")
+    p.set_defaults(run=cmd_init)
+
+    p = sub.add_parser(
+        "capture",
+        help="run a command and store its output: capture NAME [options] -- COMMAND...",
+    )
+    p.add_argument("name", help="file name under captures/")
+    p.add_argument("--dir", type=Path, default=Path(), help="document folder (default: .)")
+    p.add_argument("--cwd", type=Path, help="run the command here")
+    p.add_argument("--timeout", type=float, default=600, help="seconds (default: 600)")
+    p.add_argument(
+        "--mask-addresses",
+        action="store_true",
+        help="replace hex addresses of 6+ digits with 0x…, for output that differs per run",
+    )
+    p.set_defaults(run=cmd_capture)
+
+    p = sub.add_parser("show", help="print the resolved walkthrough as text")
+    document(p)
+    repo(p)
+    p.add_argument("--outline", action="store_true", help="omit code; show structure and notes")
+    p.set_defaults(run=cmd_show)
 
     p = sub.add_parser("build", help="write a self-contained page")
-    p.add_argument("document", type=Path)
+    document(p)
+    repo(p)
     p.add_argument("-o", "--output", type=Path, default=Path("dist/index.html"))
-    p.add_argument("--repo", help="checkout that has the change's commit")
     p.set_defaults(run=cmd_build)
 
-    p = sub.add_parser("push", help="resolve and store on the server")
-    p.add_argument("document", type=Path)
-    server_arg(p)
-    p.add_argument("--repo", help="checkout that has the change's commit")
-    p.add_argument("--id", help="<project>/<change> (default: from the document)")
+    p = sub.add_parser("schema", help="print the document's JSON Schema")
+    p.add_argument("--resolved", action="store_true", help="the resolved form instead")
+    p.set_defaults(run=cmd_schema)
+
+    p = sub.add_parser("guide", help="print how to write a walkthrough, and the format")
+    p.set_defaults(run=cmd_guide)
+
+    p = sub.add_parser("push", help="check, resolve and store on the server")
+    document(p)
+    repo(p)
+    server(p)
     p.set_defaults(run=cmd_push)
 
-    p = sub.add_parser("pull", help="fetch a stored document for editing")
-    p.add_argument("id", help="<project>/<change>")
+    p = sub.add_parser("pull", help="fetch a stored document and its captures for editing")
+    p.add_argument("id", help="<project>/<change>/<patchset>, as printed by list")
     p.add_argument("directory", type=Path)
-    server_arg(p)
+    server(p)
     p.add_argument("--rev", type=int)
     p.set_defaults(run=cmd_pull)
 
-    p = sub.add_parser("list", help="list stored documents and their pages")
-    server_arg(p)
+    p = sub.add_parser("list", help="list stored documents and their page addresses")
+    server(p)
     p.set_defaults(run=cmd_list)
 
     p = sub.add_parser("unpublish", help="delete a document and retire its page address")
-    p.add_argument("id", help="<project>/<change>")
-    server_arg(p)
+    p.add_argument("id", help="<project>/<change>/<patchset>, as printed by list")
+    server(p)
     p.set_defaults(run=cmd_unpublish)
 
     p = sub.add_parser("serve", help="run the server")
-    data_arg(p)
+    data(p)
     # The server is meant to run in a container behind a proxy.
     p.add_argument("--host", default="0.0.0.0")  # noqa: S104
     p.add_argument("--port", type=int, default=8080)
@@ -154,17 +301,40 @@ def main() -> int:
     p.set_defaults(run=cmd_serve)
 
     p = sub.add_parser("token", help="manage agent tokens")
-    data_arg(p)
+    data(p)
     p.add_argument("action", choices=["add", "list", "revoke"])
     p.add_argument("name", nargs="?")
     p.add_argument("--read-only", action="store_true")
     p.set_defaults(run=cmd_token)
+    return parser
 
-    args = parser.parse_args()
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    # A command to capture follows `--`; split it off so that its options are
+    # never taken for ours.
+    tail = None
+    if "--" in argv:
+        split = argv.index("--")
+        argv, tail = argv[:split], argv[split + 1 :]
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "capture":
+        if not tail:
+            parser.error("capture needs a command after --")
+        args.argv = tail
+    elif tail is not None:
+        parser.error("unexpected arguments after --")
     if args.command == "token" and args.action != "list" and not args.name:
-        parser.error("token add/revoke need a name")
+        parser.error("token add and revoke need a name")
+
     try:
         return args.run(args)
-    except (ResolveError, client.ClientError, ValueError) as e:
+    except CheckFailed as e:
+        _print_problems(e.problems, sys.stderr)
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    except ExplainError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

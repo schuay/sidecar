@@ -12,18 +12,26 @@ landmark that no longer matches is an error.
 
 ```sh
 uv sync
-uv run explain build examples/v8-8871610/walkthrough.json --repo ~/src/v8/main
-open dist/index.html
+uv run explain guide                 # how to write one, and the format
+uv run explain init work --repo ~/src/v8/main --change https://chromium-review.googlesource.com/c/v8/v8/+/8871610/7
+uv run explain capture graph.txt --dir work -- d8 --print-maglev-graph test.js
+uv run explain check work/walkthrough.json                  # no repository needed
+uv run explain check work/walkthrough.json --repo           # resolve every reference
+uv run explain show work/walkthrough.json                   # read it as text
+uv run explain build work/walkthrough.json                  # dist/index.html
 ```
+
+The example in `examples/` builds with
+`uv run explain build examples/v8-8871610/walkthrough.json --repo ~/src/v8/main`.
 
 With a server:
 
 ```sh
 export EXPLAIN_SERVER=https://explain.example.org EXPLAIN_TOKEN=explain_...
-uv run explain push walkthrough.json --repo ~/src/v8/main   # prints the page address
-uv run explain pull v8/8871610 work/                        # fetch to edit and push again
+uv run explain push work/walkthrough.json   # prints the page address
 uv run explain list
-uv run explain unpublish v8/8871610
+uv run explain pull v8/8871610/7 work/      # to edit and push again, or start the next patchset
+uv run explain unpublish v8/8871610/7
 ```
 
 ## Serve
@@ -35,12 +43,14 @@ docker compose exec explain python -m explain token add review-agent
 ```
 
 `compose.yaml` expects Traefik in front. Pages are public to whoever knows
-their address; everything under `/api/` needs a token.
+their address; everything under `/api/` needs a token, and only a document's
+owner can change it.
 
 ## More
 
-- [Document format](docs/document.md)
-- [Server: routes and security model](docs/server.md)
+- [Writing a walkthrough](src/explain/guide/authoring.md)
+- [Document format](src/explain/guide/format.md)
+- [Server: documents, routes, security model](docs/server.md)
 - [Development](AGENTS.md)
 
 MIT license.

@@ -4,7 +4,8 @@
 """HTTP server: stores pushed walkthroughs and serves the viewer.
 
 - /api/ is for agents and requires a bearer token on every request. Agents
-  address a document by <project>/<change>.
+  address a document by <project>/<change>/<patchset>. Any token can read;
+  only the token that first pushed a document can push to it or delete it.
 - Pages are public to whoever knows the slug: /<slug> is the viewer and
   /<slug>.json the document it shows. There is no listing and nothing links
   to a slug, so a page is found only by being told its address.
@@ -21,10 +22,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .. import page
-from ..document.validate import validate_push
-from .store import Store, valid_id
+from ..document.check import check_push
+from .store import Key, NotOwner, Store, valid_key
 
 MAX_PUSH_BYTES = 8 * 1024 * 1024
+MAX_REPORTED_PROBLEMS = 20
 SOCKET_TIMEOUT_SECONDS = 30
 STATIC = {
     "viewer.css": "text/css; charset=utf-8",
@@ -45,7 +47,7 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
-DOC_API_RE = re.compile(r"^/api/docs/([^/]+)/([^/]+)$")
+DOC_API_RE = re.compile(r"^/api/docs/([^/]+)/([^/]+)/([^/]+)$")
 PAGE_RE = re.compile(r"^/([a-z]+)(\.json)?$")
 SLUG_IN_PATH_RE = re.compile(r"^/[a-z]{8,16}(?=$|[.?])")
 
@@ -124,9 +126,9 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return auth[0]
 
-    def doc_id(self) -> tuple[str, str] | None:
+    def doc_key(self) -> Key | None:
         m = DOC_API_RE.match(urlsplit(self.path).path)
-        return m.groups() if m and valid_id(*m.groups()) else None
+        return m.groups() if m and valid_key(m.groups()) else None
 
     @staticmethod
     def parse_rev(query: dict) -> tuple[bool, int | None]:
@@ -174,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
         if not m.group(2):
             return self.reply(HTTPStatus.OK, page.viewer_page(), "text/html; charset=utf-8")
         ok, rev = self.parse_rev(query)
-        doc = self.store.get(*target, rev) if ok else None
+        doc = self.store.get(target, rev) if ok else None
         if doc is None:
             return self.not_found()
         # Only what the viewer shows; who pushed and the agent-side document
@@ -192,12 +194,12 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if path == "/api/docs":
             return self.reply_json(HTTPStatus.OK, {"docs": self.store.list()})
-        target = self.doc_id()
+        key = self.doc_key()
         ok, rev = self.parse_rev(query)
-        doc = self.store.get(*target, rev) if target and ok else None
+        doc = self.store.get(key, rev) if key and ok else None
         if doc is None:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        doc["revisions"] = self.store.revisions(*target)
+        doc["revisions"] = self.store.revisions(key)
         self.reply_json(HTTPStatus.OK, doc)
 
     def do_PUT(self) -> None:
@@ -206,9 +208,13 @@ class Handler(BaseHTTPRequestHandler):
         name = self.authorize(write=True)
         if name is None:
             return None
-        target = self.doc_id()
-        if target is None:
+        key = self.doc_key()
+        if key is None:
             return self.refuse(HTTPStatus.NOT_FOUND, "not found")
+        # Checked again under the store's lock; this avoids reading the body.
+        owner = self.store.owner(key)
+        if owner not in (None, name):
+            return self.refuse(HTTPStatus.FORBIDDEN, f"the document belongs to {owner}")
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -219,23 +225,32 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
         except (ValueError, RecursionError):
             return self.reply_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
-        errors = validate_push(payload)
-        if errors:
+        problems = check_push(payload, key)
+        if problems:
+            details = [str(p) for p in problems[:MAX_REPORTED_PROBLEMS]]
             return self.reply_json(
-                HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid document", "details": errors}
+                HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid document", "details": details}
             )
-        meta = self.store.put(*target, payload, pushed_by=name)
+        try:
+            meta = self.store.put(key, payload, pushed_by=name)
+        except NotOwner as e:
+            return self.reply_json(HTTPStatus.FORBIDDEN, {"error": str(e)})
         self.reply_json(HTTPStatus.CREATED, {**meta, "path": f"/{meta['slug']}"})
 
     def do_DELETE(self) -> None:
         if not self.host_allowed():
             return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
-        if self.authorize(write=True) is None:
+        name = self.authorize(write=True)
+        if name is None:
             return None
-        target = self.doc_id()
-        if target is None or not self.store.delete(*target):
+        key = self.doc_key()
+        try:
+            deleted = key is not None and self.store.delete(key, deleted_by=name)
+        except NotOwner as e:
+            return self.reply_json(HTTPStatus.FORBIDDEN, {"error": str(e)})
+        if not deleted:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        self.reply_json(HTTPStatus.OK, {"deleted": "/".join(target)})
+        self.reply_json(HTTPStatus.OK, {"deleted": "/".join(key)})
 
 
 def make_server(

@@ -1,98 +1,87 @@
 # Copyright 2026 The explain developers
 # SPDX-License-Identifier: MIT
 
-"""Client side of the server API: push a walkthrough, pull one back."""
+"""HTTP client for the server API. Document ids are validated by the
+caller."""
 
 from __future__ import annotations
 
 import json
 import urllib.error
 import urllib.request
-from pathlib import Path
+from urllib.parse import urlsplit
 
-from .document.resolve import capture_path, collect_captures, resolve
+from .errors import ExplainError
+
+TIMEOUT_SECONDS = 60
+# Plain http is accepted only where the token cannot leave the machine.
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
 
-class ClientError(Exception):
+class ClientError(ExplainError):
     pass
 
 
-def default_id(doc: dict) -> str:
-    """Return `<project>/<change>`: the document's `id`, else derived from the
-    change (v8/v8 change 123 becomes v8/123)."""
-    if "id" in doc:
-        return doc["id"]
-    change = doc["change"]
-    return f"{change['project'].split('/')[-1].lower()}/{change['number']}"
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Fail on redirects: urllib would resend the token to the new location,
+    and the API never redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _request(method: str, url: str, token: str, body: bytes | None = None) -> dict:
+    parts = urlsplit(url)
+    if parts.scheme == "http" and parts.hostname not in LOOPBACK:
+        raise ClientError(
+            f"refusing to send the token to {parts.hostname} over plain http", "use https"
+        )
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ClientError(f"bad server URL: {url}")
     request = urllib.request.Request(
         url,
         data=body,
         method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with _OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as e:
-        try:
-            detail = json.loads(e.read())
-        except ValueError:
-            detail = {}
+        with e:
+            try:
+                detail = json.loads(e.read())
+            except ValueError:
+                detail = {}
         lines = [f"{method} {url}: {e.code} {detail.get('error', e.reason)}"]
         lines += [f"  {d}" for d in detail.get("details", [])]
         raise ClientError("\n".join(lines)) from None
     except urllib.error.URLError as e:
         raise ClientError(f"{method} {url}: {e.reason}") from None
+    except (OSError, ValueError) as e:
+        raise ClientError(f"{method} {url}: {e}") from None
 
 
-def push(
-    server: str, token: str, document: Path, repo: str | None = None, doc_id: str | None = None
-) -> dict:
-    """Resolve `document` locally and store it on the server as a new
-    revision. The unresolved document and its capture files travel along so
-    that another agent can pull, edit and re-resolve."""
-    document = document.resolve()
-    doc = json.loads(document.read_text())
-    resolved = resolve(doc, document.parent, repo)
-    source = {**doc, "change": {k: v for k, v in doc["change"].items() if k != "repo"}}
-    payload = {
-        "source": source,
-        "captures": collect_captures(doc, document.parent),
-        "resolved": resolved,
-    }
-    url = f"{server.rstrip('/')}/api/docs/{doc_id or default_id(doc)}"
-    return _request("PUT", url, token, json.dumps(payload, ensure_ascii=False).encode())
+def _url(server: str, path: str) -> str:
+    return f"{server.rstrip('/')}/api/docs{path}"
+
+
+def put(server: str, token: str, doc_id: str, payload: dict) -> dict:
+    body = json.dumps(payload, ensure_ascii=False).encode()
+    return _request("PUT", _url(server, f"/{doc_id}"), token, body)
+
+
+def get(server: str, token: str, doc_id: str, rev: int | None = None) -> dict:
+    query = f"?rev={rev}" if rev is not None else ""
+    return _request("GET", _url(server, f"/{doc_id}{query}"), token)
 
 
 def list_docs(server: str, token: str) -> list[dict]:
-    return _request("GET", f"{server.rstrip('/')}/api/docs", token)["docs"]
+    return _request("GET", _url(server, ""), token)["docs"]
 
 
-def unpublish(server: str, token: str, doc_id: str) -> None:
-    """Delete a document with all revisions. Its page address stops working
-    and is not reused."""
-    _request("DELETE", f"{server.rstrip('/')}/api/docs/{doc_id}", token)
-
-
-def pull(server: str, token: str, doc_id: str, target: Path, rev: int | None = None) -> dict:
-    """Fetch a stored walkthrough and write its unresolved document and
-    capture files into `target`."""
-    url = f"{server.rstrip('/')}/api/docs/{doc_id}"
-    if rev is not None:
-        url += f"?rev={rev}"
-    stored = _request("GET", url, token)
-    target.mkdir(parents=True, exist_ok=True)
-    for name, text in stored["captures"].items():
-        path = capture_path(target, name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    (target / "walkthrough.json").write_text(
-        json.dumps(stored["source"], ensure_ascii=False, indent=2) + "\n"
-    )
-    return stored["meta"]
+def delete(server: str, token: str, doc_id: str) -> None:
+    _request("DELETE", _url(server, f"/{doc_id}"), token)

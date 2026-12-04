@@ -3,7 +3,6 @@
     "number": 8871610,
     "patchset": 7,
     "commit": "454fbd299417ac229a3cec8efccd0f10d8c4c858",
-    "repo": "/Users/jakob/src/v8/main",
     "host": "chromium-review.googlesource.com",
     "project": "v8/v8",
     "component": "maglev",
@@ -86,7 +85,7 @@
           ],
           "notes": [
             {"text": "`AdditiveSafeInt` becomes a known range **and** a widening step, so a loop Phi that grows past Int32 settles here before giving up at `All`.",
-             "anchors": [{"pane": 0, "from": "V(AdditiveSafeInt", "to": "kMaxAdditiveSafeIntegerFeedback)"}, {"pane": 0, "from": 131, "to": 132}]},
+             "anchors": [{"pane": 0, "from": 67, "to": 68}, {"pane": 0, "from": 131, "to": 132}]},
             {"text": "Conversions now forward their input's range. This is generic: every `is_conversion()` node except the two listed.",
              "status": "review",
              "anchors": [{"pane": 1, "from": "if constexpr ((NodeT::kProperties.is_conversion()", "to": "UnionUpdate(node, r);"}]},

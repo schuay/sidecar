@@ -3,11 +3,16 @@
 
 """On-disk state of the server: documents, page slugs and agent tokens.
 
+A document is keyed by (project, change, patchset): it describes one
+patchset, and a newer patchset gets a document of its own. The token that
+first pushes a document owns it; only the owner can push to it or delete it.
+A token's name is its identity.
+
 Layout under the data directory:
 
-    docs/<project>/<change>/000001.json   one file per pushed revision
-    docs/<project>/<change>/index.json    summary of the latest revision
-    slugs.json                            page slug to document
+    docs/<project>/<change>/<patchset>/000001.json   one file per revision
+    docs/<project>/<change>/<patchset>/index.json    latest revision, owner
+    slugs.json                                       page slug to key
     tokens.json
 """
 
@@ -24,8 +29,8 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-CHANGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+from ..document.schema import CHANGE_RE, PATCHSET_RE, PROJECT_RE
+
 TOKEN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
 # A page is public to whoever knows its slug, so the slug is the secret:
 # 12 random letters are about 56 bits.
@@ -33,9 +38,22 @@ SLUG_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 SLUG_LENGTH = 12
 SLUG_RE = re.compile(r"^[a-z]{8,16}$")
 
+Key = tuple[str, str, str]
 
-def valid_id(project: str, change: str) -> bool:
-    return bool(PROJECT_RE.match(project)) and bool(CHANGE_RE.match(change))
+
+class NotOwner(Exception):
+    def __init__(self, owner: str):
+        super().__init__(f"the document belongs to {owner}")
+        self.owner = owner
+
+
+def valid_key(key) -> bool:
+    return (
+        len(key) == 3
+        and bool(PROJECT_RE.match(key[0]))
+        and bool(CHANGE_RE.match(key[1]))
+        and bool(PATCHSET_RE.match(key[2]))
+    )
 
 
 def _digest(secret: str) -> str:
@@ -66,29 +84,37 @@ class Store:
 
     # --- Documents ---------------------------------------------------------
 
-    def _dir(self, project: str, change: str) -> Path:
-        if not valid_id(project, change):
-            raise ValueError("invalid document id")
-        return self.docs / project / change
+    def _dir(self, key: Key) -> Path:
+        if not valid_key(key):
+            raise ValueError("invalid document key")
+        return self.docs.joinpath(*key)
 
-    def revisions(self, project: str, change: str) -> list[int]:
-        folder = self._dir(project, change)
+    def revisions(self, key: Key) -> list[int]:
+        folder = self._dir(key)
         if not folder.is_dir():
             return []
         return sorted(int(p.stem) for p in folder.glob("[0-9]*.json"))
 
-    def put(self, project: str, change: str, payload: dict, pushed_by: str) -> dict:
-        folder = self._dir(project, change)
+    def owner(self, key: Key) -> str | None:
+        index = _read_json(self._dir(key) / "index.json", None)
+        return index["owner"] if index else None
+
+    def put(self, key: Key, payload: dict, pushed_by: str) -> dict:
+        """Store a new revision. Raises NotOwner if another token owns the
+        document."""
+        folder = self._dir(key)
         resolved = payload["resolved"]
         with self._lock:
-            revs = self.revisions(project, change)
+            owner = self.owner(key)
+            if owner not in (None, pushed_by):
+                raise NotOwner(owner)
+            revs = self.revisions(key)
             meta = {
-                "project": project,
-                "change": change,
-                "slug": self._slug_for(project, change),
+                "id": "/".join(key),
+                "slug": self._slug_for(key),
                 "rev": (revs[-1] if revs else 0) + 1,
                 "pushed_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "pushed_by": pushed_by,
+                "owner": pushed_by,
             }
             _write_json(
                 folder / f"{meta['rev']:06d}.json",
@@ -99,60 +125,55 @@ class Store:
                     "resolved": resolved,
                 },
             )
-            _write_json(
-                folder / "index.json",
-                {
-                    **meta,
-                    "title": resolved["title"],
-                    "number": resolved["change"]["number"],
-                    "patchset": resolved["change"]["patchset"],
-                },
-            )
+            _write_json(folder / "index.json", {**meta, "title": resolved["title"]})
         return meta
 
-    def get(self, project: str, change: str, rev: int | None = None) -> dict | None:
-        revs = self.revisions(project, change)
+    def get(self, key: Key, rev: int | None = None) -> dict | None:
+        revs = self.revisions(key)
         if not revs or (rev is not None and rev not in revs):
             return None
         chosen = revs[-1] if rev is None else rev
-        return _read_json(self._dir(project, change) / f"{chosen:06d}.json", None)
+        return _read_json(self._dir(key) / f"{chosen:06d}.json", None)
 
-    def delete(self, project: str, change: str) -> bool:
-        """Remove a document with all revisions and retire its slug."""
-        folder = self._dir(project, change)
+    def delete(self, key: Key, deleted_by: str) -> bool:
+        """Remove a document with all revisions and retire its slug. Raises
+        NotOwner if another token owns it."""
+        folder = self._dir(key)
         with self._lock:
-            slugs = _read_json(self.root / "slugs.json", {})
-            kept = {s: t for s, t in slugs.items() if t != [project, change]}
-            if len(kept) != len(slugs):
-                _write_json(self.root / "slugs.json", kept, private=True)
-            if not folder.is_dir():
+            owner = self.owner(key)
+            if owner is None:
                 return False
+            if owner != deleted_by:
+                raise NotOwner(owner)
+            slugs = _read_json(self.root / "slugs.json", {})
+            kept = {s: t for s, t in slugs.items() if tuple(t) != key}
+            _write_json(self.root / "slugs.json", kept, private=True)
             shutil.rmtree(folder)
         return True
 
     def list(self) -> list[dict]:
-        entries = [_read_json(p, None) for p in self.docs.glob("*/*/index.json")]
+        entries = [_read_json(p, None) for p in self.docs.glob("*/*/*/index.json")]
         entries = [e for e in entries if e]
         return sorted(entries, key=lambda e: e["pushed_at"], reverse=True)
 
     # --- Page slugs --------------------------------------------------------
 
-    def _slug_for(self, project: str, change: str) -> str:
+    def _slug_for(self, key: Key) -> str:
         """Return the document's slug, assigning one on first use. The caller
         holds the lock."""
         slugs = _read_json(self.root / "slugs.json", {})
         for slug, target in slugs.items():
-            if target == [project, change]:
+            if tuple(target) == key:
                 return slug
         while True:
             slug = "".join(secrets.choice(SLUG_ALPHABET) for _ in range(SLUG_LENGTH))
             if slug not in slugs:
                 break
-        slugs[slug] = [project, change]
+        slugs[slug] = list(key)
         _write_json(self.root / "slugs.json", slugs, private=True)
         return slug
 
-    def by_slug(self, slug: str) -> tuple[str, str] | None:
+    def by_slug(self, slug: str) -> Key | None:
         if not SLUG_RE.match(slug):
             return None
         target = _read_json(self.root / "slugs.json", {}).get(slug)
