@@ -1,0 +1,30 @@
+# Adjust to the local Traefik setup: the entrypoint name (websecure), the
+# network name (traefik) and, if certificates come from a resolver, add
+# traefik.http.routers.explain.tls.certresolver.
+services:
+  explain:
+    build: .
+    restart: unless-stopped
+    environment:
+      # Requests for any other Host are refused.
+      EXPLAIN_HOSTNAME: explain.linke.cx
+    volumes:
+      # Must be writable by uid 10001.
+      - ./data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [traefik]
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.explain.rule: Host(`explain.linke.cx`)
+      traefik.http.routers.explain.entrypoints: websecure
+      traefik.http.routers.explain.tls: "true"
+      traefik.http.routers.explain.middlewares: explain-ratelimit
+      traefik.http.middlewares.explain-ratelimit.ratelimit.average: "20"
+      traefik.http.middlewares.explain-ratelimit.ratelimit.burst: "60"
+      traefik.http.services.explain.loadbalancer.server.port: "8080"
+
+networks:
+  traefik:
+    external: true

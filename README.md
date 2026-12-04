@@ -4,28 +4,97 @@ Annotated walkthroughs of code changes, built for review: related code side
 by side, notes anchored to lines in several places at once, real examples,
 little prose.
 
-Status: presentation prototype.
+Status: prototype. Python standard library only; the viewer has no
+dependencies either.
 
 ## How it works
 
 A walkthrough is a JSON document that holds references only: file paths, text
-landmarks and capture files, plus notes and prose. `build.py` resolves the
-references against the change's commit and writes one self-contained page. No
-code or output is authored by hand, and a landmark that no longer matches
-fails the build.
+landmarks and capture files, plus notes and prose. Resolving reads the
+referenced text from git at the change's commit and from the capture files.
+No code or output is authored by hand, and a landmark that no longer matches
+is an error.
+
+Agents resolve locally, where the checkout and the builds are, and push the
+result. The server stores, validates and renders; it has no git access.
+
+## Client
 
 ```sh
-python3 build.py examples/v8-8871610/walkthrough.json   # writes dist/index.html
-node tools/smoke.cjs dist/index.html                    # runs the page script in Node
-python3 -m http.server --directory dist 8791
+python3 -m explain build examples/v8-8871610/walkthrough.json --repo ~/src/v8/main
+node tools/smoke.cjs dist/index.html        # runs the page script in Node
+
+export EXPLAIN_SERVER=https://explain.linke.cx
+export EXPLAIN_TOKEN=explain_...
+python3 -m explain push walkthrough.json --repo ~/src/v8/main
+python3 -m explain pull v8/8871610 work/     # document and captures, to edit and push again
 ```
 
-The example needs a V8 checkout that has the patchset commit; the path is in
-the document's `change.repo`.
+`push` prints the page address. Agents address a document by
+`<project>/<change>`, taken from the document's `id` or derived from its
+change (`v8/v8` change 8871610 is `v8/8871610`). Each push is a new revision.
+
+## Server
+
+```sh
+python3 -m explain password                  # reader password, at least 12 chars
+python3 -m explain token add review-agent    # prints the token once
+python3 -m explain token add ci --read-only
+python3 -m explain token list
+python3 -m explain token revoke review-agent
+python3 -m explain serve --hostname explain.linke.cx
+```
+
+State lives in `--data` (default `$EXPLAIN_DATA`, else `./data`). The token
+and password commands edit files there and take effect on a running server.
+
+With Docker behind Traefik: see `compose.yaml`, then
+
+```sh
+mkdir data && sudo chown 10001 data
+docker compose up -d --build
+docker compose exec explain python -m explain password
+docker compose exec explain python -m explain token add review-agent
+```
+
+For local testing over plain http add `--insecure-cookies`.
+
+### API
+
+| Request | Auth | |
+|---|---|---|
+| `PUT /api/docs/<project>/<change>` | write token | store a new revision; returns `slug`, `path`, `rev` |
+| `GET /api/docs/<project>/<change>[?rev=N]` | any token | stored revision: `source`, `captures`, `resolved`, `meta` |
+| `GET /api/docs` | any token | list of documents |
+| `GET /api/view/<slug>[?rev=N]` | session | what the viewer shows: `resolved`, `meta` |
+| `GET /<slug>` | session | the page |
+
+### Security model
+
+- Two separate credentials. Agents hold bearer tokens (256 bit, stored
+  hashed, revocable, read or write). Readers hold the password and get a
+  session cookie. A session can only read, and only through `/api/view/`.
+- Pages live at random 8-letter slugs, assigned on first push. The slug is
+  not a credential: every page also requires a session. Without one, an
+  existing and a missing page answer identically.
+- Pushed documents are untrusted. The server accepts only the shape the
+  viewer expects, with size bounds, and only https links. The viewer escapes
+  all text. A content security policy forbids inline script and style and all
+  third-party loads.
+- The session cookie is `HttpOnly`, `Secure`, `SameSite=Lax` and uses the
+  `__Host-` prefix, so other subdomains cannot set it. Sign-in is throttled
+  after three failures. Form posts from other origins and requests for other
+  host names are refused.
+- The container runs as an unprivileged user on a read-only filesystem with
+  no capabilities.
+
+Not covered: TLS (Traefik terminates it), per-client rate limits beyond the
+Traefik middleware in `compose.yaml`, and more than one reader account.
 
 ## Document
 
-- `change`: repo path, commit, and the Gerrit coordinates used for links.
+- `change`: commit and the Gerrit coordinates used for links; `repo` is the
+  local checkout (or pass `--repo`) and is never sent to the server.
 - `files`: role (`core`, `support`, `mechanical`, `test`) and purpose per file.
 - `sections[].blocks[]`:
   - `prose`: short markdown.
@@ -43,10 +112,11 @@ A note has `text`, an optional `status` (`verified`, `unverified`, `review`)
 and `anchors`: `{pane, from, to}` with the same landmark rules, searched
 within the pane.
 
-## Files
+## Tests
 
-- `build.py`: resolver and page writer (standard library only).
-- `template.html`: renderer, no dependencies.
-- `tools/smoke.cjs`: script-level check of a built page.
-- `tools/shot.cjs`: screenshots through Playwright (`PW_MODULE` and `PW_CHROME` select the
-  Playwright install and browser binary).
+```sh
+python3 -m unittest discover -s tests
+```
+
+`tools/shot.cjs` takes screenshots through Playwright (`PW_MODULE` and
+`PW_CHROME` select the install and browser binary).

@@ -38,7 +38,7 @@ class El {
       this.children.push(n);
     }
   }
-  replaceChildren() { this.children = []; }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   dispatch(type, event = {}) { for (const fn of this.listeners[type] || []) fn(event); }
   matches(sel) {
@@ -79,9 +79,10 @@ const document = {
 };
 
 const html = fs.readFileSync(process.argv[2], 'utf8');
-const script = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
 vm.runInNewContext(script, {
   document,
+  window: {},
   IntersectionObserver: Observer,
   ResizeObserver: Observer,
   matchMedia: () => ({matches: false}),
@@ -114,7 +115,7 @@ for (const figure of figures) {
 const count = sel => body.querySelectorAll(sel).length;
 console.log(JSON.stringify({
   sections: count('.section'), figures: figures.length, panes: count('.pane'),
-  rows: count('.row'), anchoredRows: count('.row.anch'), notes: count('.note'),
+  rows: count('.row'), anchoredRows: count('.row.anch'), notes: figures.reduce((n, f) => n + f.querySelectorAll('.note').length, 0),
   risks: count('.risk'), files: count('.file'), failures,
 }));
 if (process.argv[3]) {

@@ -1,24 +1,17 @@
-#!/usr/bin/env python3
-"""Resolve a walkthrough document and render it to one self-contained page.
+"""Resolve a walkthrough document against the change it describes.
 
 The document holds references only: file paths, line landmarks, captured
-output files. This script resolves them against the change's commit, so no
-code or output text is ever authored by hand. A landmark that no longer
-matches fails the build.
-
-Usage: build.py walkthrough.json [-o dist/index.html]
+output files. Resolving reads the referenced text from git and from capture
+files, so no code or output is ever authored by hand. A landmark that no
+longer matches is an error.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
 import re
 import subprocess
-import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 LANG_BY_SUFFIX = {
     ".cc": "cpp",
@@ -43,11 +36,13 @@ def git(repo: str, *args: str) -> str:
 
 
 class Change:
-    def __init__(self, spec: dict, base: Path):
+    def __init__(self, spec: dict, base: Path, repo: str | None = None):
         self.spec = spec
         # Directory that capture file paths are relative to.
         self.base = base
-        self.repo = spec["repo"]
+        self.repo = repo or spec.get("repo")
+        if not self.repo:
+            raise ResolveError("no repository: pass --repo or set change.repo")
         self.commit = spec["commit"]
         self._files: dict[str, list[str]] = {}
         self._edits: dict[str, tuple[set[int], dict[int, list[str]]]] = {}
@@ -145,7 +140,7 @@ def resolve_pane(change: Change, pane: dict, what: str) -> dict:
         origin = {"path": path, "rev": f"PS{change.spec['patchset']}"}
     elif kind == "capture":
         path = pane["file"]
-        lines = (change.base / path).read_text().split("\n")
+        lines = capture_path(change.base, path).read_text().split("\n")
         added, removed = set(), {}
         origin = {"path": path, "command": pane.get("command")}
     else:
@@ -227,8 +222,37 @@ def resolve_block(change: Change, block: dict, where: str) -> dict:
     return block
 
 
-def resolve(doc: dict, base: Path) -> dict:
-    change = Change(doc["change"], base)
+def capture_path(base: Path, path: str) -> Path:
+    """Return the location of a capture file, which must lie under `base`."""
+    target = (base / path).resolve()
+    if not target.is_relative_to(base.resolve()):
+        raise ResolveError(f"capture path escapes the document folder: {path}")
+    return target
+
+
+def iter_panes(doc: dict):
+    def walk(blocks):
+        for block in blocks:
+            if block["type"] == "figure":
+                yield from block["panes"]
+            elif block["type"] == "aside":
+                yield from walk(block["blocks"])
+
+    for section in doc["sections"]:
+        yield from walk(section["blocks"])
+
+
+def collect_captures(doc: dict, base: Path) -> dict[str, str]:
+    """Return the text of every capture file the document references."""
+    return {
+        pane["file"]: capture_path(base, pane["file"]).read_text()
+        for pane in iter_panes(doc)
+        if pane["kind"] == "capture"
+    }
+
+
+def resolve(doc: dict, base: Path, repo: str | None = None) -> dict:
+    change = Change(doc["change"], base, repo)
     roles = doc.get("files", {})
     files = [
         {**stat, **roles.get(stat["path"], {}), "link": change.link(stat["path"])}
@@ -255,30 +279,3 @@ def resolve(doc: dict, base: Path) -> dict:
         "files": files,
         "sections": sections,
     }
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("document", type=Path)
-    parser.add_argument(
-        "-o", "--output", type=Path, default=HERE / "dist" / "index.html"
-    )
-    args = parser.parse_args()
-
-    try:
-        document = args.document.resolve()
-        resolved = resolve(json.loads(document.read_text()), document.parent)
-    except ResolveError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 1
-
-    data = json.dumps(resolved, ensure_ascii=False).replace("</", "<\\/")
-    template = (HERE / "template.html").read_text()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(template.replace("/*__DATA__*/null", data))
-    print(f"wrote {args.output}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
