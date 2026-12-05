@@ -392,6 +392,10 @@ test('syntax highlighting covers extended languages and hover token matching', (
   assert.ok(ui.highlight('def foo(x): # note', 'py').includes('sc-tok-com'));
   assert.ok(ui.highlight('fn bar(val: i32)', 'rs').includes('sc-tok-kw'));
   assert.ok(ui.highlight('mov x0, x1 ; copy', 'asm').includes('data-tok="x0"'));
+  const maskedAsm = ui.highlight('0x\u2026   100  1e620123       scvtf d3, w9', 'asm');
+  assert.ok(maskedAsm.includes('sc-tok-dim') &&
+      maskedAsm.includes('sc-tok-kw" data-tok="scvtf">scvtf</span>') &&
+      maskedAsm.includes('data-tok="d3"'), maskedAsm);
   assert.ok(ui.highlight('%res = add i32 %a, %b', 'ir').includes('data-tok="%res"'));
   assert.ok(ui.highlight('+added', 'diff').includes('sc-ansi-green'));
   // Maglev node def `20:` and ref `n20` share `data-tok="n20"`; block `b4` tagged `b4`.

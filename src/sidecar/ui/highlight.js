@@ -151,7 +151,7 @@
   }
 
   const ASM_REG_RE = /^(?:[er]?[abcd]x|[er]?[sd]i|[er]?[bs]p|r(?:1[0-5]|[89])[dwb]?|x(?:[12]?\d|30)|w(?:[12]?\d|30)|[vqds](?:[12]?\d|3[01])(?:\.\d+[bhsdq])?|sp|lr|pc|fp|xzr|wzr|[xyz]mm\d+|al|ah|bl|bh|cl|ch|dl|dh|sil|dil|bpl|spl)$/i;
-  const ASM_PREFIX_RE = /^(\s*[0-9a-f]+\s+[0-9a-f]{8}\s+)/i;
+  const ASM_PREFIX_RE = /^(\s*(?:0x(?:\u2026|[0-9a-f]+)\s+)?[0-9a-f]+\s+[0-9a-f]{8}\s+)/i;
   const ASM_RE = /(;.*$|\/\/.*$)|("(?:[^"\\]|\\.)*")|(#?[+-]?0x[0-9a-fA-F]+\b|#?-?\b\d+\b)|(\.[A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_.]*)|([\s\S])/g;
 
   function highlightAsm(text) {
