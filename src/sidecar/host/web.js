@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // Web host for standalone builds and served pages. Owns document loading,
-// page title, theme toggle, and the navigation rail; delegates document
+// page title, theme toggle, and the collapsible navigation rail; delegates document
 // rendering to SidecarUI.Walkthrough and status legend badges to
 // SidecarUI.StatusChip.
 
@@ -104,6 +104,30 @@
     }
   }
 
+  // The collapsed state persists across pages; storage may be unavailable.
+  function setupRailToggle() {
+    const button = document.getElementById('rail-toggle');
+    if (!button) return;
+    const html = document.documentElement;
+    const apply = collapsed => {
+      if (collapsed) html.dataset.rail = 'collapsed';
+      else delete html.dataset.rail;
+      button.textContent = collapsed ? '\u203a' : '\u2039';
+      const label = collapsed ? 'Show navigation' : 'Hide navigation';
+      button.setAttribute('aria-label', label);
+      button.setAttribute('title', label);
+      button.setAttribute('aria-expanded', String(!collapsed));
+    };
+    let stored = null;
+    try { stored = localStorage.getItem('sidecar.rail'); } catch {}
+    apply(stored === 'collapsed');
+    button.addEventListener('click', () => {
+      const collapsed = html.dataset.rail !== 'collapsed';
+      apply(collapsed);
+      try { localStorage.setItem('sidecar.rail', collapsed ? 'collapsed' : 'open'); } catch {}
+    });
+  }
+
   function showError(message) {
     const root = document.getElementById('root');
     if (root) root.replaceChildren(h('p', {class: 'load-error'}, message));
@@ -152,6 +176,8 @@
   document.documentElement.dataset.theme =
       typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
           ? 'dark' : 'light';
+
+  setupRailToggle();
 
   if (typeof window !== 'undefined' && window.SIDECAR_DATA) mount(window.SIDECAR_DATA, null);
   else load();

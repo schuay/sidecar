@@ -53,6 +53,15 @@ a { color: inherit; }
   color: var(--ex-muted); background: none; border: 1px solid var(--ex-line-2);
   border-radius: 999px; padding: 7px 12px;
 }
+.rail-toggle {
+  position: fixed; top: 10px; left: 10px; z-index: 10;
+  width: 26px; height: 26px; padding: 0; cursor: pointer;
+  font: 15px/1 var(--ex-mono); color: var(--ex-muted);
+  background: var(--ex-bg); border: 1px solid var(--ex-line-2); border-radius: 6px;
+}
+.rail-toggle:hover { color: var(--ex-ink); border-color: var(--ex-muted); }
+html[data-rail="collapsed"] .shell { grid-template-columns: minmax(0, 1fr); }
+html[data-rail="collapsed"] .rail { display: none; }
 .theme:hover { color: var(--ex-ink); border-color: var(--ex-muted); }
 
 /* Main */
@@ -62,5 +71,5 @@ main { padding: 64px clamp(28px, 4.2vw, 76px) 140px; min-width: 0; }
 
 @media (max-width: 1180px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  .rail { display: none; }
+  .rail, .rail-toggle { display: none; }
 }

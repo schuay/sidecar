@@ -101,7 +101,8 @@ document.documentElement = new El('html', document);
 const body = new El('body', document);
 const rail = new El('aside', document); rail.setAttribute('id', 'rail');
 const root = new El('div', document); root.setAttribute('id', 'root');
-body.append(rail, root);
+const railToggle = new El('button', document); railToggle.setAttribute('id', 'rail-toggle');
+body.append(railToggle, rail, root);
 
 class Observer { observe() {} disconnect() {} }
 
@@ -148,6 +149,17 @@ for (const figure of figures) {
     }
   });
 }
+
+const htmlEl = document.documentElement;
+if (htmlEl.dataset.rail || railToggle.attrs['aria-expanded'] !== 'true') {
+  console.log('FAIL: rail does not start expanded'); failures++;
+}
+railToggle.dispatch('click');
+if (htmlEl.dataset.rail !== 'collapsed' || railToggle.attrs['aria-expanded'] !== 'false') {
+  console.log('FAIL: rail toggle did not collapse'); failures++;
+}
+railToggle.dispatch('click');
+if (htmlEl.dataset.rail) { console.log('FAIL: rail toggle did not expand'); failures++; }
 
 const count = sel => body.querySelectorAll(sel).length;
 console.log(JSON.stringify({

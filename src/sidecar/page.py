@@ -42,6 +42,7 @@ SHELL = """<!doctype html>
 </head>
 <body>
 <div class="shell">
+  <button type="button" class="rail-toggle" id="rail-toggle"></button>
   <aside class="rail" id="rail"></aside>
   <main><div class="col" id="root"></div></main>
 </div>
