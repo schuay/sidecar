@@ -481,6 +481,10 @@ class ServerTest(unittest.TestCase):
             self.assertIsNone(store.by_slug(short["slug"]))
             self.assertIsNotNone(srv)
 
+    def test_a_taken_port_is_reported_as_such(self):
+        with self.assertRaises(OSError):
+            make_server(self.store, "127.0.0.1", self.server.server_port)
+
     def test_sweep_leaves_a_missing_data_directory_alone(self):
         missing = Path(self.tmp.name) / "typo"
         self.assertEqual(Store(missing).sweep(), [])

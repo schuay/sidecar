@@ -310,11 +310,12 @@ class SidecarServer(ThreadingHTTPServer):
     """ThreadingHTTPServer with an optional background retention sweeper."""
 
     def __init__(self, address, handler, store: Store, sweep_interval: float):
+        # Set before binding: a failed bind calls server_close().
+        self._sweep_stop = threading.Event()
+        self._sweep_thread: threading.Thread | None = None
         super().__init__(address, handler)
         self.daemon_threads = True
         self._store = store
-        self._sweep_stop = threading.Event()
-        self._sweep_thread: threading.Thread | None = None
         if sweep_interval > 0:
             self._sweep_thread = threading.Thread(
                 target=self._sweep_loop, args=(sweep_interval,), daemon=True
