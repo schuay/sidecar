@@ -18,10 +18,13 @@ Layout under the data directory:
     slugs.json                0600, page slug -> doc id
     tokens.json               0600, token name -> sha256, scope, created
     local.token               0600, optional auto-managed local write token
+    .lock                     held while changing any of the above
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import hmac
 import json
@@ -29,7 +32,6 @@ import os
 import re
 import secrets
 import shutil
-import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -92,7 +94,15 @@ class Store:
         self.docs = self.root / "docs"
         self.default_ttl = default_ttl
         self.max_ttl = max_ttl
-        self._lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def _locked(self):
+        """Serialize changes across threads and processes: `gc` and `token`
+        change the same files as a running server."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        with open(self.root / ".lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            yield
 
     # --- Retention ---------------------------------------------------------
 
@@ -193,7 +203,7 @@ class Store:
     ) -> dict:
         """Create a new document at revision 1 with fresh opaque id and slug."""
         ts = now or datetime.now(UTC)
-        with self._lock:
+        with self._locked():
             doc_id = self._new_doc_id()
             slug, slugs = self._pick_slug_locked()
             expires_at = self._compute_expires_at(ttl, ts)
@@ -217,7 +227,7 @@ class Store:
         if not valid_doc_id(doc_id):
             return None
         ts = now or datetime.now(UTC)
-        with self._lock:
+        with self._locked():
             existing = self.index(doc_id)
             if existing is None:
                 return None
@@ -250,7 +260,7 @@ class Store:
         if not valid_doc_id(doc_id):
             return False
         folder = self._dir(doc_id)
-        with self._lock:
+        with self._locked():
             owner = self.owner(doc_id)
             if owner is None:
                 return False
@@ -266,7 +276,7 @@ class Store:
         document ids."""
         ts = now or datetime.now(UTC)
         expired: list[str] = []
-        with self._lock:
+        with self._locked():
             if not self.docs.is_dir():
                 return []
             for path in sorted(self.docs.glob("*/index.json")):
@@ -318,7 +328,7 @@ class Store:
     def add_token(self, name: str, scope: str) -> str:
         if not TOKEN_NAME_RE.match(name):
             raise ValueError("token names are lowercase letters, digits, . _ -")
-        with self._lock:
+        with self._locked():
             tokens = _read_json(self.root / "tokens.json", {})
             if name in tokens:
                 raise ValueError(f"token {name!r} exists; revoke it first")
@@ -335,7 +345,7 @@ class Store:
         """Ensure an auto-managed write token exists for local-server mode,
         storing it in `0600 local.token` under the data directory."""
         token_path = self.root / LOCAL_TOKEN_FILE
-        with self._lock:
+        with self._locked():
             if token_path.is_file():
                 existing = token_path.read_text(encoding="utf-8").strip()
                 auth = self.check_token(existing)
@@ -353,7 +363,7 @@ class Store:
             return token, token_path
 
     def revoke_token(self, name: str) -> bool:
-        with self._lock:
+        with self._locked():
             tokens = _read_json(self.root / "tokens.json", {})
             if tokens.pop(name, None) is None:
                 return False

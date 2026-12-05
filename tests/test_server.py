@@ -8,6 +8,8 @@ import http.client
 import io
 import json
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -478,6 +480,17 @@ class ServerTest(unittest.TestCase):
             self.assertIsNone(store.get(short["id"]))
             self.assertIsNone(store.by_slug(short["slug"]))
             self.assertIsNotNone(srv)
+
+    def test_changes_are_serialized_across_processes(self):
+        # `token` and `gc` run as separate processes beside the server.
+        command = [sys.executable, "-m", "sidecar", "token", "add", "other"]
+        command += ["--data", self.tmp.name]
+        with self.store._locked():
+            other = subprocess.Popen(command, stdout=subprocess.DEVNULL)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                other.wait(timeout=1)
+        self.assertEqual(other.wait(timeout=10), 0)
+        self.assertIn("other", self.store.tokens())
 
     def test_ensure_local_token(self):
         token1, path = self.store.ensure_local_token()
