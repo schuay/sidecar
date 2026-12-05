@@ -31,6 +31,7 @@ from .schema import (
     SOURCE,
     STORED,
     has_diff,
+    max_panes,
     validate,
     walk_blocks,
     walk_panes,
@@ -149,6 +150,13 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         if block["type"] != "figure":
             continue
         panes = block["panes"]
+        if len(panes) > max_panes(block):
+            layout = block.get("layout", "columns")
+            error(
+                f"{path}.panes",
+                f"{len(panes)} panes; a {layout} figure takes at most {max_panes(block)}",
+                "split the figure, or set its layout to 'stack'" if layout == "columns" else "",
+            )
         # The line numbers each resolved pane shows. A segment's numbered rows
         # must be exactly its lines, so that the viewer can trust the numbers.
         shown: list[set[int]] = []

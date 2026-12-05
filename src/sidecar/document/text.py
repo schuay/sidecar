@@ -36,7 +36,8 @@ def _summary_blocks(blocks: list, out: list[str], indent: str) -> None:
         if kind == "figure":
             title = f": {block['title']}" if "title" in block else ""
             notes = len(block.get("notes", []))
-            out.append(f"{indent}figure #{block['id']}{title} ({notes} notes)")
+            layout = ", stacked" if block.get("layout") == "stack" else ""
+            out.append(f"{indent}figure #{block['id']}{title} ({notes} notes{layout})")
             for i, pane in enumerate(block["panes"]):
                 segments = pane["segments"]
                 spans = ", ".join(f"{s['start']}-{s['end']}" for s in segments)

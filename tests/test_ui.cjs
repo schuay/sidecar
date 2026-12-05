@@ -334,6 +334,28 @@ test('reusable elements mount standalone without Walkthrough', () => {
   assert.deepStrictEqual(navigated, ['target-1', 'target-2']);
   assert.strictEqual(ui.Figure(sampleFigure(), {document: doc}).element.querySelector('.sc-see'), null);
 
+  // A stacked figure puts each pane in a step with its notes beside it: a
+  // note goes to the first pane it anchors, one without anchors after all.
+  const stackFig = sampleFigure();
+  stackFig.layout = 'stack';
+  stackFig.notes.push({text: 'Second pane only.', anchors: [{pane: 1, start: 1, end: 1}]});
+  stackFig.notes.push({text: 'Unanchored.', anchors: []});
+  const stack = ui.Figure(stackFig, {document: doc});
+  const stepEls = stack.element.querySelectorAll('.sc-step');
+  assert.strictEqual(stepEls.length, 2);
+  assert.strictEqual(stack.element.querySelector('.sc-panes').has('stack'), true);
+  const besides = stepEls.map(step => step.querySelectorAll('.sc-note').map(n => n.attrs['data-i']));
+  assert.deepStrictEqual(besides, [['0'], ['1']]);
+  const trailing = stack.element.children.filter(c => c.has && c.has('sc-notes'));
+  assert.deepStrictEqual(trailing.map(t => t.querySelectorAll('.sc-note').length), [1]);
+  // Hovering a note inside the panes keeps it active.
+  const beside = stepEls[1].querySelector('.sc-note');
+  beside.dispatch('mouseenter');
+  stack.element.querySelector('.sc-panes').dispatch('mouseover', {target: beside});
+  assert.ok(beside.has('on'));
+  assert.ok(stack.element.has('active'));
+  stack.destroy();
+
   // Block dispatcher ignores unknown types
   assert.strictEqual(ui.Block({type: 'unknown_future'}, {document: doc}), null);
 });

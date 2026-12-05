@@ -556,6 +556,7 @@ class ServerTest(unittest.TestCase):
             "resolved.sections[0].blocks[1].panes[0].onload": lambda d: figure(d)["panes"][
                 0
             ].update(onload="x"),
+            "resolved.sections[0].blocks[1].layout": lambda d: figure(d).update(layout="x"),
             "resolved.sections[0].blocks[1].notes[0].see": lambda d: figure(d)["notes"][0].update(
                 see='x" onclick="y'
             ),

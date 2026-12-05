@@ -111,6 +111,9 @@ Do not reduce secondary changes to a list of supporting changes.
 - Give every changed file in `files` a role and a one-line note on what it
   contributes. The change map at the top of the page is the reader's first
   overview and the place they return to; the check warns on gaps.
+- To follow a path through the code (a call chain, an entry point, how a
+  value flows), use a `stack` figure: short excerpts top to bottom, each with
+  a few lines of context and its notes beside it.
 - Put related code side by side in one figure: the definition and its use,
   before and after, the rule and its test.
 - Notes are short, one claim each, anchored to the lines they explain. A

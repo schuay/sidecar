@@ -56,13 +56,13 @@ class SchemaTest(unittest.TestCase):
         doc["anchor"]["gerrit"]["number"] = "123"
         doc["title"] = "x" * 201
         figure = doc["sections"][0]["blocks"][0]
-        figure["panes"] *= 2
+        figure["panes"] *= 5
         figure["notes"][0]["status"] = "proven"
         figure["notes"][0]["anchors"][0]["from"] = 0
         found = problems_at(check_source(doc, Path()))
         self.assertEqual(found["anchor.gerrit.number"].message, "expected a positive integer")
         self.assertEqual(found["title"].message, "longer than 200 characters")
-        self.assertIn("expected 1 to 3 items", found["sections[0].blocks[0].panes"].message)
+        self.assertIn("expected 1 to 8 items", found["sections[0].blocks[0].panes"].message)
         self.assertIn("'verified'", found["sections[0].blocks[0].notes[0].status"].message)
         self.assertIn(
             "line number or text", found["sections[0].blocks[0].notes[0].anchors[0].from"].message
@@ -241,6 +241,21 @@ class ReferenceTest(unittest.TestCase):
         found = problems_at(check_source(doc, Path()))
         self.assertEqual(found["parts[0].to"].hint, "did you mean 'fig-a'?")
         self.assertIn("sections[0].blocks[1].items[0].see", found)
+
+    def test_pane_limit_depends_on_layout(self):
+        doc = document("abc")
+        fig = doc["sections"][0]["blocks"][0]
+        fig["panes"] = [copy.deepcopy(fig["panes"][1]) for _ in range(4)]
+        found = problems_at(check_source(doc, Path()))
+        self.assertIn(
+            "a columns figure takes at most 3", found["sections[0].blocks[0].panes"].message
+        )
+        fig["layout"] = "stack"
+        self.assertEqual(errors(check_source(doc, Path())), [])
+        fig["panes"] = [copy.deepcopy(fig["panes"][0]) for _ in range(9)]
+        self.assertIn("sections[0].blocks[0].panes", problems_at(check_source(doc, Path())))
+        fig["layout"] = "grid"
+        self.assertIn("sections[0].blocks[0].layout", problems_at(check_source(doc, Path())))
 
     def test_anchor_pane_index(self):
         doc = document("abc")

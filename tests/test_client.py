@@ -286,6 +286,14 @@ class ClientTest(unittest.TestCase):
         self.assertEqual((segment["start"], segment["end"]), (2, 3))
 
         self.assertEqual(run_cli("pane", str(path), "src/a.cc", "1", "--figure", "nope")[0], 1)
+        # The figure has 3 panes now, the most columns take; a stack takes more.
+        status, _, err = run_cli("pane", str(path), "src/a.cc", "5", "--figure", "fig-a")
+        self.assertEqual(status, 1)
+        self.assertIn("set its layout to 'stack'", err)
+        doc = json.loads(path.read_text())
+        doc["sections"][0]["blocks"][0]["layout"] = "stack"
+        path.write_text(json.dumps(doc))
+        self.assertEqual(run_cli("pane", str(path), "src/a.cc", "5", "--figure", "fig-a")[0], 0)
         # A capture is named as `capture` names it; other files are refused.
         (path.parent / "captures").mkdir()
         (path.parent / "captures/out.txt").write_text("one\ntwo\n")

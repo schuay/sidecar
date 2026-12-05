@@ -40,7 +40,7 @@ code in each checkout that pulls the document.
 | `type` | Fields |
 |---|---|
 | `prose` | `md` |
-| `figure` | `id`, `panes` (1 to 3), optional `title`, `caption`, `notes` |
+| `figure` | `id`, `panes`, optional `title`, `caption`, `notes`, `layout`. `layout` is `columns` (default: panes side by side, 1 to 3, notes below) or `stack` (panes one under another, 1 to 8, each note beside the first pane it anchors). |
 | `aside` | `title`, `blocks`. Collapsed by default; cannot nest. |
 | `risks` | `items`: `level` (`high`, `medium`, `low`), `title`, `md`, optional `status` and `see` (an id) |
 | `skim` | `items`: `path`, `md` |

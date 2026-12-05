@@ -1,8 +1,10 @@
 // Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
-// Figure: side-by-side CodePanes with anchored notes, hover/pin highlighting,
-// and SVG connectors. Stateful: returns {element, unpin, destroy}.
+// Figure: CodePanes with anchored notes, hover/pin highlighting, and SVG
+// connectors. Panes sit side by side, or with layout 'stack' one under
+// another, each with its notes beside it. Stateful: returns {element, unpin,
+// destroy}.
 
 (function (global, factory) {
   'use strict';
@@ -85,9 +87,14 @@
     const svg = ownerDoc.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'sc-links');
 
+    const stacked = fig.layout === 'stack';
     const paneList = Array.isArray(fig.panes) ? fig.panes : [];
     const paneEls = paneList.map(p => CodePane(p, ctx));
-    const panes = h('div', {class: 'sc-panes', 'data-n': paneList.length}, paneEls, svg);
+    // In a stack, each pane is a step with room for its notes beside it.
+    const steps = stacked ? paneEls.map(el => h('div', {class: 'sc-step'}, el)) : [];
+    const panes = stacked
+        ? h('div', {class: 'sc-panes stack'}, steps, svg)
+        : h('div', {class: 'sc-panes', 'data-n': paneList.length}, paneEls, svg);
     const noteEls = [];
     const figure = h('div', {class: 'sc-figure', id: fig.id},
         fig.title && h('div', {class: 'sc-fig-head'},
@@ -131,7 +138,20 @@
       el.style.setProperty('--sc-c', color);
       noteEls.push(el);
     });
-    if (noteEls.length) figure.append(h('div', {class: 'sc-notes'}, noteEls));
+    if (stacked) {
+      // A note goes beside the first pane it anchors; one without anchors
+      // goes after the last pane.
+      const beside = steps.map(() => []);
+      const after = [];
+      notes.forEach((note, i) => {
+        const shown = rowsOf[i].filter(g => g.rows.length).map(g => g.pane);
+        (shown.length ? beside[Math.min(...shown)] : after).push(noteEls[i]);
+      });
+      steps.forEach((step, j) => step.append(h('div', {class: 'sc-notes'}, beside[j])));
+      if (after.length) figure.append(h('div', {class: 'sc-notes'}, after));
+    } else if (noteEls.length) {
+      figure.append(h('div', {class: 'sc-notes'}, noteEls));
+    }
 
     function current() {
       return state.hover ?? state.pinned;
@@ -192,6 +212,8 @@
       el.addEventListener('click', () => pin(i));
     });
     panes.addEventListener('mouseover', e => {
+      // In a stack, notes sit inside the panes container and handle their own hover.
+      if (e.target && typeof e.target.closest === 'function' && e.target.closest('.sc-note')) return;
       const row = e.target && typeof e.target.closest === 'function'
           ? e.target.closest('.sc-row.anch') : null;
       const i = row ? Number(row.dataset.note) : null;

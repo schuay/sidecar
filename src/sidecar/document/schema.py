@@ -27,7 +27,10 @@ STATUSES = ("verified", "unverified", "review")
 LEVELS = ("high", "medium", "low")
 LANGS = ("", "cpp", "js", "maglev")
 MAX_INT = 10**9 - 1
-MAX_PANES = 3
+# How a figure places its panes: side by side, or one under another with
+# each pane's notes beside it. Columns run out of width; a stack does not.
+LAYOUTS = ("columns", "stack")
+MAX_PANES = {"columns": 3, "stack": 8}
 # The most texts a landmark list holds, and the longest text.
 MAX_LANDMARK_STEPS = 8
 MAX_LANDMARK_TEXT = 300
@@ -233,8 +236,13 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
     variants = {
         "prose": Obj({"md": Text(5000)}),
         "figure": Obj(
-            {"id": ID, "panes": Items(_pane(resolved), MAX_PANES, 1)},
-            {"title": Text(200), "caption": Text(300), "notes": Items(note, 12)},
+            {"id": ID, "panes": Items(_pane(resolved), max(MAX_PANES.values()), 1)},
+            {
+                "title": Text(200),
+                "caption": Text(300),
+                "layout": Choice(LAYOUTS),
+                "notes": Items(note, 12),
+            },
         ),
         "risks": Obj(
             {
@@ -322,6 +330,11 @@ STORED = Obj(
     {"meta": Any(), "source": Any(), "captures": CAPTURES},
     {"resolved": Any(), "revisions": Any()},
 )
+
+
+def max_panes(figure: dict) -> int:
+    """How many panes a figure may have, which depends on its layout."""
+    return MAX_PANES[figure.get("layout", "columns")]
 
 
 def has_diff(anchor: dict) -> bool:

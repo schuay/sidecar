@@ -11,7 +11,7 @@ import re
 
 from ..errors import SidecarError
 from .landmarks import suggest
-from .schema import MAX_PANES, MAX_RANGES, walk_blocks
+from .schema import MAX_RANGES, max_panes, walk_blocks
 
 SPAN_RE = re.compile(r"^([1-9][0-9]*)(?:-([1-9][0-9]*))?$")
 
@@ -67,8 +67,9 @@ def figure(doc: dict, figure_id: str) -> dict:
 def add_pane(doc: dict, figure_id: str, pane: dict) -> None:
     """Append `pane` to the figure with id `figure_id`."""
     block = figure(doc, figure_id)
-    if len(block["panes"]) >= MAX_PANES:
+    if len(block["panes"]) >= max_panes(block):
         raise SidecarError(
-            f"figure {figure_id!r} has {MAX_PANES} panes already", "split the figure"
+            f"figure {figure_id!r} has {max_panes(block)} panes already",
+            "split the figure, or set its layout to 'stack'",
         )
     block["panes"].append(pane)
