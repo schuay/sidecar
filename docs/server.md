@@ -16,6 +16,16 @@ sidecar token list
 sidecar token revoke review-agent
 ```
 
+Local admin on the server host (operates directly on `--data` / `$SIDECAR_DATA`
+under the store lock, with no HTTP call and no admin bearer token):
+
+```sh
+sidecar admin list --data data
+sidecar admin pull <id-or-slug> work/ --data data
+sidecar admin push work/walkthrough.json --id <id-or-slug> --data data
+sidecar admin unpublish <id-or-slug> --data data
+```
+
 Local (loopback-only, no HSTS, 24h default TTL, auto-managed `local.token`):
 
 ```sh
@@ -26,8 +36,8 @@ sidecar push work/walkthrough.json --ttl 10m
 
 State lives in `--data` (default `$SIDECAR_DATA`, else `./data`). With
 `--local` it lives in `$SIDECAR_DATA`, else `~/.local/share/sidecar/local`;
-`--data` is refused, since clients look for `local.token` there. Token
-commands and `gc` take the same options, edit files there and take effect on
+`--data` is refused, since clients look for `local.token` there. `token`, `gc`,
+and `admin` commands take the same options, edit files there and take effect on
 a running server. `--hostname` (or
 `$SIDECAR_HOSTNAME`) refuses requests for any other host name. Over plain
 http, add `--no-hsts`.

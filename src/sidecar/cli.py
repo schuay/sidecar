@@ -14,10 +14,10 @@ import sys
 from pathlib import Path
 
 from . import client, config, operations
-from .document.check import errors
+from .document.check import check_push, errors
 from .errors import CheckFailed, SidecarError
 from .server.app import make_server
-from .server.store import Store
+from .server.store import TOKEN_NAME_RE, Store
 from .server.watch import make_watch_server
 
 
@@ -217,6 +217,8 @@ def cmd_unpublish(args) -> int:
 
 
 def _data_dir(args) -> Path:
+    if args.data is not None and args.local:
+        raise SidecarError("cannot combine --data and --local")
     return args.data or config.data_dir(args.local)
 
 
@@ -293,6 +295,69 @@ def cmd_token(args) -> int:
     return 0
 
 
+def _resolve_admin_id(store: Store, ref: str) -> str:
+    doc_id = store.resolve_id(ref)
+    if doc_id is None:
+        raise SidecarError(f"no document {ref!r}", "check `sidecar admin list`")
+    return doc_id
+
+
+def cmd_admin_list(args) -> int:
+    store = Store(_data_dir(args))
+    for doc in store.list():
+        label = f" [{doc['label']}]" if doc.get("label") else ""
+        exp = f"\texpires {doc['expires_at']}" if doc.get("expires_at") else ""
+        print(
+            f"{doc['id']}\t/{doc['slug']}\t{doc['owner']}\trev {doc['rev']}{exp}\t"
+            f"{doc['title']}{label}"
+        )
+    return 0
+
+
+def cmd_admin_pull(args) -> int:
+    store = Store(_data_dir(args))
+    doc_id = _resolve_admin_id(store, args.id)
+    stored = store.get(doc_id, args.rev)
+    if stored is None:
+        raise SidecarError(f"no revision {args.rev} of {doc_id}")
+    meta = operations.write_pulled(stored, args.directory, force=args.force)
+    print(f"wrote {args.directory / operations.DOCUMENT_NAME} (rev {meta['rev']})")
+    return 0
+
+
+def cmd_admin_push(args) -> int:
+    if args.owner is not None and not TOKEN_NAME_RE.match(args.owner):
+        raise SidecarError("owner names are lowercase letters, digits, . _ -")
+    store = Store(_data_dir(args))
+    target_id = _resolve_admin_id(store, args.id) if args.id is not None else None
+    ttl = operations.parse_duration(args.ttl) if args.ttl is not None else None
+    payload, warnings = operations.build_payload(args.document, args.repo)
+    problems = check_push(payload)
+    if problems:
+        raise CheckFailed(problems)
+    if target_id is None:
+        meta = store.create(payload, pushed_by=args.owner or "admin", ttl=ttl)
+    else:
+        meta = store.update(target_id, payload, pushed_by=args.owner, ttl=ttl, force=True)
+        if meta is None:
+            raise SidecarError(f"no document {target_id!r}", "check `sidecar admin list`")
+    _print_problems(warnings, sys.stderr)
+    extra = [f"id {meta['id']}", f"rev {meta['rev']}", f"owner {meta['owner']}"]
+    if meta.get("expires_at"):
+        extra.append(f"expires {meta['expires_at']}")
+    print(f"/{meta['slug']} ({', '.join(extra)})")
+    return 0
+
+
+def cmd_admin_unpublish(args) -> int:
+    store = Store(_data_dir(args))
+    doc_id = _resolve_admin_id(store, args.id)
+    if not store.delete(doc_id, force=True):
+        raise SidecarError(f"no document {args.id!r}", "check `sidecar admin list`")
+    print(f"removed {doc_id}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sidecar",
@@ -315,16 +380,23 @@ def build_parser() -> argparse.ArgumentParser:
     def server(p):
         p.add_argument("--server", help="base URL (default: $SIDECAR_SERVER)")
 
-    def data(p, local_help="the local server's data directory"):
+    def data(p, local_help="the local server's data directory", *, suppress: bool = False):
         # The local server's directory moves only with $SIDECAR_DATA, which
         # clients read to find its token.
+        default = argparse.SUPPRESS if suppress else None
         where = p.add_mutually_exclusive_group()
         where.add_argument(
             "--data",
             type=Path,
+            default=default,
             help="server data directory (default: $SIDECAR_DATA, else ./data)",
         )
-        where.add_argument("--local", action="store_true", help=local_help)
+        where.add_argument(
+            "--local",
+            action="store_true",
+            default=argparse.SUPPRESS if suppress else False,
+            help=local_help,
+        )
 
     p = sub.add_parser("check", help="check a document; fast without --resolve")
     document(p)
@@ -493,6 +565,39 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("name", nargs="?")
     p.add_argument("--read-only", action="store_true")
     p.set_defaults(run=cmd_token)
+
+    p = sub.add_parser("admin", help="administer documents directly in a server data directory")
+    data(p)
+    admin_sub = p.add_subparsers(dest="admin_action", required=True, metavar="ACTION")
+
+    ap = admin_sub.add_parser("list", help="list stored documents, slugs, and owners")
+    data(ap, suppress=True)
+    ap.set_defaults(run=cmd_admin_list)
+
+    ap = admin_sub.add_parser("pull", help="extract a stored document and its captures for editing")
+    ap.add_argument("id", help="document id or page slug")
+    ap.add_argument("directory", type=Path)
+    ap.add_argument("--rev", type=int)
+    ap.add_argument("--force", action="store_true", help="replace an existing document")
+    data(ap, suppress=True)
+    ap.set_defaults(run=cmd_admin_pull)
+
+    ap = admin_sub.add_parser("push", help="check, resolve, and store directly in the data dir")
+    document(ap)
+    repo(ap)
+    ap.add_argument("--id", help="existing document id or page slug to push a new revision to")
+    ap.add_argument(
+        "--owner",
+        help="owner name (default: 'admin' on create, existing owner on update)",
+    )
+    ap.add_argument("--ttl", help="retention duration, e.g. 10m, 24h, 7d")
+    data(ap, suppress=True)
+    ap.set_defaults(run=cmd_admin_push)
+
+    ap = admin_sub.add_parser("unpublish", help="delete any document and retire its page address")
+    ap.add_argument("id", help="document id or page slug")
+    data(ap, suppress=True)
+    ap.set_defaults(run=cmd_admin_unpublish)
     return parser
 
 

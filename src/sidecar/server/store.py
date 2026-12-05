@@ -244,12 +244,16 @@ class Store:
         self,
         doc_id: str,
         payload: dict,
-        pushed_by: str,
+        pushed_by: str | None,
         ttl: int | None = None,
         now: datetime | None = None,
+        *,
+        force: bool = False,
     ) -> dict | None:
         """Store a new revision on an existing document. Returns None if the
-        document does not exist; raises NotOwner if another token owns it."""
+        document does not exist; raises NotOwner if another token owns it
+        unless `force=True` (local admin). With `force=True` and
+        `pushed_by=None`, the existing owner is preserved."""
         if not valid_doc_id(doc_id):
             return None
         ts = now or datetime.now(UTC)
@@ -257,8 +261,11 @@ class Store:
             existing = self.index(doc_id)
             if existing is None:
                 return None
-            if existing["owner"] != pushed_by:
+            if not force and existing["owner"] != pushed_by:
                 raise NotOwner(existing["owner"])
+            owner = existing["owner"] if (force and pushed_by is None) else pushed_by
+            if not owner:
+                raise ValueError("owner is required")
             revs = self.revisions(doc_id)
             rev = (revs[-1] if revs else 0) + 1
             expires_at = self._compute_expires_at(
@@ -268,7 +275,7 @@ class Store:
                 preserve_existing=True,
             )
             return self._write_revision(
-                doc_id, existing["slug"], rev, payload, pushed_by, ts, expires_at
+                doc_id, existing["slug"], rev, payload, owner, ts, expires_at
             )
 
     def get(self, doc_id: str, rev: int | None = None) -> dict | None:
@@ -280,9 +287,15 @@ class Store:
         chosen = revs[-1] if rev is None else rev
         return _read_json(self._dir(doc_id) / f"{chosen:06d}.json", None)
 
-    def delete(self, doc_id: str, deleted_by: str) -> bool:
+    def delete(
+        self,
+        doc_id: str,
+        deleted_by: str | None = None,
+        *,
+        force: bool = False,
+    ) -> bool:
         """Remove a document with all revisions and retire its slug. Raises
-        NotOwner if another token owns it."""
+        NotOwner if another token owns it unless `force=True` (local admin)."""
         if not valid_doc_id(doc_id):
             return False
         folder = self._dir(doc_id)
@@ -290,7 +303,7 @@ class Store:
             owner = self.owner(doc_id)
             if owner is None:
                 return False
-            if owner != deleted_by:
+            if not force and owner != deleted_by:
                 raise NotOwner(owner)
             self._remove_locked({doc_id})
             if folder.exists():
@@ -348,6 +361,12 @@ class Store:
             return None
         target = _read_json(self.root / "slugs.json", {}).get(slug)
         return target if valid_doc_id(target) else None
+
+    def resolve_id(self, ref: str) -> str | None:
+        """Resolve either an existing document id or a page slug to its id."""
+        if valid_doc_id(ref) and self.index(ref) is not None:
+            return ref
+        return self.by_slug(ref)
 
     # --- Agent tokens ------------------------------------------------------
 

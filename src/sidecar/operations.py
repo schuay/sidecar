@@ -294,6 +294,42 @@ def _strip_local_anchor(doc: dict) -> dict:
     return {k: v for k, v in doc.items() if k != "anchor"}
 
 
+def build_payload(path: Path, repo: str | None = None) -> tuple[dict, list[Problem]]:
+    """Check, resolve and assemble the push payload for a document."""
+    doc, base, resolved, warnings = prepare(path, repo)
+    payload: dict = {
+        "source": _strip_local_anchor(doc),
+        "captures": collect_captures(doc, base),
+        "resolved": resolved,
+    }
+    return payload, warnings
+
+
+def write_pulled(stored: dict, directory: Path, force: bool = False) -> dict:
+    """Validate a stored revision and write its document and captures into
+    `directory`. Returns the revision's metadata."""
+    directory = Path(directory)
+    target = directory / DOCUMENT_NAME
+    if target.exists() and not force:
+        raise SidecarError(f"{target} exists", "pass --force to replace it")
+    # The server checks pushes the same way, but these files land on this
+    # machine, so the client does not rely on that.
+    problems = check_stored(stored)
+    if problems:
+        raise ClientError(
+            "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))
+        )
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, content in stored["captures"].items():
+        capture = capture_path(directory, name)
+        capture.parent.mkdir(parents=True, exist_ok=True)
+        capture.write_text(content, encoding="utf-8")
+    target.write_text(
+        json.dumps(stored["source"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return stored["meta"]
+
+
 def push(
     path: Path,
     server: str,
@@ -309,13 +345,7 @@ def push(
     opaque id and slug. With `doc_id`, pushes a new revision to that existing
     document (owner only). Optional `ttl` requests expiry in seconds; the
     server owns retention policy and clamping."""
-    doc, base, resolved, warnings = prepare(path, repo)
-    source = _strip_local_anchor(doc)
-    payload: dict = {
-        "source": source,
-        "captures": collect_captures(doc, base),
-        "resolved": resolved,
-    }
+    payload, warnings = build_payload(path, repo)
     if ttl is not None:
         payload["ttl"] = ttl
     if doc_id is None:
@@ -333,27 +363,11 @@ def pull(
 ) -> dict:
     """Fetch a stored document and its captures into `directory`. Returns
     the revision's metadata."""
-    directory = Path(directory)
-    target = directory / DOCUMENT_NAME
+    target = Path(directory) / DOCUMENT_NAME
     if target.exists() and not force:
         raise SidecarError(f"{target} exists", "pass --force to replace it")
     stored = client.get(server, token, valid_id(doc_id), rev)
-    # The server checks pushes the same way, but these files land on this
-    # machine, so the client does not rely on that.
-    problems = check_stored(stored)
-    if problems:
-        raise ClientError(
-            "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))
-        )
-    directory.mkdir(parents=True, exist_ok=True)
-    for name, content in stored["captures"].items():
-        capture = capture_path(directory, name)
-        capture.parent.mkdir(parents=True, exist_ok=True)
-        capture.write_text(content, encoding="utf-8")
-    target.write_text(
-        json.dumps(stored["source"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    return stored["meta"]
+    return write_pulled(stored, directory, force=force)
 
 
 def list_documents(server: str, token: str) -> list[dict]:

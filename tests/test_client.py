@@ -684,6 +684,98 @@ class PushTest(unittest.TestCase):
             server.server_close()
         self.assertEqual(len(seen), 1)
 
+    def test_admin_cli_operates_directly_on_data_dir(self):
+        # Create a doc (with a capture) owned by "agent" through the HTTP API first.
+        (self.root / "doc/captures").mkdir(parents=True)
+        (self.root / "doc/captures/out.txt").write_text("one\n")
+        doc = document(self.commits["change"], self.repo)
+        doc["sections"][0]["blocks"].append(
+            {
+                "type": "figure",
+                "id": "g",
+                "panes": [{"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]}],
+            }
+        )
+        doc["captures"] = {"captures/out.txt": {"command": ["echo", "one"]}}
+        path = write(self.root / "doc", doc)
+        created, _ = operations.push(path, self.url, self.token)
+        doc_id, slug = created["id"], created["slug"]
+
+        # Admin commands work with no SIDECAR_SERVER and no SIDECAR_TOKEN.
+        data_dir = str(self.root / "data")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SIDECAR_SERVER", None)
+            os.environ.pop("SIDECAR_TOKEN", None)
+            os.environ.pop("SIDECAR_DATA", None)
+
+            # --data works both before and after the action.
+            status, out1, err = run_cli("admin", "--data", data_dir, "list")
+            self.assertEqual(status, 0, err)
+            status, out2, err = run_cli("admin", "list", "--data", data_dir)
+            self.assertEqual(status, 0, err)
+            self.assertEqual(out1, out2)
+            self.assertIn(f"{doc_id}\t/{slug}\tagent\trev 1", out1)
+
+            # Pull by page slug works and extracts source + captures.
+            pulled_dir = self.root / "admin-pulled"
+            status, out, err = run_cli("admin", "pull", slug, str(pulled_dir), "--data", data_dir)
+            self.assertEqual(status, 0, err)
+            self.assertIn("(rev 1)", out)
+            self.assertTrue((pulled_dir / "walkthrough.json").is_file())
+            self.assertTrue((pulled_dir / "captures/out.txt").is_file())
+
+            # Updating an agent-owned doc by slug preserves original owner by default.
+            status, out, err = run_cli(
+                "admin",
+                "push",
+                str(pulled_dir / "walkthrough.json"),
+                "--repo",
+                str(self.repo),
+                "--id",
+                slug,
+                "--data",
+                data_dir,
+            )
+            self.assertEqual(status, 0, err)
+            self.assertIn(f"/{slug} (id {doc_id}, rev 2, owner agent)", out)
+
+            # Creating a new doc via SIDECAR_DATA defaults owner to 'admin' and supports --ttl.
+            with mock.patch.dict(os.environ, {"SIDECAR_DATA": data_dir}, clear=False):
+                status, out, err = run_cli(
+                    "admin",
+                    "push",
+                    str(pulled_dir / "walkthrough.json"),
+                    "--repo",
+                    str(self.repo),
+                    "--ttl",
+                    "10m",
+                )
+                self.assertEqual(status, 0, err)
+                self.assertIn("rev 1, owner admin, expires ", out)
+
+            # Explicit --owner validation and combining --data + --local errors.
+            status, _, err = run_cli(
+                "admin", "push", str(path), "--owner", "BAD OWNER!", "--data", data_dir
+            )
+            self.assertEqual(status, 1)
+            self.assertIn("owner names", err)
+
+            status, _, err = run_cli("admin", "--data", data_dir, "list", "--local")
+            self.assertEqual(status, 1)
+            self.assertIn("cannot combine", err)
+
+            # Unpublish by slug removes the agent-owned doc and retires its slug.
+            status, out, err = run_cli("admin", "unpublish", slug, "--data", data_dir)
+            self.assertEqual(status, 0, err)
+            self.assertEqual(out.strip(), f"removed {doc_id}")
+            self.assertIsNone(self.store.index(doc_id))
+            self.assertIsNone(self.store.by_slug(slug))
+
+            # Missing document reports a clear error.
+            status, _, err = run_cli("admin", "unpublish", slug, "--data", data_dir)
+            self.assertEqual(status, 1)
+            self.assertIn("no document", err)
+
 
 if __name__ == "__main__":
     unittest.main()

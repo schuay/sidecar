@@ -867,6 +867,40 @@ class ServerTest(unittest.TestCase):
                 watch.shutdown()
                 watch.server_close()
 
+    def test_store_admin_force_and_resolve_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp))
+            data = payload()
+            created = store.create(data, pushed_by="agent")
+            doc_id, slug = created["id"], created["slug"]
+
+            self.assertEqual(store.resolve_id(doc_id), doc_id)
+            self.assertEqual(store.resolve_id(slug), doc_id)
+            self.assertIsNone(store.resolve_id("zzzzzzzzzzzz"))
+            self.assertIsNone(store.resolve_id("../bad"))
+
+            # Non-forced update/delete still enforce ownership.
+            with self.assertRaises(NotOwner):
+                store.update(doc_id, data, pushed_by="other")
+            with self.assertRaises(NotOwner):
+                store.delete(doc_id, deleted_by="other")
+
+            # Forced update with pushed_by=None preserves the original owner.
+            rev2 = store.update(doc_id, data, pushed_by=None, force=True)
+            self.assertIsNotNone(rev2)
+            self.assertEqual(rev2["rev"], 2)
+            self.assertEqual(rev2["owner"], "agent")
+
+            # Forced update with explicit pushed_by reassigns owner.
+            rev3 = store.update(doc_id, data, pushed_by="admin", force=True)
+            self.assertEqual(rev3["rev"], 3)
+            self.assertEqual(rev3["owner"], "admin")
+
+            # Forced delete removes the document and retires its slug.
+            self.assertTrue(store.delete(doc_id, force=True))
+            self.assertIsNone(store.index(doc_id))
+            self.assertIsNone(store.by_slug(slug))
+
 
 if __name__ == "__main__":
     unittest.main()
