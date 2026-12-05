@@ -280,12 +280,15 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--server", help="base URL (default: $SIDECAR_SERVER)")
 
     def data(p, local_help="the local server's data directory"):
-        p.add_argument(
+        # The local server's directory moves only with $SIDECAR_DATA, which
+        # clients read to find its token.
+        where = p.add_mutually_exclusive_group()
+        where.add_argument(
             "--data",
             type=Path,
             help="server data directory (default: $SIDECAR_DATA, else ./data)",
         )
-        p.add_argument("--local", action="store_true", help=local_help)
+        where.add_argument("--local", action="store_true", help=local_help)
 
     p = sub.add_parser("check", help="check a document; fast without --resolve")
     document(p)

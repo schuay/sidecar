@@ -447,6 +447,13 @@ class PushTest(unittest.TestCase):
             data = json.loads(idx.read_text())
             data["expires_at"] = "2020-01-01T00:00:00+00:00"
             idx.write_text(json.dumps(data))
+        # Clients find the local token only where $SIDECAR_DATA points.
+        for command in ("serve", "gc", "token"):
+            with (
+                self.assertRaises(SystemExit, msg=command),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                cli.build_parser().parse_args([command, "--local", "--data", "x"])
         status, out, err = run_cli("gc", "--data", str(self.root / "data"))
         self.assertEqual(status, 0, err)
         self.assertIn("swept 1 expired document(s)", err)
