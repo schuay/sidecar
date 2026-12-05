@@ -1523,6 +1523,90 @@ class ResolveTest(unittest.TestCase):
                 problems_at(check_source(bad_node, work)),
             )
 
+    def test_headless_layout_balance_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "captures").mkdir()
+            (work / "captures/short.txt").write_text("a\nb\nc\n", encoding="utf-8")
+            (work / "captures/long.txt").write_text(
+                "\n".join(f"line {i}" for i in range(1, 61)) + "\n", encoding="utf-8"
+            )
+            doc = {
+                "version": 1,
+                "title": "Layout hints",
+                "lede": "Check balance.",
+                "captures": {
+                    "captures/short.txt": {},
+                    "captures/long.txt": {},
+                },
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "S",
+                        "blocks": [
+                            {
+                                "type": "figure",
+                                "id": "fig-wide-lr",
+                                "panes": [
+                                    {
+                                        "kind": "diagram",
+                                        "direction": "LR",
+                                        "nodes": [
+                                            {"id": "a", "label": "A"},
+                                            {"id": "b", "label": "B"},
+                                            {"id": "c", "label": "C"},
+                                            {"id": "d", "label": "D"},
+                                            {"id": "orphan", "label": "Orphan"},
+                                        ],
+                                        "edges": [
+                                            {"from": "a", "to": "b"},
+                                            {"from": "b", "to": "c"},
+                                            {"from": "c", "to": "d"},
+                                        ],
+                                    },
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/short.txt",
+                                        "ranges": [[1, 3]],
+                                    },
+                                ],
+                            },
+                            {
+                                "type": "figure",
+                                "id": "fig-lopsided",
+                                "panes": [
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/short.txt",
+                                        "ranges": [[1, 3]],
+                                    },
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/long.txt",
+                                        "ranges": [[1, 55]],
+                                    },
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertIsNotNone(resolved)
+            warns = problems_at(problems, "warning")
+            self.assertIn("sections[0].blocks[0].panes[0].direction", warns)
+            self.assertIn("sections[0].blocks[0].panes[0].nodes", warns)
+            self.assertIn("sections[0].blocks[1].panes", warns)
+
+            # Fixing layout to stack and removing orphan clears all three warnings.
+            doc["sections"][0]["blocks"][0]["layout"] = "stack"
+            doc["sections"][0]["blocks"][0]["panes"][0]["nodes"].pop()
+            doc["sections"][0]["blocks"][1]["layout"] = "stack"
+            problems, resolved = check_repo(doc, work)
+            self.assertIsNotNone(resolved)
+            self.assertEqual(problems, [])
+
 
 if __name__ == "__main__":
     unittest.main()

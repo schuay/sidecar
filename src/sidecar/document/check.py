@@ -561,26 +561,46 @@ def _check_style(doc: dict) -> list[Problem]:
                     )
                 elif pane["kind"] == "diagram":
                     default_dir = pane.get("direction", "TB")
-                    if "frames" in pane:
-                        for f, frame in enumerate(pane["frames"]):
-                            if frame.get("direction", default_dir) == "TB":
-                                depth = _diagram_depth(frame)
-                                if depth >= 5:
-                                    warn(
-                                        f"{path}.panes[{i}].frames[{f}].direction",
-                                        f"TB diagram frame {f} is {depth} ranks tall and may scroll vertically",
-                                        "use direction 'LR' (with layout 'stack' if paired) or trim nodes",
-                                        fig_ctx,
-                                    )
-                    elif default_dir == "TB":
-                        depth = _diagram_depth(pane)
-                        if depth >= 5:
+                    is_multi_col = (
+                        block.get("layout", "columns") == "columns" and len(block["panes"]) >= 2
+                    )
+                    graphs = (
+                        [
+                            (f, frame, f"{path}.panes[{i}].frames[{f}]")
+                            for f, frame in enumerate(pane["frames"])
+                        ]
+                        if "frames" in pane
+                        else [(None, pane, f"{path}.panes[{i}]")]
+                    )
+                    for fidx, graph, gpath in graphs:
+                        tag = f" frame {fidx}" if fidx is not None else ""
+                        gdir = graph.get("direction", default_dir)
+                        depth = _diagram_depth(graph)
+                        if gdir == "TB" and depth >= 5:
                             warn(
-                                f"{path}.panes[{i}].direction",
-                                f"TB diagram is {depth} ranks tall and may scroll vertically",
+                                f"{gpath}.direction",
+                                f"TB diagram{tag} is {depth} ranks tall and may scroll vertically",
                                 "use direction 'LR' (with layout 'stack' if paired) or trim nodes",
                                 fig_ctx,
                             )
+                        elif gdir == "LR" and is_multi_col and depth >= 4:
+                            warn(
+                                f"{gpath}.direction",
+                                f"wide LR diagram{tag} ({depth} ranks) in a multi-column figure will shrink",
+                                "set layout: 'stack' or use direction 'TB'",
+                                fig_ctx,
+                            )
+                        edges = graph.get("edges", [])
+                        if edges and len(graph["nodes"]) >= 3:
+                            connected = {e["from"] for e in edges} | {e["to"] for e in edges}
+                            isolated = [n["id"] for n in graph["nodes"] if n["id"] not in connected]
+                            if isolated:
+                                warn(
+                                    f"{gpath}.nodes",
+                                    f"diagram{tag} node(s) {', '.join(isolated)} have no edges",
+                                    "connect them or drop unused nodes so layout stays predictable",
+                                    fig_ctx,
+                                )
             notes = block.get("notes", [])
             if len(notes) > BUDGETS["notes per figure"]:
                 warn(
@@ -641,6 +661,20 @@ def _check_resolved_style(resolved: dict) -> list[Problem]:
                         "drop compare: true and link key lines with notes",
                         fig_ctx,
                     )
+        if (
+            block.get("layout", "columns") == "columns"
+            and len(panes) >= 2
+            and all(p["kind"] != "diagram" for p in panes)
+        ):
+            counts = [sum(len(seg["rows"]) for seg in p["segments"]) for p in panes]
+            lo, hi = min(counts), max(counts)
+            if hi >= 50 and lo <= 5 and hi / max(lo, 1) >= 10:
+                warn(
+                    f"{path}.panes",
+                    f"lopsided side-by-side panes ({lo} vs {hi} lines)",
+                    "narrow the longer pane or use layout: 'stack'",
+                    fig_ctx,
+                )
         for i, pane in enumerate(panes):
             if pane["kind"] != "capture" or pane.get("lang"):
                 continue
