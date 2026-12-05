@@ -125,6 +125,13 @@ LINK = Pattern(re.compile("^https://[^\\s\"'<>\\\\]*$"), 600, "an https link")
 GIT_REV = Pattern(
     re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/^~@{}-]{0,63}$"), 64, "a git revision"
 )
+# A full SHA-1 or SHA-256 commit hash, as git prints it.
+COMMIT_HASH = Pattern(
+    re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$"),
+    64,
+    "a full commit hash",
+    "pin it with `git rev-parse`",
+)
 # Relative, without '.' or '..' parts, empty parts, backslash or NUL.
 SOURCE_PATH = Pattern(
     re.compile(r"^(?!(?:.*/)?\.\.?(?:/|$))[^/\\\x00]+(?:/[^/\\\x00]+)*$"),

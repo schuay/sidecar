@@ -37,7 +37,7 @@ def source(patchset=1):
         "title": "Agent-side title",
         "lede": "Lede.",
         "anchor": {
-            "commit": "0123456789abcdef",
+            "commit": "0123456789" * 4,
             "gerrit": {**GERRIT, "patchset": patchset},
         },
         "sections": [
@@ -93,7 +93,7 @@ def payload(patchset=1, ttl=None):
             "title": "A <b>title</b>",
             "lede": "Lede.",
             "anchor": {
-                "commit": "0123456789abcdef",
+                "commit": "0123456789" * 4,
                 "label": f"CL 1 · PS{patchset}",
                 "component": "maglev",
                 "owner": "someone",
@@ -607,6 +607,19 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.store.list(), [])
         self.assertEqual(check_push(payload()), [])
         self.assertEqual(check_push(anchorless_payload()), [])
+        # Refs resolve differently in each checkout that pulls the document.
+        pinned = {
+            "source.anchor.commit": lambda d: d["source"]["anchor"].update(commit="HEAD"),
+            "source.anchor.base": lambda d: d["source"]["anchor"].update(base="0123456"),
+            "source.sections[0].blocks[0].panes[0].rev": lambda d: d["source"]["sections"][0][
+                "blocks"
+            ][0]["panes"][0].update(rev="HEAD~1"),
+        }
+        for path, breaks in pinned.items():
+            bad = payload()
+            breaks(bad)
+            found = {p.path: p.message for p in check_push(bad)}
+            self.assertEqual(found.get(path), "expected a full commit hash", (path, found))
         # A bad name is also unreferenced; the name rule reports it first.
         bad = payload()
         bad["captures"][".git/config"] = "x"

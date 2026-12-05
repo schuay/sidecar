@@ -30,6 +30,10 @@ across the document, and not `rail` or `root`.
 | `gerrit` | Optional `{host, project, number, patchset}` (requires `commit`). Implies `base = commit^` when `base` is omitted and synthesizes Gerrit links and label in resolved form. |
 | `component`, `owner` | Optional display metadata. |
 
+Locally, `commit`, `base` and a pane's `rev` may be any git revision. A push
+requires full commit hashes: a ref such as `HEAD` would resolve to different
+code in each checkout that pulls the document.
+
 ## Blocks
 
 | `type` | Fields |

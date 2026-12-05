@@ -22,6 +22,7 @@ from pathlib import Path
 from ..errors import Problem
 from .resolve import ResolveError, capture_path, diagnose
 from .schema import (
+    COMMIT_HASH,
     MAX_CAPTURE_BYTES,
     MAX_CAPTURES,
     MAX_ROWS,
@@ -343,7 +344,20 @@ def check_push(payload) -> list[Problem]:
         return problems
     if "root" in (payload["source"].get("anchor") or {}):
         problems.append(Problem("error", "source.anchor.root", "local paths must not be pushed"))
+    problems += _check_pinned(payload["source"])
     return problems + _check_capture_set(payload["source"], payload.get("captures", {}))
+
+
+def _check_pinned(source: dict) -> list[Problem]:
+    """A pushed document names commits by hash: a ref such as HEAD would
+    resolve to different code in each checkout that pulls it."""
+    anchor = source.get("anchor") or {}
+    revs = [(f"anchor.{key}", anchor[key]) for key in ("commit", "base") if key in anchor]
+    revs += [(f"{path}.rev", pane["rev"]) for path, pane in walk_panes(source) if "rev" in pane]
+    problems: list[Problem] = []
+    for where, rev in revs:
+        validate(COMMIT_HASH, rev, f"source.{where}", problems)
+    return problems
 
 
 def check_stored(stored) -> list[Problem]:
