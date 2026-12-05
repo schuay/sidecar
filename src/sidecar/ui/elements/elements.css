@@ -139,10 +139,8 @@ svg.ex-links .halo { stroke: var(--ex-bg); stroke-width: 5; }
 .ex-badge {
   display: inline-grid; place-items: center; flex: none;
   width: 16px; height: 16px; border-radius: 50%;
-  background: var(--ex-c); color: #fff; font: 700 9.5px/1 var(--ex-sans);
+  background: var(--ex-c); color: var(--ex-badge-ink); font: 700 9.5px/1 var(--ex-sans);
 }
-:root[data-theme="dark"] .ex-badge,
-.ex-doc[data-theme="dark"] .ex-badge { color: #0e0f11; }
 .ex-figure.active .ex-row { opacity: .34; }
 .ex-figure.active .ex-row.on { opacity: 1; background: color-mix(in srgb, var(--ex-c) 20%, transparent); }
 .ex-gap { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 60px; color: var(--ex-tok-dim); font: 10.5px/1 var(--ex-mono); letter-spacing: .06em; position: sticky; left: 0; }
