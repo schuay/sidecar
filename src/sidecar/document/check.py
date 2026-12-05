@@ -35,12 +35,11 @@ from .schema import (
     walk_panes,
 )
 
-# Verbosity budgets, in characters or counts. Exceeding one is a warning:
-# walkthroughs read best when each piece is short.
+# Budgets for elements whose layout needs them short: notes sit beside the
+# code, parts in the navigation rail. Exceeding one is a warning. Prose has
+# no budget; the schema caps its size.
 BUDGETS = {
-    "lede": 400,
     "part": 160,
-    "prose": 600,
     "note": 240,
     "risk": 400,
     "notes per figure": 7,
@@ -258,7 +257,6 @@ def _check_style(doc: dict) -> list[Problem]:
 
     placeholder("title", doc["title"])
     placeholder("lede", doc["lede"])
-    budget("lede", doc["lede"], "lede")
     for i, part in enumerate(doc.get("parts", [])):
         budget(f"parts[{i}].text", part["text"], "part")
     for i, section in enumerate(doc["sections"]):
@@ -268,7 +266,6 @@ def _check_style(doc: dict) -> list[Problem]:
         kind = block["type"]
         if kind == "prose":
             placeholder(f"{path}.md", block["md"])
-            budget(f"{path}.md", block["md"], "prose")
         elif kind == "figure":
             fig_ctx = f"#{block['id']}"
             for i, pane in enumerate(block["panes"]):

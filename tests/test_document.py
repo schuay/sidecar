@@ -312,6 +312,12 @@ class StyleTest(unittest.TestCase):
         self.assertEqual(found["sections[0].blocks[0].notes[1]"].message, "no anchors")
         self.assertEqual(found["sections[0].blocks[1].items[0]"].message, "no evidence link")
 
+    def test_long_prose_and_lede_do_not_warn(self):
+        doc = document("abc")
+        doc["lede"] = "x" * 900
+        doc["sections"][0]["blocks"].insert(0, {"type": "prose", "md": "y" * 4000})
+        self.assertEqual(check_source(doc, Path()), [])
+
 
 class CaptureCheckTest(unittest.TestCase):
     def setUp(self):

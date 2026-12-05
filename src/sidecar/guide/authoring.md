@@ -38,6 +38,50 @@ push without `--id` so the new patchset gets its own document and address.
 The token that first pushes a document owns it. Others can read and pull it,
 but not push to it or delete it.
 
+## Page shape
+
+Answer the reader's questions in order: why does this matter, what does it
+change, how, and how do we know.
+
+For an optimization the default shape is:
+
+1. Motivation: the benchmark or profile line that makes it matter.
+2. The pattern: a tiny runnable example (a few lines of JS, a test), as a
+   capture.
+3. Before: what happens today, as a captured graph, asm or trace.
+4. The change, in small steps: one section per idea, code side by side with
+   notes.
+5. After: the same example's graph or asm next to the before version, then
+   the Pinpoint numbers.
+
+For a fix: the bug, a repro, the root cause, the fix, and the repro or test
+failing before and passing after.
+
+These are defaults. Leave out a step that has nothing to show rather than
+filling it, and add steps the change needs: an equivalence argument for a
+refactor, the data structure for a design change.
+
+If a change bundles several independent changes, give each its own full arc
+(why, what, how, proof) with equal weight. The opening lists them; the
+closing sums up. If one cannot be measured on its own, its closing says so.
+Do not reduce secondary changes to a list of supporting changes.
+
+## Evidence
+
+- Capture the filtered `pp show-results` output for every Pinpoint number,
+  so notes citing it can be `verified`.
+- Make "before" captures with a build at the change's parent, not a newer
+  main; unrelated commits show up as differences. Pin `rev` to a full
+  commit hash.
+- For asm, keep the offset column and strip addresses; offsets make good
+  landmarks and branch targets readable. Measure code size on release builds.
+- Time on a shared machine by interleaving runs of both builds in one
+  capture.
+- Check that the example reaches the changed code, and for a multi-tier
+  change, that each tier is exercised.
+- Notes cannot anchor on removed lines. To discuss old code, show it in a
+  pane with `rev` set to the parent.
+
 ## Rules
 
 - Never paste code or output. Reference code by path and landmark, and
@@ -45,14 +89,14 @@ but not push to it or delete it.
   longer matches is an error, which keeps the page true.
 - Prefer text landmarks over line numbers: they survive edits elsewhere in
   the file. Pick text that occurs once.
-- Order by concept, not by file. Start with the problem, shown on the
-  smallest example that has it. Then one section per idea the change
-  introduces. Then where to spend attention. Then what to skim.
+- Order by concept, not by file. Follow the page shape above, then where to
+  spend attention, then what to skim.
 - Assume a capable reader who is new to the subsystem. Keep a slow, layered
-  tempo: start with a tiny runnable example (for example, a few lines of JS)
-  and a captured graph or trace showing what actually happens, then show the
-  code change. Define subsystem terms the first time they appear rather than
-  stacking internal pass and IR names in the opening sentences.
+  tempo: a tiny runnable example and what actually happens before any code
+  change. Do not stack internal pass and IR names in the opening sentences.
+- Define a term in an aside directly before the first figure that needs it,
+  and only the terms that figure needs. Keep definitions out of the main
+  prose.
 - One idea per figure. When a mechanism has a main case plus edge cases (like
   hoisting a check or handling multiple uses), introduce each case with its own
   small example and figure instead of packing all of them into one dense C++
@@ -67,9 +111,9 @@ but not push to it or delete it.
   stronger.
 - The attention list names concrete risks, most severe first, each with a
   figure that shows the code.
-- Be brief. The check warns when text or panes exceed their budgets: `lede`
-  400 chars, `part` 160, `prose` 600, `note` 240, `risk` 400, 7 notes per
-  figure, and 80 lines per pane.
+- Be brief: every sentence must help the reader. Prose has no length limit,
+  but the check warns where layout needs things short: `part` 160 chars,
+  `note` 240, `risk` 400, 7 notes per figure, and 80 lines per pane.
 - Write plain prose, especially in `lede` and `parts`. Describe concepts in
   words and let the figures show the code; do not pack snippets or backticks
   into the lede. Use `` `code` `` sparingly in prose and notes — only for
