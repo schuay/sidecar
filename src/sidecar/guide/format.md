@@ -49,7 +49,7 @@ code in each checkout that pulls the document.
 Text fields (`lede`, `parts[].text`, `md`, `notes[].text`) take a small
 markdown subset: `` `code` ``, `**bold**`, `*italic*`, `^2` for superscript,
 `[label](https://...)` for external https links, and (in `prose`) a blank line
-for a new paragraph.
+for a new paragraph. `title`, `caption`, and diagram labels are plain text.
 
 ## Panes
 
@@ -59,8 +59,9 @@ for a new paragraph.
 | `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. How the file was made is in the document's `captures`. Terminal colors in the file are shown; landmarks match the text without them. |
 | `diagram` | `nodes` (1 to 16: `id`, `label`, optional `sub`, `tone`, `group`), optional `edges` (up to 24: `from`, `to`, optional `label`, `style`), optional `direction` (`TB` or `LR`) and `label`. Notes anchor diagram nodes with `{pane, node}` (or `{node}` when unique). |
 
-Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `ts`, `py`,
-`rs`, `go`, `sh`, `asm`, `maglev`, `ir`, `diff`; default from the file suffix).
+`source` and `capture` panes take `ranges` and optional `label` and `lang`
+(`cpp`, `js`, `ts`, `py`, `rs`, `go`, `sh`, `asm`, `maglev`, `ir`, `diff`;
+default from the file suffix). `diagram` panes do not take `ranges` or `lang`.
 
 `ranges` is a list of up to 12 `[start, end]` pairs, or `[start]` for a
 single line. Each end is a landmark (matched within a single line; newlines
@@ -82,18 +83,21 @@ unique. A list does not warn: it already says which occurrence it means.
 
 ## Notes
 
-`text`, an optional `status`, `anchors`: a list of `{pane, from, to}`, and
+`text`, an optional `status`, `anchors`: a list of `{pane, from, to}` (for
+`source` / `capture` panes) or `{pane, node}` (for `diagram` panes), and
 an optional `see`: the id of a figure elsewhere that backs the note. `from`
 and `to` are landmarks searched among the lines a pane shows (`to` is
 optional, searched from `from`'s line inclusive). `pane` is an index into the
-figure's panes; without it, the pane is the one whose lines `from` names, and
-naming lines in more than one pane is an error. If `from` is a text that matches several
-lines, the first is used and the check warns; if an explicit `to` differs
-from `from` yet matches the same line, the check warns.
+figure's panes; without it, the pane is the one whose lines `from` names (or
+whose diagram defines `node`), and matching more than one pane is an error. If
+`from` is a text that matches several lines, the first is used and the check
+warns; if an explicit `to` differs from `from` yet matches the same line, the
+check warns.
 
 `status` says how far a claim can be trusted:
 
-- `verified`: checked against a run or a trace. Must reference a capture: an
-  anchor in a `capture` pane, or `see` naming a figure with a `capture` pane.
+- `verified`: checked against a run or a trace. Must reference a command-backed
+  capture (one with `command` in `captures`, not `{}`): an anchor in that
+  capture pane, or `see` naming a figure with one.
 - `unverified`: inferred from reading.
 - `review`: needs the reader's judgement.

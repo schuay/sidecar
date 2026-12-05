@@ -74,6 +74,42 @@ If a change bundles several independent changes, give each its own full arc
 closing sums up. If one cannot be measured on its own, its closing says so.
 Do not reduce secondary changes to a list of supporting changes.
 
+## Choosing UI elements
+
+Use each element only where it makes the change clearer:
+
+- **`metrics` strip**: Use at the top of *Start here* or *Result* when you
+  have 2–6 headline numbers (Pinpoint deltas, code size, instruction counts)
+  that appear verbatim in a command-backed capture (`see`). Skip for
+  unverified estimates.
+- **`diagram` pane**: Use when a reader benefits from a mental model
+  (pipeline, CFG diamond, state machine, shift chain, dispatch tree) before
+  reading dense IR, asm, or C++. Pair it with the corresponding code/example
+  and anchor notes to both (`{pane, node}` and `{pane, from}`) so connectors
+  link concept to code. Keep to <=8–10 nodes: `direction: "TB"` for <=4-rank
+  diamonds/trees, `direction: "LR"` with `layout: "stack"` for wider
+  pipelines or chains so nodes stay legible without scrolling. Skip when
+  linear code already reads clearly.
+- **Subsystem glossary `aside`**: For readers outside the subsystem, put
+  plain-English definitions (and optionally a small 3–5 node pipeline
+  `diagram`) in a collapsed `aside` before the first figure that uses them,
+  with a one-line signpost in the intro prose.
+- **`compare: true`** (2-pane figures): Use when both panes show the same
+  code or structured dump where most lines stay identical and only a few
+  change. Skip for before/after asm or IR where offsets, registers, or node
+  IDs shift on every line — use plain side-by-side panes and anchored notes.
+- **`layout: "stack"` vs `"columns"`**: Use `stack` for step-by-step call
+  chains, value flow across 3+ excerpts, or a wide `LR` diagram above code.
+  Use `columns` (default) for before/after, definition/use, or compact
+  diagram + code.
+- **`lang` on captures**: Set `lang` (`asm`, `maglev`, `ir`, `cpp`, `js`,
+  `ts`, `py`, `rs`, `go`, `sh`, `diff`) on captures containing code, IR, or
+  disassembly to enable syntax highlighting and register/node hover-matching.
+  Omit `lang` on plain tables and ANSI-colored Pinpoint output.
+- **Multi-segment `ranges`**: Split distant excerpts into separate
+  `[start, end]` pairs instead of dumping boilerplate; gaps <=40 lines
+  automatically become expandable `▾ N lines` controls in the viewer.
+
 ## Evidence
 
 - Capture `pp --color=always show-results JOB...` for every Pinpoint number,
@@ -135,7 +171,7 @@ Do not reduce secondary changes to a list of supporting changes.
   words and let the figures show the code; do not pack snippets or backticks
   into the lede. Use `` `code` `` sparingly in prose and notes — only for
   exact identifiers or operators that would otherwise be ambiguous, not every
-  pass or concept name.
+  pass or concept name. Figure `caption` is plain text (no markdown).
 - Write from a fresh read of the change. An author who wrote the change will
   explain its intent rather than what the code does.
 - A published page is public to whoever has its address. Do not publish

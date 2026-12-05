@@ -1301,6 +1301,95 @@ class ResolveTest(unittest.TestCase):
         validate(RESOLVED, resolved, "", found)
         self.assertEqual(found, [])
 
+    def test_authoring_quality_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "captures").mkdir()
+            (work / "captures/asm.txt").write_text(
+                "0x\u2026   100  1e620123       scvtf d3, w9\n"
+                "0x\u2026   104  4ea31c7e       mov v30.16b, v3.16b\n"
+                "0x\u2026   108  4ea41c83       mov v3.16b, v4.16b\n"
+                "0x\u2026   10c  aa0b03e9       mov x9, x11\n",
+                encoding="utf-8",
+            )
+            (work / "captures/ir.txt").write_text(
+                "136: \u03c6\u1da0 r2 (n18, n138)\n"
+                "145: TruncateFloat64AsSafeIntToInt32 [n139]\n"
+                "224: JumpLoop b2\n"
+                "225: Return [n136]\n",
+                encoding="utf-8",
+            )
+            doc = {
+                "version": 1,
+                "title": "Authoring lints",
+                "lede": "Check hints.",
+                "captures": {
+                    "captures/asm.txt": {},
+                    "captures/ir.txt": {},
+                },
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "S",
+                        "blocks": [
+                            {
+                                "type": "figure",
+                                "id": "fig-bad",
+                                "caption": "Uses `backticks` in plain caption.",
+                                "compare": True,
+                                "panes": [
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/asm.txt",
+                                        "ranges": [[1, 4]],
+                                    },
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/ir.txt",
+                                        "ranges": [[1, 4]],
+                                    },
+                                ],
+                            },
+                            {
+                                "type": "figure",
+                                "id": "fig-tall",
+                                "panes": [
+                                    {
+                                        "kind": "diagram",
+                                        "direction": "TB",
+                                        "nodes": [
+                                            {"id": f"n{i}", "label": f"Node {i}"} for i in range(5)
+                                        ],
+                                        "edges": [
+                                            {"from": f"n{i}", "to": f"n{i + 1}"} for i in range(4)
+                                        ],
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertIsNotNone(resolved)
+            warns = problems_at(problems, "warning")
+            self.assertIn("sections[0].blocks[0].caption", warns)
+            self.assertIn("sections[0].blocks[0].compare", warns)
+            self.assertIn("sections[0].blocks[0].panes[0].lang", warns)
+            self.assertIn("sections[0].blocks[0].panes[1].lang", warns)
+            self.assertIn("sections[0].blocks[1].panes[0].direction", warns)
+
+            # Fixing all five issues leaves zero warnings.
+            doc["sections"][0]["blocks"][0]["caption"] = "Plain caption."
+            del doc["sections"][0]["blocks"][0]["compare"]
+            doc["sections"][0]["blocks"][0]["panes"][0]["lang"] = "asm"
+            doc["sections"][0]["blocks"][0]["panes"][1]["lang"] = "maglev"
+            doc["sections"][0]["blocks"][1]["panes"][0]["direction"] = "LR"
+            problems, resolved = check_repo(doc, work)
+            self.assertIsNotNone(resolved)
+            self.assertEqual(problems, [])
+
 
 if __name__ == "__main__":
     unittest.main()

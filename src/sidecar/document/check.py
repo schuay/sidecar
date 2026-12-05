@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import difflib
 import itertools
+import re
 from pathlib import Path
 
 from ..errors import Problem
@@ -48,6 +49,11 @@ BUDGETS = {
 }
 # Element ids of the page around the document.
 RESERVED_IDS = {"rail", "root"}
+_CAPTION_MD_RE = re.compile(r"`[^`]+`|\*\*[^*]+\*\*")
+_MAGLEV_LINE_RE = re.compile(r"(?:\bφ[ᶠᴵ]|^\s*\d+:\s+\w+\s*\[n\d+|^\s*\d+:\s+JumpLoop\b)")
+_ASM_LINE_RE = re.compile(
+    r"^\s*(?:0x(?:\u2026|[0-9a-fA-F]+)\s+)?[0-9a-fA-F]+\s+[0-9a-fA-F]{8}\s+[a-zA-Z]"
+)
 
 
 def errors(problems: list[Problem]) -> list[Problem]:
@@ -391,6 +397,23 @@ def _check_captures(doc: dict, base: Path) -> list[Problem]:
     return problems
 
 
+def _diagram_depth(pane: dict) -> int:
+    """Longest simple directed path (in nodes) through a diagram pane."""
+    adj: dict[str, list[str]] = {n["id"]: [] for n in pane["nodes"]}
+    for edge in pane.get("edges", []):
+        if edge["from"] in adj and edge["to"] in adj:
+            adj[edge["from"]].append(edge["to"])
+
+    def longest(node: str, seen: frozenset[str]) -> int:
+        best = 1
+        for nxt in adj[node]:
+            if nxt not in seen:
+                best = max(best, 1 + longest(nxt, seen | {nxt}))
+        return best
+
+    return max((longest(nid, frozenset({nid})) for nid in adj), default=0)
+
+
 def _check_style(doc: dict) -> list[Problem]:
     problems = []
 
@@ -425,6 +448,14 @@ def _check_style(doc: dict) -> list[Problem]:
             placeholder(f"{path}.md", block["md"])
         elif kind == "figure":
             fig_ctx = f"#{block['id']}"
+            caption = block.get("caption", "")
+            if caption and _CAPTION_MD_RE.search(caption):
+                warn(
+                    f"{path}.caption",
+                    "captions are plain text, not markdown",
+                    "remove backticks or ** markers",
+                    fig_ctx,
+                )
             for i, pane in enumerate(block["panes"]):
                 if pane["kind"] == "source" and pane.get("removed") and not diff:
                     warn(
@@ -433,6 +464,15 @@ def _check_style(doc: dict) -> list[Problem]:
                         "set anchor.base or anchor.gerrit, or drop removed",
                         f"{fig_ctx}, {pane['path']}",
                     )
+                elif pane["kind"] == "diagram" and pane.get("direction", "TB") == "TB":
+                    depth = _diagram_depth(pane)
+                    if depth >= 5:
+                        warn(
+                            f"{path}.panes[{i}].direction",
+                            f"TB diagram is {depth} ranks tall and may scroll vertically",
+                            "use direction 'LR' (with layout 'stack' if paired) or trim nodes",
+                            fig_ctx,
+                        )
             notes = block.get("notes", [])
             if len(notes) > BUDGETS["notes per figure"]:
                 warn(
@@ -455,6 +495,60 @@ def _check_style(doc: dict) -> list[Problem]:
                 budget(f"{path}.items[{i}].md", item["md"], "risk")
                 if "see" not in item:
                     warn(f"{path}.items[{i}]", "no evidence link", "set see to a figure id")
+    return problems
+
+
+def _check_resolved_style(resolved: dict) -> list[Problem]:
+    """Authoring hints that need the resolved text (noisy compare diffs,
+    un-highlighted disassembly/Maglev captures)."""
+    problems: list[Problem] = []
+
+    def warn(path: str, message: str, hint: str = "", context: str = "") -> None:
+        problems.append(Problem("warning", path, message, hint, context))
+
+    for path, block in walk_blocks(resolved):
+        if block["type"] != "figure":
+            continue
+        fig_ctx = f"#{block['id']}"
+        panes = block["panes"]
+        if block.get("compare") and len(panes) == 2:
+            rows = [
+                row
+                for pane in panes
+                if pane["kind"] != "diagram"
+                for seg in pane["segments"]
+                for row in seg["rows"]
+            ]
+            if len(rows) >= 6:
+                changed = sum(1 for row in rows if row["t"] in ("add", "del"))
+                if changed / len(rows) >= 0.75:
+                    warn(
+                        f"{path}.compare",
+                        "most lines differ; compare diff adds noise",
+                        "drop compare: true and link key lines with notes",
+                        fig_ctx,
+                    )
+        for i, pane in enumerate(panes):
+            if pane["kind"] != "capture" or pane.get("lang"):
+                continue
+            rows = [row for seg in pane["segments"] for row in seg["rows"]]
+            if any("style" in row for row in rows):
+                continue
+            texts = [row["text"] for row in rows]
+            if sum(1 for t in texts if _MAGLEV_LINE_RE.search(t)) >= 2:
+                warn(
+                    f"{path}.panes[{i}].lang",
+                    "capture looks like Maglev IR without syntax highlighting",
+                    "set lang: 'maglev'",
+                    f"{fig_ctx}, {pane['path']}",
+                )
+            elif sum(1 for t in texts if _ASM_LINE_RE.search(t)) >= 2:
+                warn(
+                    f"{path}.panes[{i}].lang",
+                    "capture looks like disassembly without syntax highlighting",
+                    "set lang: 'asm'",
+                    f"{fig_ctx}, {pane['path']}",
+                )
     return problems
 
 
@@ -484,6 +578,8 @@ def check_repo(
     problems += found
     if resolved is not None:
         problems += check_shape(RESOLVED, resolved, resolved=True)
+        if not errors(problems):
+            problems += _check_resolved_style(resolved)
     return problems, (None if errors(problems) else resolved)
 
 
