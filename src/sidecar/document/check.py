@@ -769,7 +769,23 @@ def check_stored(stored) -> list[Problem]:
     problems = check_shape(SOURCE, stored["source"], resolved=False, prefix="source")
     if problems:
         return problems
-    return _check_capture_set(stored["source"], stored["captures"])
+    problems = _check_local_reads(stored["source"])
+    return problems + _check_capture_set(stored["source"], stored["captures"])
+
+
+def _check_local_reads(source: dict) -> list[Problem]:
+    """A pane without a commit shows a file of the folder the document is
+    resolved in, and a push publishes what it shows. A pulled document must
+    not name a hidden file there, such as .env or .git/config."""
+    if (source.get("anchor") or {}).get("commit"):
+        return []
+    problems = []
+    for path, pane in walk_panes(source):
+        if pane["kind"] != "source" or "rev" in pane:
+            continue
+        if any(part.startswith(".") for part in pane["path"].split("/")):
+            problems.append(Problem("error", f"source.{path}.path", "reads a hidden local file"))
+    return problems
 
 
 def _check_capture_set(source: dict, captures: dict) -> list[Problem]:

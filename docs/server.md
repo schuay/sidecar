@@ -126,6 +126,12 @@ Capture files are named `captures/<name>`, with no part starting with `.`,
 and a push may carry only the ones its document references. `pull` writes
 them to disk, so the client checks the same rules before writing anything.
 
+A source pane without a commit shows a file of the folder the document is
+resolved in, and a push publishes what it shows. `pull` refuses a document
+whose such panes name a hidden file (a path part starting with `.`, such as
+`.env` or `.git/config`). Other local files a pulled document names are
+still read when it is resolved: look at its panes before pushing it.
+
 The client sends the token only over https, or plain http to loopback
 without any proxy, and does not follow redirects.
 

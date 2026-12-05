@@ -40,6 +40,14 @@ def run_cli(*argv):
     return status, out.getvalue(), err.getvalue()
 
 
+def local_document(path: str) -> dict:
+    """A document without an anchor, whose one pane reads a local file."""
+    pane = {"kind": "source", "path": path, "ranges": [[1, 1]]}
+    figure = {"type": "figure", "id": "f", "panes": [pane]}
+    section = {"id": "s", "kicker": "1", "title": "Code", "blocks": [figure]}
+    return {"version": 1, "title": "Local", "lede": "Lede.", "sections": [section]}
+
+
 class ScaffoldTest(unittest.TestCase):
     def test_parse_change_url(self):
         self.assertEqual(
@@ -593,6 +601,17 @@ class PushTest(unittest.TestCase):
         with self.assertRaisesRegex(ClientError, "bad server URL"):
             operations.list_documents("ftp://example.org", self.token)
 
+    def test_pull_accepts_local_and_committed_paths(self):
+        # Hidden files are refused only where a pane reads the working tree.
+        committed = document(self.commits["change"])
+        committed["sections"][0]["blocks"][0]["panes"][0]["path"] = ".github/ci.yml"
+        pinned = local_document(".env")
+        pinned["sections"][0]["blocks"][0]["panes"][0]["rev"] = self.commits["change"]
+        for i, source in enumerate((local_document("src/demo.js"), committed, pinned)):
+            stored = {"meta": {"rev": 1}, "source": source, "captures": {}}
+            operations.write_pulled(stored, self.root / f"pulled{i}")
+            self.assertTrue((self.root / f"pulled{i}/walkthrough.json").is_file())
+
     def test_pull_refuses_files_the_document_does_not_reference(self):
         source = document(self.commits["change"])
         pane = {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]}
@@ -605,6 +624,10 @@ class PushTest(unittest.TestCase):
             {**good, "captures": {}},
             {**good, "captures": {"captures/out.txt": 1}},
             {**good, "source": {"title": "not a document"}},
+            *(
+                {"meta": {"rev": 1}, "source": local_document(path), "captures": {}}
+                for path in (".env", ".git/config", "config/.secrets/key")
+            ),
             {key: value for key, value in good.items() if key != "captures"},
             [good],
         ]
