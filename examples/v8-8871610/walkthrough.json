@@ -27,6 +27,12 @@
     "test/mjsunit/maglev/truncate-safe-int-loop-phi-backedge.js": {"role": "test", "note": "Backedge refinement must not prove the previous iteration's value"},
     "test/mjsunit/maglev/truncate-safe-int-phi.js": {"role": "test", "note": "Six cases; see the finding on case 2"}
   },
+  "captures": {
+    "captures/diamond.js": {},
+    "captures/diamond.base.graph": {"command": ["d8", "--allow-natives-syntax", "--turbolev", "--print-turbolev-frontend", "--turbo-filter=sumDiamond", "diamond.js"]},
+    "captures/diamond.cl.graph": {"command": ["d8", "--allow-natives-syntax", "--turbolev", "--print-turbolev-frontend", "--turbo-filter=sumDiamond", "diamond.js"]},
+    "captures/test-sumDiamond.cl.graph": {"command": ["d8", "--allow-natives-syntax", "--turbolev", "--print-turbolev-frontend", "mjsunit.js", "truncate-safe-int-phi.js"]}
+  },
   "sections": [
     {
       "id": "problem",
@@ -40,8 +46,7 @@
           "title": "Before: one check on the merge, paid by every path",
           "caption": "Final Turbolev frontend graph on main (arm64 release).",
           "panes": [
-            {"kind": "capture", "file": "captures/diamond.js", "label": "Example", "ranges": [[1, 16]],
-             "command": "d8 --allow-natives-syntax --turbolev --print-turbolev-frontend --turbo-filter=sumDiamond diamond.js"},
+            {"kind": "capture", "file": "captures/diamond.js", "label": "Example", "ranges": [[1, 16]]},
             {"kind": "capture", "file": "captures/diamond.base.graph", "label": "Graph on main", "ranges": [[28, 28], [39, 42], [52, 56], [58, 63]]}
           ],
           "notes": [
@@ -294,8 +299,7 @@
           "caption": "Final graph of sumDiamond when running the test file on the patchset 7 build (arm64 release).",
           "panes": [
             {"kind": "source", "path": "test/mjsunit/maglev/truncate-safe-int-phi.js", "label": "Test case 2", "ranges": [["function sumDiamond", "%OptimizeFunctionOnNextCall(sumDiamond);"]]},
-            {"kind": "capture", "file": "captures/test-sumDiamond.cl.graph", "label": "Graph on patchset 7", "ranges": [[58, 69]],
-             "command": "d8 --allow-natives-syntax --turbolev --print-turbolev-frontend mjsunit.js truncate-safe-int-phi.js"}
+            {"kind": "capture", "file": "captures/test-sumDiamond.cl.graph", "label": "Graph on patchset 7", "ranges": [[58, 69]]}
           ],
           "notes": [
             {"text": "Warm-up reads all three elements, including `-0.0`. The add then records `Number` feedback instead of AdditiveSafeInteger. Dropping the `-0.0` warm-up restores the feedback in a standalone copy.",

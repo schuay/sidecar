@@ -34,6 +34,8 @@ MAX_RANGES = 12
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
+# The shell line that reproduces a capture, as the resolved form shows it.
+MAX_COMMAND = 2000
 
 
 @dataclass(frozen=True)
@@ -189,7 +191,7 @@ def _pane(resolved: bool) -> Tagged:
             }
         )
         body = {"path": Text(300), "lang": Choice(LANGS), "segments": Items(segment, 12, 1)}
-        optional = {"label": Text(60), "command": Text(600)}
+        optional = {"label": Text(60), "command": Text(MAX_COMMAND)}
         return Tagged(
             "kind",
             {
@@ -206,9 +208,7 @@ def _pane(resolved: bool) -> Tagged:
                 {"path": SOURCE_PATH, "ranges": ranges},
                 {**shared, "removed": Bool(), "rev": GIT_REV},
             ),
-            "capture": Obj(
-                {"file": CAPTURE_NAME, "ranges": ranges}, {**shared, "command": Text(600)}
-            ),
+            "capture": Obj({"file": CAPTURE_NAME, "ranges": ranges}, shared),
         },
     )
 
@@ -279,6 +279,13 @@ def document_spec(resolved: bool) -> Obj:
             },
         )
         files = Map(Obj({}, role), 500)
+    # How each capture file was made. An entry without a command is a file
+    # the author wrote, such as the example a run takes as input.
+    captures = Map(
+        Obj({}, {"command": Items(Text(1000), 64, 1), "cwd": Text(300)}),
+        MAX_CAPTURES,
+        CAPTURE_NAME,
+    )
     section = Obj(
         {
             "id": ID,
@@ -299,6 +306,7 @@ def document_spec(resolved: bool) -> Obj:
             "anchor": anchor_spec,
             "parts": Items(part, 6),
             "files": files,
+            **({} if resolved else {"captures": captures}),
         },
     )
 

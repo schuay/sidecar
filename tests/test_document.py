@@ -268,6 +268,7 @@ class ReferenceTest(unittest.TestCase):
             # Figure note verified anchoring a capture pane (plus a source pane) -> valid.
             cap_pane = {"kind": "capture", "file": "captures/run.txt", "ranges": [[1, 1]]}
             doc = document("abc")
+            doc["captures"] = {"captures/run.txt": {"command": ["d8", "run.js"]}}
             fig = doc["sections"][0]["blocks"][0]
             fig["panes"].append(cap_pane)
             fig["notes"][0]["status"] = "verified"
@@ -422,7 +423,9 @@ class CaptureCheckTest(unittest.TestCase):
 
     def doc_with_capture(self, name):
         pane = {"kind": "capture", "file": name, "ranges": [[1, 1]]}
-        return document("abc", blocks=[{"type": "figure", "id": "f", "panes": [pane]}])
+        doc = document("abc", blocks=[{"type": "figure", "id": "f", "panes": [pane]}])
+        doc["captures"] = {name: {}}
+        return doc
 
     def test_missing_escaping_and_binary_captures(self):
         (self.base / "captures").mkdir()
@@ -926,6 +929,7 @@ class ResolveTest(unittest.TestCase):
                 "version": 1,
                 "title": "Profile",
                 "lede": "Captures only.",
+                "captures": {"captures/out.txt": {"command": ["perf", "report"], "cwd": "~/x y"}},
                 "sections": [
                     {
                         "id": "s",
@@ -949,6 +953,9 @@ class ResolveTest(unittest.TestCase):
             problems, resolved = check_repo(cap_doc, work)
             self.assertEqual(problems, [])
             self.assertNotIn("anchor", resolved)
+            # The resolved pane carries the shell line that reproduces it.
+            pane = resolved["sections"][0]["blocks"][0]["panes"][0]
+            self.assertEqual(pane["command"], "cd ~/'x y' && perf report")
             self.assertNotIn("files", resolved)
             # text.py ignores unknown future block types and rejects unsupported versions.
             resolved_future = {

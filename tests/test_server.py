@@ -40,6 +40,7 @@ def source(patchset=1):
             "commit": "0123456789" * 4,
             "gerrit": {**GERRIT, "patchset": patchset},
         },
+        "captures": {"captures/out.txt": {"command": ["d8", "test.js"]}},
         "sections": [
             {
                 "id": "one",
@@ -135,6 +136,7 @@ def anchorless_payload():
             "version": 1,
             "title": "Throwaway profile",
             "lede": "Captures only.",
+            "captures": {"captures/out.txt": {"command": ["perf", "report"]}},
             "sections": [
                 {
                     "id": "s",
@@ -582,6 +584,14 @@ class ServerTest(unittest.TestCase):
             "source.sections[0].blocks[0].panes[0].ranges[0][0][1]": lambda d: d["source"][
                 "sections"
             ][0]["blocks"][0]["panes"][0].update(ranges=[[["int a()", "x\ny"]]]),
+            "source.captures['captures/out.txt'].command": lambda d: d["source"]["captures"][
+                "captures/out.txt"
+            ].update(command="rm -rf ~"),
+            "source.captures['captures/out.txt'].env": lambda d: d["source"]["captures"][
+                "captures/out.txt"
+            ].update(env={"LD_PRELOAD": "x"}),
+            "source.captures['../x']": lambda d: d["source"]["captures"].update({"../x": {}}),
+            "source.sections[0].blocks[1].panes[0].file": lambda d: d["source"].pop("captures"),
             "captures['../../etc/passwd']": lambda d: d["captures"].update(
                 {"../../etc/passwd": "x"}
             ),

@@ -16,6 +16,7 @@ Problem paths use the document's structure, e.g.
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 from pathlib import Path
 from urllib.parse import quote
@@ -357,6 +358,24 @@ def pane_lines(ctx: SourceContext, base: Path, pane: dict, path: str) -> list[st
         raise ResolveError(e.detail, e.hint or "check the path", e.path or f"{path}.path") from None
 
 
+def _quote(arg: str) -> str:
+    # Keep a leading ~/ outside the quotes so that the shell expands it.
+    if arg.startswith("~/"):
+        return "~/" + shlex.quote(arg[2:])
+    return shlex.quote(arg)
+
+
+def shell_line(entry: dict) -> str:
+    """Return the shell line that reproduces a capture, from its entry in the
+    document's `captures`; empty for a file the author wrote."""
+    if "command" not in entry:
+        return ""
+    line = " ".join(_quote(arg) for arg in entry["command"])
+    if "cwd" in entry:
+        line = f"cd {_quote(entry['cwd'])} && {line}"
+    return line
+
+
 def _shown(pane: dict) -> list[tuple[int, str]]:
     """The numbered lines a resolved pane shows; removed lines have none."""
     return [(row["n"], row["text"]) for s in pane["segments"] for row in s["rows"] if "n" in row]
@@ -420,6 +439,7 @@ class _Resolver:
         self.base = base
         self.collect = collect
         self.problems: list[Problem] = []
+        self.captures: dict = {}
 
     def fail(self, error: ResolveError) -> None:
         if not self.collect:
@@ -522,9 +542,12 @@ class _Resolver:
             "lang": pane.get("lang") or LANG_BY_SUFFIX.get(Path(name).suffix, ""),
             "segments": segments,
         }
-        for key in ("label", "command"):
-            if key in pane:
-                resolved[key] = pane[key]
+        if "label" in pane:
+            resolved["label"] = pane["label"]
+        if pane["kind"] == "capture":
+            command = shell_line(self.captures.get(name, {}))
+            if command:
+                resolved["command"] = command
         if pane["kind"] == "source":
             if pane_rev:
                 resolved["rev"] = short(ctx.resolve_commit(pane_rev, f"{path}.rev"))
@@ -632,6 +655,7 @@ class _Resolver:
 
     def document(self, doc: dict) -> dict:
         ctx = self.ctx
+        self.captures = doc.get("captures", {})
         roles = doc.get("files", {})
         files: list[dict] | None = None
         if ctx.has_diff:

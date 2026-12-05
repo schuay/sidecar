@@ -20,11 +20,12 @@ import itertools
 from pathlib import Path
 
 from ..errors import Problem
-from .resolve import ResolveError, capture_path, diagnose
+from .resolve import ResolveError, capture_path, diagnose, shell_line
 from .schema import (
     COMMIT_HASH,
     MAX_CAPTURE_BYTES,
     MAX_CAPTURES,
+    MAX_COMMAND,
     MAX_ROWS,
     PUSH,
     RESOLVED,
@@ -108,6 +109,22 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
 
     for i, part in enumerate(doc.get("parts", [])):
         target(part["to"], f"parts[{i}].to")
+
+    if not resolved:
+        entries = doc.get("captures", {})
+        for path, pane in walk_panes(doc):
+            if pane["kind"] == "capture" and pane["file"] not in entries:
+                error(
+                    f"{path}.file",
+                    f"{pane['file']} has no entry in 'captures'",
+                    "record it with `sidecar capture`, or add {} for a file you wrote",
+                )
+        shown = capture_names(doc)
+        for name, entry in entries.items():
+            if name not in shown:
+                error(f"captures[{name!r}]", "not shown by any pane", "remove it")
+            elif len(shell_line(entry)) > MAX_COMMAND:
+                error(f"captures[{name!r}].command", f"longer than {MAX_COMMAND} characters")
 
     rows = 0
     for path, block in blocks:

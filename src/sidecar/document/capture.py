@@ -7,7 +7,6 @@ walkthrough is produced by a command rather than pasted."""
 from __future__ import annotations
 
 import re
-import shlex
 import subprocess
 from pathlib import Path
 
@@ -18,8 +17,6 @@ from .schema import CAPTURE_DIR, CAPTURE_NAME, MAX_CAPTURE_BYTES, validate
 # CSI sequences (colors, cursor movement) and OSC sequences (titles, links).
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 ADDRESS_RE = re.compile(r"\b0x[0-9a-fA-F]{6,}\b")
-# Matches the limit on a capture pane's `command` field.
-MAX_COMMAND = 600
 
 
 def clean(text: str, home: str, mask_addresses: bool) -> str:
@@ -43,7 +40,8 @@ def capture(
     mask_addresses: bool = False,
 ) -> dict:
     """Run `argv`, write its combined stdout and stderr to
-    `<directory>/captures/<name>`, and return a pane that shows all of it.
+    `<directory>/captures/<name>`, and return the file, its entry for the
+    document's `captures`, and a pane that shows all of it.
 
     The command's exit status is reported, not treated as a failure: output
     of a failing run can be what a walkthrough needs to show."""
@@ -86,9 +84,15 @@ def capture(
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
 
-    command = clean(shlex.join(argv), home, mask_addresses=False)
-    if len(command) > MAX_COMMAND:
-        command = command[: MAX_COMMAND - 3] + "..."
+    entry: dict = {"command": [clean(arg, home, mask_addresses=False) for arg in argv]}
+    if cwd is not None:
+        entry["cwd"] = clean(str(Path(cwd).resolve()) + "/", home, mask_addresses=False).rstrip("/")
     lines = len(split_lines(text))
-    pane = {"kind": "capture", "file": file, "command": command, "ranges": [[1, lines]]}
-    return {"file": file, "lines": lines, "exit_code": result.returncode, "pane": pane}
+    pane = {"kind": "capture", "file": file, "ranges": [[1, lines]]}
+    return {
+        "file": file,
+        "entry": entry,
+        "lines": lines,
+        "exit_code": result.returncode,
+        "pane": pane,
+    }

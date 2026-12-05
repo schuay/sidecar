@@ -14,7 +14,10 @@ space.
    only.
 2. Read the code. Decide what the reader must understand, and in which order.
 3. Produce examples with `sidecar capture NAME --dir DIR -- COMMAND...`. It
-   stores the output and prints a pane to paste into a figure.
+   stores the output, records the command in the document's `captures`, and
+   prints a pane, or with `--figure ID` adds it to that figure. A file you
+   write yourself, such as the JS a run takes, goes in `captures/` with an
+   entry `{}`.
 4. Write the document. For code, `sidecar pane DIR/walkthrough.json PATH
    820-830,935 --figure ID` adds a pane showing those lines to a figure, with
    landmarks chosen for you (`--capture` for a capture file). After each edit

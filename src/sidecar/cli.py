@@ -83,13 +83,16 @@ def cmd_capture(args) -> int:
         args.dir,
         args.name,
         args.argv,
+        figure=args.figure,
         cwd=args.cwd,
         timeout=args.timeout,
         mask_addresses=args.mask_addresses,
     )
-    print(json.dumps(result["pane"], ensure_ascii=False))
+    if not args.figure:
+        print(json.dumps(result["pane"], ensure_ascii=False))
+    added = f", added a pane to #{args.figure}" if args.figure else ""
     print(
-        f"wrote {result['file']} ({result['lines']} lines); "
+        f"wrote {result['file']} ({result['lines']} lines){added}; "
         f"the command exited with status {result['exit_code']}",
         file=sys.stderr,
     )
@@ -349,11 +352,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "capture",
-        help="run a command and store its output: capture NAME [options] -- COMMAND...",
+        help="run a command, store its output and record the command in the document: "
+        "capture NAME [options] -- COMMAND...",
     )
     p.add_argument("name", help="file name under captures/")
     p.add_argument("--dir", type=Path, default=Path(), help="document folder (default: .)")
     p.add_argument("--cwd", type=Path, help="run the command here")
+    p.add_argument("--figure", help="append a pane showing the output to this figure")
     p.add_argument("--timeout", type=float, default=600, help="seconds (default: 600)")
     p.add_argument(
         "--mask-addresses",

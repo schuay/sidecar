@@ -28,7 +28,7 @@ from .document.resolve import (
     collect_captures,
     pane_lines,
 )
-from .document.schema import DOC_ID_RE, RESOLVED, SCHEMA_VERSION, SOURCE, json_schema
+from .document.schema import DOC_ID_RE, RESOLVED, SCHEMA_VERSION, SOURCE, json_schema, validate
 from .errors import CheckFailed, DocumentError, Problem, SidecarError
 
 GUIDE = Path(__file__).resolve().parent / "guide"
@@ -182,18 +182,40 @@ def pane(
     if label:
         result["label"] = label
     if figure:
+        doc = editable(path)
         compose.add_pane(doc, figure, result)
-        problems = check_source(doc, base)
-        if any(p.severity == "error" for p in problems):
-            raise CheckFailed(problems)
         save(path, doc)
     return result
 
 
-def capture(directory: Path, name: str, argv: list[str], **options) -> dict:
-    """Run a command and store its output next to the document. See
+def capture(
+    directory: Path, name: str, argv: list[str], *, figure: str | None = None, **options
+) -> dict:
+    """Run a command, store its output next to the document in `directory`,
+    and record how it was made in the document's `captures`. With `figure`,
+    a pane showing the output is appended to that figure. See
     document.capture.capture for the options and the result."""
-    return capture_.capture(Path(directory), name, argv, **options)
+    path = Path(directory) / DOCUMENT_NAME
+    doc = editable(path)
+    result = capture_.capture(Path(directory), name, argv, **options)
+    doc.setdefault("captures", {})[result["file"]] = result["entry"]
+    if figure:
+        compose.add_pane(doc, figure, result["pane"])
+    save(path, doc)
+    return result
+
+
+def editable(path: Path) -> dict:
+    """Read a document that a tool is about to change. Its shape must be
+    valid; its references need not be, since it may be half written."""
+    if not Path(path).is_file():
+        raise DocumentError(f"{path}: no such file", "run `sidecar init` first")
+    doc, _ = load(path)
+    problems: list[Problem] = []
+    validate(SOURCE, doc, "", problems)
+    if problems:
+        raise CheckFailed(problems)
+    return doc
 
 
 def guide() -> str:

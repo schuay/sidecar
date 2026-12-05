@@ -15,6 +15,7 @@ consumers ignore unknown optional fields.
 | `anchor` | Optional resolution context (see below). Omit for captures-only walkthroughs. |
 | `parts` | Up to 6 cards under the summary: `n`, `title`, `text`, `to` (a section or figure id). |
 | `files` | Optional per changed path (when diffed): `role` (`core`, `support`, `mechanical`, `test`) and `note`. Sizes come from git. |
+| `captures` | One entry per capture file a pane shows, keyed by `captures/<name>`: `command`, the argument list that produced it, and optional `cwd`, the directory it ran in (relative to the document's folder, or starting with `~/` or `/`). `{}` marks a file the author wrote, such as a script a run takes as input. `sidecar capture` writes the entries. |
 | `sections` | `id`, `kicker`, `title`, `blocks`. |
 
 Section and figure ids are lowercase letters, digits and dashes, unique
@@ -53,7 +54,7 @@ and (in `prose`) a blank line for a new paragraph.
 | `kind` | Fields |
 |---|---|
 | `source` | Relative `path` (no `..`). Reads from git at `rev` or `anchor.commit`, or from disk under `anchor.root` when no commit is set. With a diff, added lines are marked and `"removed": true` also shows removed lines. Optional `rev` overrides the git revision for one pane. |
-| `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. `command` records how it was produced; `sidecar capture` writes both. |
+| `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. How the file was made is in the document's `captures`. |
 
 Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `maglev`;
 default from the file suffix).

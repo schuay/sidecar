@@ -291,16 +291,44 @@ class ClientTest(unittest.TestCase):
     def test_capture(self):
         target = self.root / "capture"
         script = 'printf "\\033[1;31mred\\033[0m\\n"; echo "$HOME/x"; echo err >&2; exit 3'
-        status, out, err = run_cli(
-            "capture", "out.txt", "--dir", str(target), "--", "sh", "-c", script
-        )
+        argv = ["capture", "out.txt", "--dir", str(target), "--", "sh", "-c", script]
+        status, _, err = run_cli(*argv)
+        self.assertEqual(status, 1)
+        self.assertIn("sidecar init", err)
+        self.assertEqual(run_cli("init", str(target))[0], 0)
+
+        status, out, err = run_cli(*argv)
         self.assertEqual(status, 0, err)
         self.assertIn("exited with status 3", err)
         self.assertEqual((target / "captures/out.txt").read_text(), "red\n~/x\nerr\n")
         pane = json.loads(out)
-        self.assertEqual(pane["file"], "captures/out.txt")
-        self.assertEqual(pane["ranges"], [[1, 3]])
-        self.assertTrue(pane["command"].startswith("sh -c "))
+        self.assertEqual(pane, {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 3]]})
+        # The document records how the file was made.
+        doc = json.loads((target / "walkthrough.json").read_text())
+        self.assertEqual(doc["captures"]["captures/out.txt"], {"command": ["sh", "-c", script]})
+
+        # Into a figure, run elsewhere: the pane is added and the directory kept.
+        doc["sections"][0]["blocks"].append({"type": "figure", "id": "run", "panes": [pane]})
+        (target / "walkthrough.json").write_text(json.dumps(doc))
+        status, out, err = run_cli(
+            "capture",
+            "pwd.txt",
+            "--dir",
+            str(target),
+            "--cwd",
+            str(target / "captures"),
+            "--figure",
+            "run",
+            "--",
+            "pwd",
+        )
+        self.assertEqual(status, 0, err)
+        self.assertEqual(out, "")
+        doc = json.loads((target / "walkthrough.json").read_text())
+        entry = doc["captures"]["captures/pwd.txt"]
+        self.assertEqual(entry["command"], ["pwd"])
+        self.assertTrue(entry["cwd"].endswith("/captures"), entry)
+        self.assertEqual(doc["sections"][0]["blocks"][-1]["panes"][1]["file"], "captures/pwd.txt")
 
         # Options of the captured command are not ours.
         status, out, _ = run_cli("capture", "o.txt", "--dir", str(target), "--", "echo", "--dir")
@@ -380,6 +408,7 @@ class PushTest(unittest.TestCase):
         capture = {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 2]]}
         doc = document(self.commits["change"], self.repo)
         doc["sections"][0]["blocks"].append({"type": "figure", "id": "g", "panes": [capture]})
+        doc["captures"] = {"captures/out.txt": {"command": ["d8", "test.js"]}}
         path = write(self.root / "doc", doc)
 
         meta, warnings = operations.push(path, self.url, self.token, ttl=600)
@@ -501,6 +530,7 @@ class PushTest(unittest.TestCase):
         source = document(self.commits["change"])
         pane = {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 1]]}
         source["sections"][0]["blocks"].append({"type": "figure", "id": "g", "panes": [pane]})
+        source["captures"] = {"captures/out.txt": {}}
         good = {"meta": {"rev": 1}, "source": source, "captures": {"captures/out.txt": "x\n"}}
         hostile = [
             {**good, "captures": {**good["captures"], ".git/config": "[core]\n"}},
