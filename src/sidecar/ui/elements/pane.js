@@ -41,46 +41,46 @@
       if (onOpenLocation) {
         sourceAction = h('button', {
           type: 'button',
-          class: 'ex-src ex-src-btn',
+          class: 'sc-src sc-src-btn',
           onclick: () => onOpenLocation(loc),
         }, `${revLabel} ↗`);
       } else if (isExternalHttps(pane.link)) {
         sourceAction = h('a', {
-          class: 'ex-src',
+          class: 'sc-src',
           href: pane.link,
           target: '_blank',
           rel: 'noopener noreferrer',
         }, `${revLabel} ↗`);
       } else if (pane.rev) {
-        sourceAction = h('span', {class: 'ex-src'}, revLabel);
+        sourceAction = h('span', {class: 'sc-src'}, revLabel);
       }
     } else {
-      sourceAction = h('span', {class: 'ex-src'}, 'captured');
+      sourceAction = h('span', {class: 'sc-src'}, 'captured');
     }
 
-    const head = h('div', {class: 'ex-pane-head'},
-        pane.label && h('span', {class: 'ex-label'}, pane.label),
-        h('span', {class: 'ex-where', title: pane.path},
+    const head = h('div', {class: 'sc-pane-head'},
+        pane.label && h('span', {class: 'sc-label'}, pane.label),
+        h('span', {class: 'sc-where', title: pane.path},
           h('bdi', {dir: 'ltr'}, dir, h('b', {}, base), rangeSuffix)),
         sourceAction);
 
-    const inner = h('div', {class: 'ex-code-inner'});
+    const inner = h('div', {class: 'sc-code-inner'});
     segments.forEach((seg, i) => {
       if (i > 0) {
         const skipped = seg.start - segments[i - 1].end - 1;
-        inner.append(h('div', {class: 'ex-gap'}, `${skipped} line${skipped === 1 ? '' : 's'}`));
+        inner.append(h('div', {class: 'sc-gap'}, `${skipped} line${skipped === 1 ? '' : 's'}`));
       }
       for (const row of seg.rows || []) {
         const rowType = VALID_ROW_TYPES.has(row.t) ? row.t : 'ctx';
-        inner.append(h('div', {class: `ex-row t-${rowType}`, 'data-n': row.n},
-            h('span', {class: 'ex-no'}, row.n ?? '−'),
-            h('span', {class: 'ex-mk'}),
-            h('span', {class: 'ex-tx', html: highlight(row.text, pane.lang) || ' '})));
+        inner.append(h('div', {class: `sc-row t-${rowType}`, 'data-n': row.n},
+            h('span', {class: 'sc-no'}, row.n ?? '−'),
+            h('span', {class: 'sc-mk'}),
+            h('span', {class: 'sc-tx', html: highlight(row.text, pane.lang) || ' '})));
       }
     });
-    const code = h('div', {class: 'ex-code'}, inner);
-    return h('div', {class: allNew ? 'ex-pane all-new' : 'ex-pane'}, head, code,
-             pane.command && h('div', {class: 'ex-cmd', title: pane.command}, pane.command));
+    const code = h('div', {class: 'sc-code'}, inner);
+    return h('div', {class: allNew ? 'sc-pane all-new' : 'sc-pane'}, head, code,
+             pane.command && h('div', {class: 'sc-cmd', title: pane.command}, pane.command));
   }
 
   return {CodePane};

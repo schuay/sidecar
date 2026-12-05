@@ -29,16 +29,16 @@
     const rows = files.map(f => {
       const role = VALID_ROLES.has(f.role) ? f.role : '';
       const children = [
-        h('span', {class: role ? `ex-role ${role}` : 'ex-role'}, h('i'), role),
+        h('span', {class: role ? `sc-role ${role}` : 'sc-role'}, h('i'), role),
         PathLabel(f.path, ctx),
-        h('span', {class: 'ex-bar'},
-            h('span', {class: 'ex-track'},
+        h('span', {class: 'sc-bar'},
+            h('span', {class: 'sc-track'},
                 h('i', {class: 'a', style: {width: width(f.added)}}),
                 f.removed ? h('i', {class: 'r', style: {width: width(f.removed)}}) : null),
-            h('span', {class: 'ex-nums'},
+            h('span', {class: 'sc-nums'},
                 h('span', {class: 'p'}, `+${f.added}`), ' ',
                 h('span', {class: 'm'}, `−${f.removed}`))),
-        h('span', {class: 'ex-note-text'}, f.note || ''),
+        h('span', {class: 'sc-note-text'}, f.note || ''),
       ];
       if (onOpenLocation) {
         const loc = {
@@ -49,23 +49,23 @@
         };
         return h('button', {
           type: 'button',
-          class: 'ex-file ex-file-btn',
+          class: 'sc-file sc-file-btn',
           onclick: () => onOpenLocation(loc),
         }, children);
       }
       if (isExternalHttps(f.link)) {
         return h('a', {
-          class: 'ex-file',
+          class: 'sc-file',
           href: f.link,
           target: '_blank',
           rel: 'noopener noreferrer',
         }, children);
       }
-      return h('div', {class: 'ex-file'}, children);
+      return h('div', {class: 'sc-file'}, children);
     });
 
-    return h('div', {class: 'ex-map'},
-        h('div', {class: 'ex-map-head'},
+    return h('div', {class: 'sc-map'},
+        h('div', {class: 'sc-map-head'},
             h('b', {}, 'Change map'),
             h('span', {}, `${files.length} files  +${added} −${removed}`)),
         rows);

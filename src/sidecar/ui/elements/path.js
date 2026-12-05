@@ -18,7 +18,7 @@
     const [dir, base] = pathParts(path);
     // The container is rtl so that long paths truncate on the left; the text
     // itself stays ltr.
-    return h('span', {class: 'ex-path', title: path},
+    return h('span', {class: 'sc-path', title: path},
              h('bdi', {dir: 'ltr'}, dir, h('b', {}, base)));
   }
 

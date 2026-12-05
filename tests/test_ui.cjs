@@ -264,12 +264,12 @@ test('reusable elements mount standalone without Walkthrough', () => {
 
   // StatusChip
   const chip = ui.StatusChip('verified', {document: doc});
-  assert.strictEqual(chip.className, 'ex-chip verified');
+  assert.strictEqual(chip.className, 'sc-chip verified');
   assert.strictEqual(ui.StatusChip('unknown', {document: doc}), null);
 
   // PathLabel
   const pathEl = ui.PathLabel('src/maglev/opt.cc', {document: doc});
-  assert.strictEqual(pathEl.className, 'ex-path');
+  assert.strictEqual(pathEl.className, 'sc-path');
   assert.strictEqual(pathEl.querySelector('b').textContent(), 'opt.cc');
 
   // CodePane standalone with onOpenLocation
@@ -277,9 +277,9 @@ test('reusable elements mount standalone without Walkthrough', () => {
     document: doc,
     onOpenLocation: loc => opened.push(loc),
   });
-  assert.strictEqual(pane.className, 'ex-pane');
-  assert.strictEqual(pane.querySelectorAll('.ex-gap').length, 1);
-  pane.querySelector('.ex-src-btn').dispatch('click');
+  assert.strictEqual(pane.className, 'sc-pane');
+  assert.strictEqual(pane.querySelectorAll('.sc-gap').length, 1);
+  pane.querySelector('.sc-src-btn').dispatch('click');
   assert.strictEqual(opened.length, 1);
   assert.strictEqual(opened[0].path, 'src/a.cc');
 
@@ -287,7 +287,7 @@ test('reusable elements mount standalone without Walkthrough', () => {
   const fig = ui.Figure(sampleFigure(), {document: doc});
   assert.strictEqual(observers.length, 1);
   assert.strictEqual(doc.listenerCount('keydown'), 1);
-  const note = fig.element.querySelector('.ex-note');
+  const note = fig.element.querySelector('.sc-note');
   note.dispatch('click');
   assert.ok(note.has('pinned'));
   doc.dispatch('keydown', {key: 'Escape'});
@@ -302,7 +302,7 @@ test('reusable elements mount standalone without Walkthrough', () => {
     document: doc,
     onOpenLocation: loc => opened.push(loc),
   });
-  map.querySelector('.ex-file-btn').dispatch('click');
+  map.querySelector('.sc-file-btn').dispatch('click');
   assert.strictEqual(opened[1].kind, 'file');
 
   // Aside containing a nested Figure cleans up its child observer on destroy()
@@ -321,7 +321,7 @@ test('reusable elements mount standalone without Walkthrough', () => {
   const risks = ui.RiskList({
     items: [{level: 'medium', title: 'R', md: 'M', see: 'target-1'}],
   }, {document: doc, onNavigate: id => navigated.push(id)});
-  risks.querySelector('.ex-see').dispatch('click', {preventDefault() {}});
+  risks.querySelector('.sc-see').dispatch('click', {preventDefault() {}});
   assert.deepStrictEqual(navigated, ['target-1']);
 
   // Block dispatcher ignores unknown types
@@ -352,11 +352,11 @@ test('Walkthrough: no globals mutated and host state untouched', () => {
   assert.strictEqual(doc.documentElement.dataset.theme, 'light');
   assert.strictEqual(ctrl.sections.length, 1);
   assert.strictEqual(ctrl.sections[0].id, 'sec-1');
-  assert.strictEqual(root.querySelectorAll('.ex-gap').length, 1);
-  assert.strictEqual(root.querySelectorAll('.ex-cmd').length, 1);
-  assert.strictEqual(root.querySelectorAll('.ex-risk.high').length, 1);
-  assert.strictEqual(root.querySelectorAll('.ex-skim .ex-item').length, 1);
-  assert.strictEqual(root.querySelectorAll('details.ex-aside').length, 1);
+  assert.strictEqual(root.querySelectorAll('.sc-gap').length, 1);
+  assert.strictEqual(root.querySelectorAll('.sc-cmd').length, 1);
+  assert.strictEqual(root.querySelectorAll('.sc-risk.high').length, 1);
+  assert.strictEqual(root.querySelectorAll('.sc-skim .sc-item').length, 1);
+  assert.strictEqual(root.querySelectorAll('details.sc-aside').length, 1);
   // Two figures (one top-level, one inside aside) share one Escape listener.
   assert.strictEqual(observers.length, 2);
   assert.strictEqual(doc.listenerCount('keydown'), 1);
@@ -378,16 +378,16 @@ test('Walkthrough: multi-instance isolation and destroy cleanup', () => {
   assert.strictEqual(observers.length, 4);
 
   // Pin in A; B stays unpinned.
-  const noteA = rootA.querySelector('.ex-note');
-  const noteB = rootB.querySelector('.ex-note');
+  const noteA = rootA.querySelector('.sc-note');
+  const noteB = rootB.querySelector('.sc-note');
   noteA.dispatch('click');
   assert.ok(noteA.has('pinned'));
   assert.ok(!noteB.has('pinned'));
 
   // focusTarget is scoped to its own instance (no global getElementById).
   assert.strictEqual(ctrlA.focusTarget('fig-1'), true);
-  assert.ok(rootA.querySelector('.ex-figure').has('flash'));
-  assert.ok(!rootB.querySelector('.ex-figure').has('flash'));
+  assert.ok(rootA.querySelector('.sc-figure').has('flash'));
+  assert.ok(!rootB.querySelector('.sc-figure').has('flash'));
   assert.strictEqual(ctrlA.focusTarget('does-not-exist'), false);
 
   // Destroy A cleans up A only; B keeps working.
@@ -443,7 +443,7 @@ test('Walkthrough: onOpenLocation, onNavigate, and scoped setTheme', () => {
     onNavigate: id => navigated.push(id),
   });
 
-  // Theme stays scoped to .ex-doc, not documentElement.
+  // Theme stays scoped to .sc-doc, not documentElement.
   assert.strictEqual(ctrl.root.dataset.theme, 'dark');
   assert.strictEqual(doc.documentElement.dataset.theme, 'light');
   ctrl.setTheme('light');
@@ -451,7 +451,7 @@ test('Walkthrough: onOpenLocation, onNavigate, and scoped setTheme', () => {
   ctrl.setTheme(null);
   assert.strictEqual(ctrl.root.dataset.theme, undefined);
 
-  root.querySelector('.ex-src-btn').dispatch('click');
+  root.querySelector('.sc-src-btn').dispatch('click');
   assert.deepStrictEqual(opened[0], {
     kind: 'source',
     path: 'src/a.cc',
@@ -461,7 +461,7 @@ test('Walkthrough: onOpenLocation, onNavigate, and scoped setTheme', () => {
     rev: 'PS3',
   });
 
-  root.querySelector('.ex-file-btn').dispatch('click');
+  root.querySelector('.sc-file-btn').dispatch('click');
   assert.deepStrictEqual(opened[1], {
     kind: 'file',
     path: 'src/a.cc',
@@ -470,7 +470,7 @@ test('Walkthrough: onOpenLocation, onNavigate, and scoped setTheme', () => {
   });
 
   let prevented = false;
-  root.querySelector('.ex-see').dispatch('click', {preventDefault: () => { prevented = true; }});
+  root.querySelector('.sc-see').dispatch('click', {preventDefault: () => { prevented = true; }});
   assert.strictEqual(prevented, true);
   assert.deepStrictEqual(navigated, ['fig-1']);
 
@@ -514,14 +514,14 @@ test('Walkthrough: anchorless, local-file, versioned v1, and forward-compatible 
   };
 
   const ctrl1 = ui.Walkthrough(v1Doc, root);
-  assert.strictEqual(root.querySelectorAll('.ex-map').length, 0);
-  assert.strictEqual(root.querySelectorAll('.ex-parts').length, 0);
-  assert.strictEqual(root.querySelectorAll('a.ex-src').length, 0);
-  assert.ok(root.querySelector('.ex-kicker').textContent().includes('b90d736'));
+  assert.strictEqual(root.querySelectorAll('.sc-map').length, 0);
+  assert.strictEqual(root.querySelectorAll('.sc-parts').length, 0);
+  assert.strictEqual(root.querySelectorAll('a.sc-src').length, 0);
+  assert.ok(root.querySelector('.sc-kicker').textContent().includes('b90d736'));
   ctrl1.destroy();
 
   const ctrl2 = ui.Walkthrough(v1Doc, root, {onOpenLocation: loc => opened.push(loc)});
-  root.querySelector('.ex-src-btn').dispatch('click');
+  root.querySelector('.sc-src-btn').dispatch('click');
   assert.deepStrictEqual(opened, [
     {kind: 'source', path: 'notes/demo.js', line: 1, endLine: 1, link: null, rev: null},
   ]);
@@ -534,7 +534,7 @@ test('Walkthrough: anchorless, local-file, versioned v1, and forward-compatible 
     sections: [{id: 's', kicker: '1', title: 'S', blocks: [{type: 'prose', md: 'Hi.'}]}],
   };
   const ctrl3 = ui.Walkthrough(capOnly, root);
-  assert.strictEqual(root.querySelectorAll('.ex-hero .ex-kicker').length, 0);
+  assert.strictEqual(root.querySelectorAll('.sc-hero .sc-kicker').length, 0);
   ctrl3.destroy();
 });
 
@@ -571,28 +571,28 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
 
   const ctrl = ui.Walkthrough(hostile, root);
 
-  assert.strictEqual(root.querySelectorAll('a.ex-file').length, 0);
-  assert.strictEqual(root.querySelectorAll('a.ex-src').length, 0);
+  assert.strictEqual(root.querySelectorAll('a.sc-file').length, 0);
+  assert.strictEqual(root.querySelectorAll('a.sc-src').length, 0);
 
-  const ledeHtml = root.querySelector('.ex-lede').innerHTML;
+  const ledeHtml = root.querySelector('.sc-lede').innerHTML;
   assert.ok(!ledeHtml.includes('<img'), ledeHtml);
   assert.ok(ledeHtml.includes('<code>safe()</code>'), ledeHtml);
 
-  const partHtml = root.querySelector('.ex-part p').innerHTML;
+  const partHtml = root.querySelector('.sc-part p').innerHTML;
   assert.ok(!partHtml.includes('<b>no</b>'), partHtml);
   assert.ok(partHtml.includes('<code>ok</code>'), partHtml);
 
-  const proseHtml = root.querySelector('.ex-prose p').innerHTML;
+  const proseHtml = root.querySelector('.sc-prose p').innerHTML;
   assert.ok(!proseHtml.includes('<img'), proseHtml);
   assert.ok(proseHtml.includes('&lt;img'), proseHtml);
 
-  const rowHtml = root.querySelector('.ex-row .ex-tx').innerHTML;
+  const rowHtml = root.querySelector('.sc-row .sc-tx').innerHTML;
   assert.ok(!rowHtml.includes('<script>'), rowHtml);
   assert.ok(rowHtml.includes('&lt;script&gt;'), rowHtml);
 
-  assert.strictEqual(root.querySelector('.ex-role').className, 'ex-role');
-  assert.strictEqual(root.querySelector('.ex-row').className, 'ex-row t-ctx');
-  assert.strictEqual(root.querySelector('.ex-risk').className, 'ex-risk low');
+  assert.strictEqual(root.querySelector('.sc-role').className, 'sc-role');
+  assert.strictEqual(root.querySelector('.sc-row').className, 'sc-row t-ctx');
+  assert.strictEqual(root.querySelector('.sc-risk').className, 'sc-risk low');
   assert.strictEqual(ui.StatusChip('verified evil', {document: doc}), null);
 
   ctrl.destroy();

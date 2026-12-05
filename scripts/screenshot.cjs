@@ -16,7 +16,7 @@ const {chromium} = require(process.env.PW_MODULE || 'playwright');
     const [fig, note] = id.split(':');
     await page.locator('#' + fig).scrollIntoViewIfNeeded();
     await page.evaluate(f => document.getElementById(f).scrollIntoView({block: 'start'}), fig);
-    if (note) await page.locator('#' + fig + ' .ex-note').nth(+note - 1).click();
+    if (note) await page.locator('#' + fig + ' .sc-note').nth(+note - 1).click();
     await page.waitForTimeout(700);
     await page.screenshot({path: out + '-' + fig + (note ? '-n' + note : '') + '.png'});
     if (note) await page.keyboard.press('Escape');

@@ -22,9 +22,9 @@
     if (!Array.isArray(parts) || !parts.length) return null;
     const ctx = createContext(context);
     const {h, onNavigate, focusTarget} = ctx;
-    return h('div', {class: 'ex-parts'}, parts.map(p =>
+    return h('div', {class: 'sc-parts'}, parts.map(p =>
         h('a', {
-          class: 'ex-part',
+          class: 'sc-part',
           href: `#${p.to}`,
           onclick: e => {
             if (onNavigate && e && typeof e.preventDefault === 'function') e.preventDefault();
@@ -32,7 +32,7 @@
             else if (onNavigate) onNavigate(p.to);
           },
         },
-        h('div', {class: 'ex-num'}, p.n),
+        h('div', {class: 'sc-num'}, p.n),
         h('h3', {}, p.title),
         h('p', {html: inline(p.text)}))));
   }
@@ -42,15 +42,15 @@
     const {h} = ctx;
     const {component, about} = headerInfo(data);
     const kicker = (component || about)
-        ? h('div', {class: 'ex-kicker'},
+        ? h('div', {class: 'sc-kicker'},
             component ? `${component} ` : null,
             about ? h('span', {}, component ? `· ${about}` : about) : null)
         : null;
 
-    return h('header', {class: 'ex-hero'},
+    return h('header', {class: 'sc-hero'},
         kicker,
         h('h1', {}, data.title),
-        h('p', {class: 'ex-lede ex-measure', html: inline(data.lede)}),
+        h('p', {class: 'sc-lede sc-measure', html: inline(data.lede)}),
         PartsGrid(data.parts, ctx),
         ChangeMap(data.files, ctx));
   }

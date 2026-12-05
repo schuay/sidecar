@@ -24,22 +24,22 @@
 
   function Prose(block, context) {
     const {h, paragraphs} = createContext(context);
-    return h('div', {class: 'ex-block ex-prose ex-measure'}, paragraphs(block.md));
+    return h('div', {class: 'sc-block sc-prose sc-measure'}, paragraphs(block.md));
   }
 
   function RiskList(block, context) {
     const ctx = createContext(context);
     const {h, onNavigate, focusTarget} = ctx;
-    return h('div', {class: 'ex-block ex-risks'}, (block.items || []).map(item => {
+    return h('div', {class: 'sc-block sc-risks'}, (block.items || []).map(item => {
       const level = VALID_LEVELS.has(item.level) ? item.level : 'low';
-      return h('div', {class: `ex-risk ${level}`},
-          h('div', {class: 'ex-top'},
-              h('span', {class: 'ex-lv'}, level),
+      return h('div', {class: `sc-risk ${level}`},
+          h('div', {class: 'sc-top'},
+              h('span', {class: 'sc-lv'}, level),
               StatusChip(item.status, ctx)),
           h('h4', {}, item.title),
           h('p', {html: inline(item.md)}),
           item.see && h('a', {
-            class: 'ex-see',
+            class: 'sc-see',
             href: `#${item.see}`,
             onclick: e => {
               if (onNavigate && e && typeof e.preventDefault === 'function') e.preventDefault();
@@ -53,8 +53,8 @@
   function SkimList(block, context) {
     const ctx = createContext(context);
     const {h} = ctx;
-    return h('div', {class: 'ex-block ex-skim'}, (block.items || []).map(item =>
-        h('div', {class: 'ex-item'}, PathLabel(item.path, ctx), h('p', {html: inline(item.md)}))));
+    return h('div', {class: 'sc-block sc-skim'}, (block.items || []).map(item =>
+        h('div', {class: 'sc-item'}, PathLabel(item.path, ctx), h('p', {html: inline(item.md)}))));
   }
 
   function Aside(block, context) {
@@ -68,9 +68,9 @@
         .map(b => Block(b, childCtx))
         .filter(Boolean)
         .map(r => r.element);
-    const element = ctx.h('details', {class: 'ex-aside'},
+    const element = ctx.h('details', {class: 'sc-aside'},
         ctx.h('summary', {}, block.title),
-        ctx.h('div', {class: 'ex-inner'}, rendered));
+        ctx.h('div', {class: 'sc-inner'}, rendered));
 
     let destroyed = false;
     function destroy() {

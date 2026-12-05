@@ -121,22 +121,22 @@ sandbox.globalThis = sandbox;
 vm.runInNewContext(script, sandbox);
 
 let failures = 0;
-if (!body.querySelector('.ex-doc')) {
-  console.log('FAIL: .ex-doc container was not mounted');
+if (!body.querySelector('.sc-doc')) {
+  console.log('FAIL: .sc-doc container was not mounted');
   failures++;
 }
-const figures = body.querySelectorAll('.ex-figure');
+const figures = body.querySelectorAll('.sc-figure');
 for (const figure of figures) {
-  const notes = figure.querySelectorAll('.ex-note');
+  const notes = figure.querySelectorAll('.sc-note');
   notes.forEach((note, i) => {
     note.dispatch('mouseenter');
-    const lit = figure.querySelectorAll('.ex-row.on').length;
+    const lit = figure.querySelectorAll('.sc-row.on').length;
     if (!lit || !note.has('on') || !figure.has('active')) {
       console.log(`FAIL ${figure.id} note ${i + 1}: hover lit ${lit} rows`);
       failures++;
     }
     note.dispatch('mouseleave');
-    if (figure.querySelectorAll('.ex-row.on').length || figure.has('active')) {
+    if (figure.querySelectorAll('.sc-row.on').length || figure.has('active')) {
       console.log(`FAIL ${figure.id} note ${i + 1}: highlight not cleared`);
       failures++;
     }
@@ -163,19 +163,19 @@ if (htmlEl.dataset.rail) { console.log('FAIL: rail toggle did not expand'); fail
 
 const count = sel => body.querySelectorAll(sel).length;
 console.log(JSON.stringify({
-  sections: count('.ex-section'),
+  sections: count('.sc-section'),
   figures: figures.length,
-  panes: count('.ex-pane'),
-  rows: count('.ex-row'),
-  anchoredRows: count('.ex-row.anch'),
-  notes: figures.reduce((n, f) => n + f.querySelectorAll('.ex-note').length, 0),
-  risks: count('.ex-risk'),
-  files: count('.ex-file'),
+  panes: count('.sc-pane'),
+  rows: count('.sc-row'),
+  anchoredRows: count('.sc-row.anch'),
+  notes: figures.reduce((n, f) => n + f.querySelectorAll('.sc-note').length, 0),
+  risks: count('.sc-risk'),
+  files: count('.sc-file'),
   railLinks: rail.querySelectorAll('a').length,
   failures,
 }));
 if (process.argv[3]) {
-  for (const row of body.querySelectorAll('.ex-row').slice(0, 400)) {
+  for (const row of body.querySelectorAll('.sc-row').slice(0, 400)) {
     const tx = row.children[2];
     if (tx.innerHTML.includes(process.argv[3])) { console.log(tx.innerHTML); break; }
   }

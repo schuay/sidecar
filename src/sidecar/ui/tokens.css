@@ -1,66 +1,66 @@
 /* Copyright 2026 The sidecar developers
    SPDX-License-Identifier: MIT */
 
-/* Design tokens for UI elements. Prefixed --ex-* so hosts and IDE webviews
+/* Design tokens for UI elements. Prefixed --sc-* so hosts and IDE webviews
    can override individual tokens without collisions. The theme follows
-   data-theme on the root element; data-theme on .ex-doc overrides it for one
+   data-theme on the root element; data-theme on .sc-doc overrides it for one
    document. */
 
 :root,
-.ex-doc[data-theme="light"] {
-  --ex-bg: #f6f4ee;
-  --ex-surface: #fffefb;
-  --ex-sunken: #f1eee6;
-  --ex-ink: #1b1a17;
-  --ex-ink-2: #4a4740;
-  --ex-muted: #857f73;
-  --ex-line: #e4dfd3;
-  --ex-line-2: #d6d0c2;
-  --ex-code-bg: #fdfcf8;
-  --ex-accent: #b4532a;
-  --ex-add: #2f8f5b;
-  --ex-del: #c2473d;
-  --ex-tok-kw: #8a3d8f;
-  --ex-tok-type: #0f6f86;
-  --ex-tok-fn: #2459b8;
-  --ex-tok-str: #a35a17;
-  --ex-tok-num: #a35a17;
-  --ex-tok-com: #9a9486;
-  --ex-tok-const: #0d7a57;
-  --ex-tok-dim: #b3ad9f;
-  --ex-badge-ink: #fff;
-  --ex-shadow: 0 1px 2px rgba(40, 30, 10, .04), 0 8px 28px -12px rgba(40, 30, 10, .14);
-  --ex-n1: #c9781a; --ex-n2: #17897a; --ex-n3: #6f58c9;
-  --ex-n4: #c44a72; --ex-n5: #2f76b8; --ex-n6: #5f8f2f;
-  --ex-serif: "New York", ui-serif, "Iowan Old Style", "Palatino Linotype", Charter, Georgia, serif;
-  --ex-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
-  --ex-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+.sc-doc[data-theme="light"] {
+  --sc-bg: #f6f4ee;
+  --sc-surface: #fffefb;
+  --sc-sunken: #f1eee6;
+  --sc-ink: #1b1a17;
+  --sc-ink-2: #4a4740;
+  --sc-muted: #857f73;
+  --sc-line: #e4dfd3;
+  --sc-line-2: #d6d0c2;
+  --sc-code-bg: #fdfcf8;
+  --sc-accent: #b4532a;
+  --sc-add: #2f8f5b;
+  --sc-del: #c2473d;
+  --sc-tok-kw: #8a3d8f;
+  --sc-tok-type: #0f6f86;
+  --sc-tok-fn: #2459b8;
+  --sc-tok-str: #a35a17;
+  --sc-tok-num: #a35a17;
+  --sc-tok-com: #9a9486;
+  --sc-tok-const: #0d7a57;
+  --sc-tok-dim: #b3ad9f;
+  --sc-badge-ink: #fff;
+  --sc-shadow: 0 1px 2px rgba(40, 30, 10, .04), 0 8px 28px -12px rgba(40, 30, 10, .14);
+  --sc-n1: #c9781a; --sc-n2: #17897a; --sc-n3: #6f58c9;
+  --sc-n4: #c44a72; --sc-n5: #2f76b8; --sc-n6: #5f8f2f;
+  --sc-serif: "New York", ui-serif, "Iowan Old Style", "Palatino Linotype", Charter, Georgia, serif;
+  --sc-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif;
+  --sc-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
 }
 
 :root[data-theme="dark"],
-.ex-doc[data-theme="dark"] {
-  --ex-bg: #0e0f11;
-  --ex-surface: #15171a;
-  --ex-sunken: #101114;
-  --ex-ink: #ebe8e1;
-  --ex-ink-2: #bdb9b0;
-  --ex-muted: #88847b;
-  --ex-line: #24272c;
-  --ex-line-2: #30343a;
-  --ex-code-bg: #121417;
-  --ex-accent: #e58a5c;
-  --ex-add: #54b884;
-  --ex-del: #e0736a;
-  --ex-tok-kw: #cba6e8;
-  --ex-tok-type: #7ccbdc;
-  --ex-tok-fn: #8db6f2;
-  --ex-tok-str: #e2b185;
-  --ex-tok-num: #e2b185;
-  --ex-tok-com: #6b6860;
-  --ex-tok-const: #76cfa9;
-  --ex-tok-dim: #4c4a45;
-  --ex-badge-ink: #0e0f11;
-  --ex-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px -14px rgba(0, 0, 0, .7);
-  --ex-n1: #e6a04a; --ex-n2: #45bcab; --ex-n3: #a08cf0;
-  --ex-n4: #ee7c9f; --ex-n5: #6aa9e6; --ex-n6: #94c463;
+.sc-doc[data-theme="dark"] {
+  --sc-bg: #0e0f11;
+  --sc-surface: #15171a;
+  --sc-sunken: #101114;
+  --sc-ink: #ebe8e1;
+  --sc-ink-2: #bdb9b0;
+  --sc-muted: #88847b;
+  --sc-line: #24272c;
+  --sc-line-2: #30343a;
+  --sc-code-bg: #121417;
+  --sc-accent: #e58a5c;
+  --sc-add: #54b884;
+  --sc-del: #e0736a;
+  --sc-tok-kw: #cba6e8;
+  --sc-tok-type: #7ccbdc;
+  --sc-tok-fn: #8db6f2;
+  --sc-tok-str: #e2b185;
+  --sc-tok-num: #e2b185;
+  --sc-tok-com: #6b6860;
+  --sc-tok-const: #76cfa9;
+  --sc-tok-dim: #4c4a45;
+  --sc-badge-ink: #0e0f11;
+  --sc-shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px -14px rgba(0, 0, 0, .7);
+  --sc-n1: #e6a04a; --sc-n2: #45bcab; --sc-n3: #a08cf0;
+  --sc-n4: #ee7c9f; --sc-n5: #6aa9e6; --sc-n6: #94c463;
 }

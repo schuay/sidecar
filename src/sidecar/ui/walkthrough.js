@@ -69,15 +69,15 @@
       registerCleanup: fn => cleanups.push(fn),
     });
 
-    const container = ctx.h('div', {class: 'ex-doc'}, Hero(data, ctx));
+    const container = ctx.h('div', {class: 'sc-doc'}, Hero(data, ctx));
     const sections = [];
     for (const s of data.sections || []) {
       const blockEls = (s.blocks || [])
           .map(b => Block(b, ctx))
           .filter(Boolean)
           .map(r => r.element);
-      const el = ctx.h('section', {class: 'ex-section', id: s.id},
-          ctx.h('div', {class: 'ex-kicker'}, s.kicker),
+      const el = ctx.h('section', {class: 'sc-section', id: s.id},
+          ctx.h('div', {class: 'sc-kicker'}, s.kicker),
           ctx.h('h2', {}, s.title),
           blockEls);
       if (s.id) targets.set(s.id, el);

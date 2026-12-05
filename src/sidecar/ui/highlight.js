@@ -22,7 +22,7 @@
   const CODE_RE = /(\/\/.*$)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)|(%?[A-Za-z_][A-Za-z0-9_]*)|([\s\S])/g;
 
   function span(cls, text) {
-    return cls ? `<span class="ex-tok-${cls}">${esc(text)}</span>` : esc(text);
+    return cls ? `<span class="sc-tok-${cls}">${esc(text)}</span>` : esc(text);
   }
 
   function highlightCode(text, lang) {
@@ -54,12 +54,12 @@
     if (/^[\s│╭╰─►▼]*\d+ : [0-9a-f]{2} /.test(text)) {
       return span('dim', text).replace(
           /EmbeddedFeedback\[[A-Za-z]+\]/,
-          s => `</span>${span('const', s)}<span class="ex-tok-dim">`);
+          s => `</span>${span('const', s)}<span class="sc-tok-dim">`);
     }
     if (/[↱↳] (eager|lazy)/.test(text)) {
       return span('soft', text).replace(
           /@-?\d+/,
-          s => `</span>${span('num', s)}<span class="ex-tok-soft">`);
+          s => `</span>${span('num', s)}<span class="sc-tok-soft">`);
     }
     let out = '';
     GRAPH_RE.lastIndex = 0;

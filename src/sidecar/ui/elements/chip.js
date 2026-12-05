@@ -22,7 +22,7 @@
   function StatusChip(status, context) {
     if (!status || !Object.prototype.hasOwnProperty.call(STATUS_LABELS, status)) return null;
     const {h} = createContext(context);
-    return h('span', {class: `ex-chip ${status}`}, STATUS_LABELS[status]);
+    return h('span', {class: `sc-chip ${status}`}, STATUS_LABELS[status]);
   }
 
   return {STATUS_LABELS, StatusChip};

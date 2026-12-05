@@ -27,7 +27,7 @@
     if (groups.length < 2) return;
     const origin = panes.getBoundingClientRect();
     const boxes = groups.filter(g => g.rows.length).map(g => {
-      const view = paneEls[g.pane].querySelector('.ex-code').getBoundingClientRect();
+      const view = paneEls[g.pane].querySelector('.sc-code').getBoundingClientRect();
       const pane = paneEls[g.pane].getBoundingClientRect();
       const top = g.rows[0].getBoundingClientRect().top;
       const bottom = g.rows[g.rows.length - 1].getBoundingClientRect().bottom;
@@ -83,16 +83,16 @@
     const ctx = createContext(context);
     const {h, document: ownerDoc} = ctx;
     const svg = ownerDoc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'ex-links');
+    svg.setAttribute('class', 'sc-links');
 
     const paneList = Array.isArray(fig.panes) ? fig.panes : [];
     const paneEls = paneList.map(p => CodePane(p, ctx));
-    const panes = h('div', {class: 'ex-panes', 'data-n': paneList.length}, paneEls, svg);
+    const panes = h('div', {class: 'sc-panes', 'data-n': paneList.length}, paneEls, svg);
     const noteEls = [];
-    const figure = h('div', {class: 'ex-figure', id: fig.id},
-        fig.title && h('div', {class: 'ex-fig-head'},
+    const figure = h('div', {class: 'sc-figure', id: fig.id},
+        fig.title && h('div', {class: 'sc-fig-head'},
             h('h4', {}, fig.title),
-            fig.caption && h('span', {class: 'ex-cap'}, fig.caption)),
+            fig.caption && h('span', {class: 'sc-cap'}, fig.caption)),
         panes);
     if (fig.id && ctx.registerTarget) ctx.registerTarget(fig.id, figure);
 
@@ -101,36 +101,36 @@
     const rowsOf = notes.map(() => []);
 
     notes.forEach((note, i) => {
-      const color = `var(--ex-n${i % NOTE_COLORS + 1})`;
+      const color = `var(--sc-n${i % NOTE_COLORS + 1})`;
       for (const anchor of note.anchors || []) {
         if (!paneEls[anchor.pane]) continue;
-        const code = paneEls[anchor.pane].querySelector('.ex-code-inner');
+        const code = paneEls[anchor.pane].querySelector('.sc-code-inner');
         const group = [];
         // Walk the rows the pane has, not the numbers the anchor spans.
-        for (const row of code.querySelectorAll('.ex-row[data-n]')) {
+        for (const row of code.querySelectorAll('.sc-row[data-n]')) {
           const n = Number(row.dataset.n);
           if (!(n >= anchor.start && n <= anchor.end)) continue;
           group.push(row);
           if (!row.classList.contains('anch')) {
             row.classList.add('anch');
-            row.style.setProperty('--ex-c', color);
+            row.style.setProperty('--sc-c', color);
             row.dataset.note = i;
           }
         }
-        if (group.length && !group[0].querySelector('.ex-badge')) {
-          const badge = h('span', {class: 'ex-badge'}, i + 1);
-          badge.style.setProperty('--ex-c', color);
-          group[0].querySelector('.ex-mk').append(badge);
+        if (group.length && !group[0].querySelector('.sc-badge')) {
+          const badge = h('span', {class: 'sc-badge'}, i + 1);
+          badge.style.setProperty('--sc-c', color);
+          group[0].querySelector('.sc-mk').append(badge);
         }
         rowsOf[i].push({pane: anchor.pane, rows: group});
       }
-      const el = h('div', {class: 'ex-note', 'data-i': i},
-          h('span', {class: 'ex-badge'}, i + 1),
+      const el = h('div', {class: 'sc-note', 'data-i': i},
+          h('span', {class: 'sc-badge'}, i + 1),
           h('p', {html: inline(note.text)}, ' ', StatusChip(note.status, ctx)));
-      el.style.setProperty('--ex-c', color);
+      el.style.setProperty('--sc-c', color);
       noteEls.push(el);
     });
-    if (noteEls.length) figure.append(h('div', {class: 'ex-notes'}, noteEls));
+    if (noteEls.length) figure.append(h('div', {class: 'sc-notes'}, noteEls));
 
     function current() {
       return state.hover ?? state.pinned;
@@ -139,9 +139,9 @@
     function update() {
       const active = current();
       figure.classList.toggle('active', active != null);
-      figure.querySelectorAll('.ex-row.on').forEach(r => {
+      figure.querySelectorAll('.sc-row.on').forEach(r => {
         r.classList.remove('on');
-        r.style.setProperty('--ex-c', `var(--ex-n${Number(r.dataset.note) % NOTE_COLORS + 1})`);
+        r.style.setProperty('--sc-c', `var(--sc-n${Number(r.dataset.note) % NOTE_COLORS + 1})`);
       });
       noteEls.forEach((el, i) => {
         el.classList.toggle('on', i === active);
@@ -151,18 +151,18 @@
         for (const group of rowsOf[active]) {
           for (const row of group.rows) {
             row.classList.add('on');
-            row.style.setProperty('--ex-c', `var(--ex-n${active % NOTE_COLORS + 1})`);
+            row.style.setProperty('--sc-c', `var(--sc-n${active % NOTE_COLORS + 1})`);
           }
         }
       }
       drawLinks(ownerDoc, svg, panes, paneEls, active == null ? [] : rowsOf[active],
-                `var(--ex-n${(active ?? 0) % NOTE_COLORS + 1})`);
+                `var(--sc-n${(active ?? 0) % NOTE_COLORS + 1})`);
     }
 
     function reveal(i) {
       for (const group of rowsOf[i]) {
         if (!group.rows.length) continue;
-        const code = paneEls[group.pane].querySelector('.ex-code');
+        const code = paneEls[group.pane].querySelector('.sc-code');
         const top = group.rows[0].offsetTop;
         const bottom = group.rows[group.rows.length - 1].offsetTop + group.rows[0].offsetHeight;
         if (typeof code.scrollTo === 'function' &&
@@ -192,18 +192,18 @@
     });
     panes.addEventListener('mouseover', e => {
       const row = e.target && typeof e.target.closest === 'function'
-          ? e.target.closest('.ex-row.anch') : null;
+          ? e.target.closest('.sc-row.anch') : null;
       const i = row ? Number(row.dataset.note) : null;
       if (i !== state.hover) { state.hover = i; update(); }
     });
     panes.addEventListener('mouseleave', () => { state.hover = null; update(); });
     panes.addEventListener('click', e => {
       const row = e.target && typeof e.target.closest === 'function'
-          ? e.target.closest('.ex-row.anch') : null;
+          ? e.target.closest('.sc-row.anch') : null;
       if (row) pin(Number(row.dataset.note));
     });
     for (const pane of paneEls) {
-      pane.querySelector('.ex-code').addEventListener('scroll', () => {
+      pane.querySelector('.sc-code').addEventListener('scroll', () => {
         if (current() != null) update();
       }, {passive: true});
     }
