@@ -1,4 +1,4 @@
-# Copyright 2026 The explain developers
+# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Tests of the schema, the checks and resolving against a git repository."""
@@ -11,10 +11,10 @@ from pathlib import Path
 
 from helpers import document, make_repo
 
-from explain.document import text
-from explain.document.check import BUDGETS, check_repo, check_source, errors
-from explain.document.resolve import ResolveError, resolve
-from explain.document.schema import RESOLVED, SOURCE, json_schema, validate
+from sidecar.document import text
+from sidecar.document.check import BUDGETS, check_repo, check_source, errors
+from sidecar.document.resolve import ResolveError, resolve
+from sidecar.document.schema import RESOLVED, SOURCE, json_schema, validate
 
 
 def problems_at(problems, severity="error"):

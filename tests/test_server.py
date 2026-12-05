@@ -1,4 +1,4 @@
-# Copyright 2026 The explain developers
+# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """End-to-end tests of the server over HTTP. Run: python3 -m unittest"""
@@ -15,9 +15,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from explain.document.check import check_push
-from explain.server.app import make_server
-from explain.server.store import NotOwner, Store, valid_doc_id
+from sidecar.document.check import check_push
+from sidecar.server.app import make_server
+from sidecar.server.store import NotOwner, Store, valid_doc_id
 
 GERRIT = {
     "host": "example.org",
@@ -226,7 +226,7 @@ class ServerTest(unittest.TestCase):
             ("DELETE", f"/api/docs/{doc_id}"),
         ):
             self.assertEqual(self.status(method, path), 401, (method, path))
-            self.assertEqual(self.status(method, path, token="explain_bogus"), 401)
+            self.assertEqual(self.status(method, path, token="sidecar_bogus"), 401)
         self.assertEqual(len(self.store.list()), 1)
 
     def test_write_needs_a_write_token(self):
@@ -481,7 +481,7 @@ class ServerTest(unittest.TestCase):
 
     def test_ensure_local_token(self):
         token1, path = self.store.ensure_local_token()
-        self.assertTrue(token1.startswith("explain_"))
+        self.assertTrue(token1.startswith("sidecar_"))
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.store.check_token(token1), ("local", "write"))
         # Calling again reuses the existing valid local token.
@@ -643,15 +643,15 @@ class ServerTest(unittest.TestCase):
             self.assertIsNone(response.getheader("Set-Cookie"))
 
     def test_host_check(self):
-        server = self.start(hostname="Explain.test")
+        server = self.start(hostname="Sidecar.test")
         created = json.loads(self.create()[1])
         slug, doc_id = created["slug"], created["id"]
 
         def status(method, path, host, token=None):
             return self.status(method, path, token=token, headers={"Host": host}, server=server)
 
-        self.assertEqual(status("GET", f"/{slug}", "explain.test"), 200)
-        self.assertEqual(status("GET", f"/{slug}", "EXPLAIN.TEST"), 200)
+        self.assertEqual(status("GET", f"/{slug}", "sidecar.test"), 200)
+        self.assertEqual(status("GET", f"/{slug}", "SIDECAR.TEST"), 200)
         self.assertEqual(status("GET", f"/{slug}", "evil.example"), 421)
         self.assertEqual(status("GET", "/api/docs", "evil.example", self.read), 421)
         self.assertEqual(status("POST", "/api/docs", "evil.example", self.write), 421)

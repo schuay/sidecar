@@ -9,25 +9,25 @@ the result.
 Hosted:
 
 ```sh
-explain serve --data data --hostname explain.example.org
-explain token add review-agent      # prints the token once
-explain token add ci --read-only
-explain token list
-explain token revoke review-agent
+sidecar serve --data data --hostname sidecar.example.org
+sidecar token add review-agent      # prints the token once
+sidecar token add ci --read-only
+sidecar token list
+sidecar token revoke review-agent
 ```
 
 Local (loopback-only, no HSTS, 24h default TTL, auto-managed `local.token`):
 
 ```sh
-explain serve --local --port 8080
-export EXPLAIN_SERVER=http://127.0.0.1:8080
-explain push work/walkthrough.json --ttl 10m
+sidecar serve --local --port 8080
+export SIDECAR_SERVER=http://127.0.0.1:8080
+sidecar push work/walkthrough.json --ttl 10m
 ```
 
-State lives in `--data` (default `$EXPLAIN_DATA`, else `./data`, or
-`~/.local/share/explain/local` with `--local`). Token commands edit files
+State lives in `--data` (default `$SIDECAR_DATA`, else `./data`, or
+`~/.local/share/sidecar/local` with `--local`). Token commands edit files
 there and take effect on a running server. `--hostname` (or
-`$EXPLAIN_HOSTNAME`) refuses requests for any other host name. Over plain
+`$SIDECAR_HOSTNAME`) refuses requests for any other host name. Over plain
 http, add `--no-hsts`.
 
 ## Documents and retention
@@ -51,7 +51,7 @@ Retention belongs to the store, not the document schema:
   `--local`) and optional `--max-ttl`, recording `expires_at` (ISO UTC or
   `null`) in `meta`. `PUT` without `ttl` preserves the existing expiry.
 - `expires_at` is exposed in both API responses and public `/<slug>.json`.
-- A periodic sweep (`--sweep-interval`, default 60s) and `explain gc` delete
+- A periodic sweep (`--sweep-interval`, default 60s) and `sidecar gc` delete
   expired documents and retire their slugs. There is no read-path 404 past
   `expires_at` (retention is not a security boundary).
 

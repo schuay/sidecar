@@ -4,19 +4,19 @@ Guidance for agents working in this repository.
 
 ## What this is
 
-`explain` turns a JSON document of references into an annotated walkthrough
+`sidecar` turns a JSON document of references into an annotated walkthrough
 of a code change, and serves such pages. Read `README.md`, then
-`src/explain/guide/` and `docs/server.md`.
+`src/sidecar/guide/` and `docs/server.md`.
 
 ## Layout
 
 ```
-src/explain/
+src/sidecar/
   cli.py              command line; parses and prints, nothing else
   operations.py       client operations with plain arguments and results;
                       the layer an MCP server would wrap
   client.py           HTTP calls to the server API
-  errors.py           ExplainError and subclasses, with hints
+  errors.py           SidecarError and subclasses, with hints
   page.py             HTML assembly: self-contained build and served page
   document/
     schema.py         the document shape, declared once; validation and
@@ -29,7 +29,7 @@ src/explain/
   server/
     app.py            HTTP handler and routes
     store.py          documents, ownership, slugs and tokens on disk
-  guide/              authoring guide and format reference; `explain guide`
+  guide/              authoring guide and format reference; `sidecar guide`
   ui/                 reusable host-free UI elements, tokens, and Walkthrough composer
   host/               web page chrome (web.js, web.css) for standalone and served pages
 tests/
@@ -51,7 +51,7 @@ uv sync                                   # once; provides ruff
 scripts/install-hooks                     # once; enables the pre-commit hook
 uv run python -m unittest discover -s tests
 uv run ruff format . && uv run ruff check .
-uv run explain build examples/v8-8871610/walkthrough.json --repo <v8 checkout>
+uv run sidecar build examples/v8-8871610/walkthrough.json --repo <v8 checkout>
 node tests/test_ui.cjs
 node tests/viewer_smoke.cjs dist/index.html
 ```

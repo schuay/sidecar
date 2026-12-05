@@ -1,0 +1,506 @@
+# Copyright 2026 The sidecar developers
+# SPDX-License-Identifier: MIT
+
+"""Command line. Client commands call sidecar.operations; `serve`, `gc`, and
+`token` run and administer a server."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from . import client, operations
+from .document.check import errors
+from .errors import CheckFailed, SidecarError
+from .server.app import DEFAULT_SWEEP_INTERVAL_SECONDS, make_server
+from .server.store import LOCAL_TOKEN_FILE, Store
+
+LOCAL_DEFAULT_TTL_SECONDS = 24 * 3600
+
+
+def _local_data_dir() -> Path:
+    env = os.environ.get("SIDECAR_DATA")
+    if env:
+        return Path(env)
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "sidecar" / "local"
+
+
+def _print_problems(problems, stream=None) -> None:
+    for problem in problems:
+        print(problem, file=stream or sys.stdout)
+
+
+def _summary(problems) -> str:
+    n_errors = len(errors(problems))
+    n_warnings = len(problems) - n_errors
+    if not problems:
+        return "ok"
+    return f"{n_errors} error(s), {n_warnings} warning(s)"
+
+
+def _read_local_token(server: str) -> str | None:
+    if urlsplit(server).hostname not in client.LOOPBACK:
+        return None
+    candidate = _local_data_dir() / LOCAL_TOKEN_FILE
+    if not candidate.is_file():
+        return None
+    token = candidate.read_text(encoding="utf-8").strip()
+    return token or None
+
+
+def _server_and_token(args) -> tuple[str, str]:
+    server = args.server or os.environ.get("SIDECAR_SERVER")
+    if not server:
+        raise SidecarError("no server", "pass --server or set SIDECAR_SERVER")
+    token = os.environ.get("SIDECAR_TOKEN") or _read_local_token(server)
+    if not token:
+        raise SidecarError("no token", "set SIDECAR_TOKEN (or run `sidecar serve --local`)")
+    return server, token
+
+
+def cmd_check(args) -> int:
+    problems = operations.check(
+        args.document,
+        resolve=args.resolve or args.repo is not None or args.commit is not None,
+        repo=args.repo,
+        commit=args.commit,
+    )
+    failed = bool(errors(problems)) or (args.strict and bool(problems))
+    if args.json:
+        print(
+            json.dumps(
+                {"ok": not failed, "problems": [p.as_dict() for p in problems]},
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        _print_problems(problems)
+        sys.stdout.flush()
+        print(_summary(problems), file=sys.stderr)
+    return 1 if failed else 0
+
+
+def cmd_init(args) -> int:
+    gerrit = {
+        "host": args.host,
+        "project": args.project,
+        "number": args.number,
+        "patchset": args.patchset,
+    }
+    target = operations.init(
+        args.directory,
+        args.repo,
+        args.commit,
+        args.change,
+        gerrit,
+        base=args.base,
+        snapshot=args.snapshot,
+        root=args.root,
+        force=args.force,
+    )
+    print(f"wrote {target}")
+    return 0
+
+
+def cmd_capture(args) -> int:
+    result = operations.capture(
+        args.dir,
+        args.name,
+        args.argv,
+        cwd=args.cwd,
+        timeout=args.timeout,
+        mask_addresses=args.mask_addresses,
+    )
+    print(json.dumps(result["pane"], ensure_ascii=False))
+    print(
+        f"wrote {result['file']} ({result['lines']} lines); "
+        f"the command exited with status {result['exit_code']}",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def cmd_resolve(args) -> int:
+    resolved, warnings = operations.resolve(args.document, args.repo)
+    _print_problems(warnings, sys.stderr)
+    encoded = json.dumps(resolved, ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(encoded, encoding="utf-8")
+        print(f"wrote {args.output}")
+    else:
+        sys.stdout.write(encoded)
+    return 0
+
+
+def cmd_show(args) -> int:
+    rendered, warnings = operations.show(
+        args.document,
+        args.repo,
+        code=not args.outline,
+        section=args.section,
+        figure=args.figure,
+        summary=args.summary,
+    )
+    _print_problems(warnings, sys.stderr)
+    sys.stdout.write(rendered)
+    return 0
+
+
+def cmd_build(args) -> int:
+    warnings = operations.build(args.document, args.output, args.repo)
+    _print_problems(warnings, sys.stderr)
+    print(f"wrote {args.output}")
+    return 0
+
+
+def cmd_schema(args) -> int:
+    print(json.dumps(operations.schema(args.resolved), indent=2))
+    return 0
+
+
+def cmd_guide(args) -> int:
+    sys.stdout.write(operations.guide())
+    return 0
+
+
+def cmd_push(args) -> int:
+    server, token = _server_and_token(args)
+    ttl = operations.parse_duration(args.ttl) if args.ttl is not None else None
+    meta, warnings = operations.push(
+        args.document, server, token, args.repo, doc_id=args.id, ttl=ttl
+    )
+    _print_problems(warnings, sys.stderr)
+    extra = [f"id {meta['id']}", f"rev {meta['rev']}"]
+    if meta.get("expires_at"):
+        extra.append(f"expires {meta['expires_at']}")
+    print(f"{server.rstrip('/')}{meta['path']} ({', '.join(extra)})")
+    return 0
+
+
+def cmd_pull(args) -> int:
+    server, token = _server_and_token(args)
+    meta = operations.pull(server, token, args.id, args.directory, args.rev)
+    print(f"wrote {args.directory / operations.DOCUMENT_NAME} (rev {meta['rev']})")
+    return 0
+
+
+def cmd_list(args) -> int:
+    server, token = _server_and_token(args)
+    for doc in operations.list_documents(server, token):
+        label = f" [{doc['label']}]" if doc.get("label") else ""
+        exp = f"\texpires {doc['expires_at']}" if doc.get("expires_at") else ""
+        print(
+            f"{doc['id']}\t{server.rstrip('/')}/{doc['slug']}\trev {doc['rev']}{exp}\t"
+            f"{doc['title']}{label}"
+        )
+    return 0
+
+
+def cmd_unpublish(args) -> int:
+    server, token = _server_and_token(args)
+    operations.unpublish(server, token, args.id)
+    print(f"removed {args.id}")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    local = args.local
+    if local:
+        host = args.host or "127.0.0.1"
+        if host not in client.LOOPBACK:
+            raise SidecarError("--local binds to loopback only", "use 127.0.0.1, localhost or ::1")
+        data_dir = args.data or _local_data_dir()
+        hsts = False
+        default_ttl = (
+            operations.parse_duration(args.default_ttl, allow_none=True)
+            if args.default_ttl is not None
+            else LOCAL_DEFAULT_TTL_SECONDS
+        )
+    else:
+        host = args.host or "0.0.0.0"  # noqa: S104
+        data_dir = args.data or Path(os.environ.get("SIDECAR_DATA", "data"))
+        hsts = not args.no_hsts
+        default_ttl = (
+            operations.parse_duration(args.default_ttl, allow_none=True)
+            if args.default_ttl is not None
+            else None
+        )
+    max_ttl = (
+        operations.parse_duration(args.max_ttl, allow_none=True)
+        if args.max_ttl is not None
+        else None
+    )
+
+    if args.sweep_interval < 0:
+        raise SidecarError("--sweep-interval must be non-negative")
+    store = Store(data_dir, default_ttl=default_ttl, max_ttl=max_ttl)
+    token_path = None
+    if local:
+        _, token_path = store.ensure_local_token()
+    server = make_server(
+        store,
+        host,
+        args.port,
+        hostname=args.hostname,
+        hsts=hsts,
+        sweep_interval=args.sweep_interval,
+    )
+    msg = f"serving on http://{host}:{args.port}, data in {data_dir}"
+    if token_path is not None:
+        msg += f", local token in {token_path}"
+    print(msg, flush=True)
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
+    finally:
+        server.server_close()
+    return 0
+
+
+def cmd_gc(args) -> int:
+    data_dir = _local_data_dir() if args.local else args.data
+    removed = Store(data_dir).sweep()
+    for doc_id in removed:
+        print(f"removed {doc_id}")
+    print(f"swept {len(removed)} expired document(s)", file=sys.stderr)
+    return 0
+
+
+def cmd_token(args) -> int:
+    store = Store(args.data)
+    if args.action == "add":
+        try:
+            token = store.add_token(args.name, "read" if args.read_only else "write")
+        except ValueError as e:
+            raise SidecarError(str(e)) from None
+        print(token)
+    elif args.action == "revoke":
+        if not store.revoke_token(args.name):
+            print(f"no token named {args.name!r}", file=sys.stderr)
+            return 1
+    else:
+        for name, entry in sorted(store.tokens().items()):
+            print(f"{name}\t{entry['scope']}\t{entry['created']}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="sidecar",
+        description="Annotated walkthroughs of code and traces. `sidecar guide` explains how to "
+        "write one.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    def document(p):
+        p.add_argument("document", type=Path, help="the walkthrough.json")
+
+    def repo(p):
+        p.add_argument(
+            "--repo",
+            "--root",
+            dest="repo",
+            help="git checkout or local root directory (default: anchor.root)",
+        )
+
+    def server(p):
+        p.add_argument("--server", help="base URL (default: $SIDECAR_SERVER)")
+
+    def data(p):
+        p.add_argument(
+            "--data",
+            type=Path,
+            default=Path(os.environ.get("SIDECAR_DATA", "data")),
+            help="server data directory (default: $SIDECAR_DATA, else ./data)",
+        )
+
+    p = sub.add_parser("check", help="check a document; fast without --resolve")
+    document(p)
+    p.add_argument(
+        "--resolve",
+        action="store_true",
+        help="also resolve every reference (against anchor.root or the document folder)",
+    )
+    p.add_argument(
+        "--repo",
+        "--root",
+        dest="repo",
+        help="resolve in this checkout or directory instead; implies --resolve",
+    )
+    p.add_argument(
+        "--commit", help="resolve at this commit, e.g. a newer patchset; implies --resolve"
+    )
+    p.add_argument("--strict", action="store_true", help="fail on warnings too")
+    p.add_argument("--json", action="store_true", help="print the problems as JSON")
+    p.set_defaults(run=cmd_check)
+
+    p = sub.add_parser("init", help="start a new walkthrough document")
+    p.add_argument("directory", type=Path, help="folder for the document and its captures")
+    p.add_argument("--repo", help="git checkout to anchor at --commit (default: HEAD)")
+    p.add_argument("--root", help="local directory for non-git file walkthroughs")
+    p.add_argument("--commit", help="git commit to anchor (default: HEAD with --repo)")
+    p.add_argument("--base", help="base commit for diff highlights and change map")
+    p.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="anchor at commit without diff marks or a change map",
+    )
+    p.add_argument("--change", help="Gerrit URL: https://HOST/c/PROJECT/+/NUMBER/PATCHSET")
+    p.add_argument("--host", help="Gerrit host; overrides --change")
+    p.add_argument("--project", help="Gerrit project; overrides --change")
+    p.add_argument("--number", type=int, help="change number; overrides --change")
+    p.add_argument("--patchset", type=int, help="patchset; overrides --change")
+    p.add_argument("--force", action="store_true", help="replace an existing document")
+    p.set_defaults(run=cmd_init)
+
+    p = sub.add_parser(
+        "capture",
+        help="run a command and store its output: capture NAME [options] -- COMMAND...",
+    )
+    p.add_argument("name", help="file name under captures/")
+    p.add_argument("--dir", type=Path, default=Path(), help="document folder (default: .)")
+    p.add_argument("--cwd", type=Path, help="run the command here")
+    p.add_argument("--timeout", type=float, default=600, help="seconds (default: 600)")
+    p.add_argument(
+        "--mask-addresses",
+        action="store_true",
+        help="replace hex addresses of 6+ digits with 0x…, for output that differs per run",
+    )
+    p.set_defaults(run=cmd_capture)
+
+    p = sub.add_parser("resolve", help="print or write the resolved JSON interchange document")
+    document(p)
+    repo(p)
+    p.add_argument("-o", "--output", type=Path, help="write JSON here instead of stdout")
+    p.set_defaults(run=cmd_resolve)
+
+    p = sub.add_parser("show", help="print the resolved walkthrough as text")
+    document(p)
+    repo(p)
+    p.add_argument("--outline", action="store_true", help="omit code; show structure and notes")
+    p.add_argument(
+        "--summary", action="store_true", help="list resolved line spans and counts per pane"
+    )
+    p.add_argument("--section", help="show only the section with this id")
+    p.add_argument("--figure", help="show only the figure with this id")
+    p.set_defaults(run=cmd_show)
+
+    p = sub.add_parser("build", help="write a self-contained page")
+    document(p)
+    repo(p)
+    p.add_argument("-o", "--output", type=Path, default=Path("dist/index.html"))
+    p.set_defaults(run=cmd_build)
+
+    p = sub.add_parser("schema", help="print the document's JSON Schema")
+    p.add_argument("--resolved", action="store_true", help="the resolved form instead")
+    p.set_defaults(run=cmd_schema)
+
+    p = sub.add_parser("guide", help="print how to write a walkthrough, and the format")
+    p.set_defaults(run=cmd_guide)
+
+    p = sub.add_parser("push", help="check, resolve and store on the server")
+    document(p)
+    repo(p)
+    server(p)
+    p.add_argument("--id", help="existing document id to push a new revision to")
+    p.add_argument("--ttl", help="requested retention duration, e.g. 10m, 24h, 7d")
+    p.set_defaults(run=cmd_push)
+
+    p = sub.add_parser("pull", help="fetch a stored document and its captures for editing")
+    p.add_argument("id", help="document id, as printed by push or list")
+    p.add_argument("directory", type=Path)
+    server(p)
+    p.add_argument("--rev", type=int)
+    p.set_defaults(run=cmd_pull)
+
+    p = sub.add_parser("list", help="list stored documents and their page addresses")
+    server(p)
+    p.set_defaults(run=cmd_list)
+
+    p = sub.add_parser("unpublish", help="delete a document and retire its page address")
+    p.add_argument("id", help="document id, as printed by push or list")
+    server(p)
+    p.set_defaults(run=cmd_unpublish)
+
+    p = sub.add_parser("serve", help="run the server")
+    p.add_argument("--data", type=Path, help="server data directory")
+    p.add_argument(
+        "--local",
+        action="store_true",
+        help="loopback-only local server with auto-managed token and 24h default TTL",
+    )
+    p.add_argument("--host", help="bind address (default: 127.0.0.1 with --local, else 0.0.0.0)")
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument(
+        "--hostname",
+        default=os.environ.get("SIDECAR_HOSTNAME"),
+        help="refuse requests for any other Host (default: $SIDECAR_HOSTNAME, else no check)",
+    )
+    p.add_argument(
+        "--no-hsts", action="store_true", help="omit Strict-Transport-Security (plain http testing)"
+    )
+    p.add_argument(
+        "--default-ttl",
+        help="default document retention, e.g. 24h, 7d, or 'none' (default: 24h with --local, else unlimited)",
+    )
+    p.add_argument("--max-ttl", help="maximum allowed document retention, e.g. 30d, or 'none'")
+    p.add_argument(
+        "--sweep-interval",
+        type=float,
+        default=DEFAULT_SWEEP_INTERVAL_SECONDS,
+        help="seconds between expiry sweeps (0 disables automatic sweeping)",
+    )
+    p.set_defaults(run=cmd_serve)
+
+    p = sub.add_parser("gc", help="sweep expired documents from a server data directory")
+    data(p)
+    p.add_argument("--local", action="store_true", help="sweep the local server data directory")
+    p.set_defaults(run=cmd_gc)
+
+    p = sub.add_parser("token", help="manage agent tokens")
+    data(p)
+    p.add_argument("action", choices=["add", "list", "revoke"])
+    p.add_argument("name", nargs="?")
+    p.add_argument("--read-only", action="store_true")
+    p.set_defaults(run=cmd_token)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    # A command to capture follows `--`; split it off so that its options are
+    # never taken for ours.
+    tail = None
+    if "--" in argv:
+        split = argv.index("--")
+        argv, tail = argv[:split], argv[split + 1 :]
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "capture":
+        if not tail:
+            parser.error("capture needs a command after --")
+        args.argv = tail
+    elif tail is not None:
+        parser.error("unexpected arguments after --")
+    if args.command == "token" and args.action != "list" and not args.name:
+        parser.error("token add and revoke need a name")
+
+    try:
+        return args.run(args)
+    except CheckFailed as e:
+        _print_problems(e.problems, sys.stderr)
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    except SidecarError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1

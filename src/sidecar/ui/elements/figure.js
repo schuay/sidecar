@@ -1,0 +1,242 @@
+// Copyright 2026 The sidecar developers
+// SPDX-License-Identifier: MIT
+
+// Figure: side-by-side CodePanes with anchored notes, hover/pin highlighting,
+// and SVG connectors. Stateful: returns {element, unpin, destroy}.
+
+(function (global, factory) {
+  'use strict';
+  const deps = typeof module === 'object' && module.exports
+      ? {
+          ...require('../dom.js'),
+          ...require('./chip.js'),
+          ...require('./pane.js'),
+        }
+      : global.SidecarUI;
+  const api = factory(deps);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else Object.assign(global.SidecarUI, api);
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, CodePane}) => {
+
+  const NOTE_COLORS = 6;
+
+  // Draws connectors between the anchors of the active note. Adjacent panes get
+  // a direct curve; panes further apart are routed underneath the ones between.
+  function drawLinks(ownerDoc, svg, panes, paneEls, groups, color) {
+    svg.replaceChildren();
+    if (groups.length < 2) return;
+    const origin = panes.getBoundingClientRect();
+    const boxes = groups.filter(g => g.rows.length).map(g => {
+      const view = paneEls[g.pane].querySelector('.ex-code').getBoundingClientRect();
+      const pane = paneEls[g.pane].getBoundingClientRect();
+      const top = g.rows[0].getBoundingClientRect().top;
+      const bottom = g.rows[g.rows.length - 1].getBoundingClientRect().bottom;
+      const clamp = y => Math.min(Math.max(y, view.top + 4), view.bottom - 4);
+      return {
+        pane: g.pane,
+        left: pane.left - origin.left,
+        right: pane.right - origin.left,
+        y: clamp((top + bottom) / 2) - origin.top,
+        bottom: pane.bottom - origin.top,
+      };
+    }).sort((a, b) => a.pane - b.pane || a.y - b.y);
+
+    const add = d => {
+      for (const cls of ['halo', '']) {
+        const path = ownerDoc.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        if (cls) path.setAttribute('class', cls);
+        else path.style.setProperty('stroke', color);
+        svg.append(path);
+      }
+    };
+    const dot = (x, y) => {
+      const c = ownerDoc.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('cx', x);
+      c.setAttribute('cy', y);
+      c.setAttribute('r', 3.5);
+      c.style.setProperty('fill', color);
+      svg.append(c);
+    };
+
+    for (let i = 0; i + 1 < boxes.length; i++) {
+      const a = boxes[i], b = boxes[i + 1];
+      if (a.pane === b.pane || b.left < a.right) continue;
+      const gap = b.left - a.right;
+      if (b.pane - a.pane === 1) {
+        const mid = a.right + gap / 2;
+        add(`M${a.right},${a.y} C${mid},${a.y} ${mid},${b.y} ${b.left},${b.y}`);
+      } else {
+        const g = 15, r = 9;
+        const x1 = a.right + g, x2 = b.left - g;
+        const low = Math.max(a.bottom, b.bottom) + 9;
+        add(`M${a.right},${a.y} H${x1 - r} Q${x1},${a.y} ${x1},${a.y + r} V${low - r} ` +
+            `Q${x1},${low} ${x1 + r},${low} H${x2 - r} Q${x2},${low} ${x2},${low - r} ` +
+            `V${b.y + r} Q${x2},${b.y} ${x2 + r},${b.y} H${b.left}`);
+      }
+      dot(a.right, a.y);
+      dot(b.left, b.y);
+    }
+  }
+
+  function Figure(fig, context) {
+    const ctx = createContext(context);
+    const {h, document: ownerDoc} = ctx;
+    const svg = ownerDoc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'ex-links');
+
+    const paneList = Array.isArray(fig.panes) ? fig.panes : [];
+    const paneEls = paneList.map(p => CodePane(p, ctx));
+    const panes = h('div', {class: 'ex-panes', 'data-n': paneList.length}, paneEls, svg);
+    const noteEls = [];
+    const figure = h('div', {class: 'ex-figure', id: fig.id},
+        fig.title && h('div', {class: 'ex-fig-head'},
+            h('h4', {}, fig.title),
+            fig.caption && h('span', {class: 'ex-cap'}, fig.caption)),
+        panes);
+    if (fig.id && ctx.registerTarget) ctx.registerTarget(fig.id, figure);
+
+    const state = {hover: null, pinned: null};
+    const notes = Array.isArray(fig.notes) ? fig.notes : [];
+    const rowsOf = notes.map(() => []);
+
+    notes.forEach((note, i) => {
+      const color = `var(--ex-n${i % NOTE_COLORS + 1})`;
+      for (const anchor of note.anchors || []) {
+        if (!paneEls[anchor.pane]) continue;
+        const code = paneEls[anchor.pane].querySelector('.ex-code-inner');
+        const group = [];
+        // Walk the rows the pane has, not the numbers the anchor spans.
+        for (const row of code.querySelectorAll('.ex-row[data-n]')) {
+          const n = Number(row.dataset.n);
+          if (!(n >= anchor.start && n <= anchor.end)) continue;
+          group.push(row);
+          if (!row.classList.contains('anch')) {
+            row.classList.add('anch');
+            row.style.setProperty('--ex-c', color);
+            row.dataset.note = i;
+          }
+        }
+        if (group.length && !group[0].querySelector('.ex-badge')) {
+          const badge = h('span', {class: 'ex-badge'}, i + 1);
+          badge.style.setProperty('--ex-c', color);
+          group[0].querySelector('.ex-mk').append(badge);
+        }
+        rowsOf[i].push({pane: anchor.pane, rows: group});
+      }
+      const el = h('div', {class: 'ex-note', 'data-i': i},
+          h('span', {class: 'ex-badge'}, i + 1),
+          h('p', {html: inline(note.text)}, ' ', StatusChip(note.status, ctx)));
+      el.style.setProperty('--ex-c', color);
+      noteEls.push(el);
+    });
+    if (noteEls.length) figure.append(h('div', {class: 'ex-notes'}, noteEls));
+
+    function current() {
+      return state.hover ?? state.pinned;
+    }
+
+    function update() {
+      const active = current();
+      figure.classList.toggle('active', active != null);
+      figure.querySelectorAll('.ex-row.on').forEach(r => {
+        r.classList.remove('on');
+        r.style.setProperty('--ex-c', `var(--ex-n${Number(r.dataset.note) % NOTE_COLORS + 1})`);
+      });
+      noteEls.forEach((el, i) => {
+        el.classList.toggle('on', i === active);
+        el.classList.toggle('pinned', i === state.pinned);
+      });
+      if (active != null) {
+        for (const group of rowsOf[active]) {
+          for (const row of group.rows) {
+            row.classList.add('on');
+            row.style.setProperty('--ex-c', `var(--ex-n${active % NOTE_COLORS + 1})`);
+          }
+        }
+      }
+      drawLinks(ownerDoc, svg, panes, paneEls, active == null ? [] : rowsOf[active],
+                `var(--ex-n${(active ?? 0) % NOTE_COLORS + 1})`);
+    }
+
+    function reveal(i) {
+      for (const group of rowsOf[i]) {
+        if (!group.rows.length) continue;
+        const code = paneEls[group.pane].querySelector('.ex-code');
+        const top = group.rows[0].offsetTop;
+        const bottom = group.rows[group.rows.length - 1].offsetTop + group.rows[0].offsetHeight;
+        if (typeof code.scrollTo === 'function' &&
+            (top < code.scrollTop || bottom > code.scrollTop + code.clientHeight)) {
+          code.scrollTo({top: Math.max(0, (top + bottom - code.clientHeight) / 2), behavior: 'smooth'});
+        }
+      }
+    }
+
+    function pin(i) {
+      state.pinned = state.pinned === i ? null : i;
+      if (state.pinned != null) reveal(i);
+      update();
+    }
+
+    function unpin() {
+      if (state.pinned != null) {
+        state.pinned = null;
+        update();
+      }
+    }
+
+    noteEls.forEach((el, i) => {
+      el.addEventListener('mouseenter', () => { state.hover = i; update(); });
+      el.addEventListener('mouseleave', () => { state.hover = null; update(); });
+      el.addEventListener('click', () => pin(i));
+    });
+    panes.addEventListener('mouseover', e => {
+      const row = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('.ex-row.anch') : null;
+      const i = row ? Number(row.dataset.note) : null;
+      if (i !== state.hover) { state.hover = i; update(); }
+    });
+    panes.addEventListener('mouseleave', () => { state.hover = null; update(); });
+    panes.addEventListener('click', e => {
+      const row = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('.ex-row.anch') : null;
+      if (row) pin(Number(row.dataset.note));
+    });
+    for (const pane of paneEls) {
+      pane.querySelector('.ex-code').addEventListener('scroll', () => {
+        if (current() != null) update();
+      }, {passive: true});
+    }
+
+    const cleanups = [];
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(() => { if (current() != null) update(); });
+      ro.observe(panes);
+      cleanups.push(() => { if (typeof ro.disconnect === 'function') ro.disconnect(); });
+    }
+    if (ctx.registerUnpinner) {
+      ctx.registerUnpinner(unpin);
+    } else if (typeof ownerDoc.addEventListener === 'function') {
+      const onKeyDown = e => { if (e && e.key === 'Escape') unpin(); };
+      ownerDoc.addEventListener('keydown', onKeyDown);
+      cleanups.push(() => {
+        if (typeof ownerDoc.removeEventListener === 'function') {
+          ownerDoc.removeEventListener('keydown', onKeyDown);
+        }
+      });
+    }
+
+    let destroyed = false;
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      for (const fn of cleanups) fn();
+      cleanups.length = 0;
+    }
+    if (ctx.registerCleanup) ctx.registerCleanup(destroy);
+
+    return {element: figure, unpin, destroy};
+  }
+
+  return {Figure};
+});

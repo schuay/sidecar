@@ -1,4 +1,4 @@
-// Copyright 2026 The explain developers
+// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Runs the standalone page scripts against a minimal DOM stand-in and

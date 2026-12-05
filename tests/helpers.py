@@ -1,4 +1,4 @@
-# Copyright 2026 The explain developers
+# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """A small git repository with known changes, and documents that refer to

@@ -1,4 +1,4 @@
-# Copyright 2026 The explain developers
+# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Tests of the client operations and the command line."""
@@ -16,13 +16,13 @@ from unittest import mock
 
 from helpers import document, make_repo, write
 
-from explain import cli, operations
-from explain.client import ClientError
-from explain.document.capture import clean
-from explain.document.scaffold import guess_role, parse_change_url, split_subject
-from explain.errors import CheckFailed, ExplainError
-from explain.server.app import make_server
-from explain.server.store import Store
+from sidecar import cli, operations
+from sidecar.client import ClientError
+from sidecar.document.capture import clean
+from sidecar.document.scaffold import guess_role, parse_change_url, split_subject
+from sidecar.errors import CheckFailed, SidecarError
+from sidecar.server.app import make_server
+from sidecar.server.store import Store
 
 URL = "https://review.example.org/c/v8/v8/+/123/2"
 
@@ -53,7 +53,7 @@ class ScaffoldTest(unittest.TestCase):
         self.assertEqual((found["project"], found["patchset"]), ("chromium/src", 3))
         self.assertNotIn("patchset", parse_change_url("https://h.example/c/v8/v8/+/5"))
         for bad in ("http://h.example/c/v8/v8/+/5", "https://h.example/5", "not a url"):
-            with self.assertRaises(ExplainError, msg=bad):
+            with self.assertRaises(SidecarError, msg=bad):
                 parse_change_url(bad)
 
     def test_subject_and_roles(self):
@@ -199,7 +199,7 @@ class ClientTest(unittest.TestCase):
         status, _, err = run_cli("build", str(path), "-o", str(output))
         self.assertEqual(status, 0, err)
         html = output.read_text()
-        self.assertIn("window.EXPLAIN_DATA = ", html)
+        self.assertIn("window.SIDECAR_DATA = ", html)
         self.assertNotIn(str(self.repo), html)
 
         status, out, _ = run_cli("show", str(path))
@@ -255,7 +255,7 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(html.count("<script>"), 3)
         self.assertEqual(html.count("</script>"), 3)
         self.assertNotIn("<!--", html)
-        data = html.split("window.EXPLAIN_DATA = ", 1)[1].split(";</script>", 1)[0]
+        data = html.split("window.SIDECAR_DATA = ", 1)[1].split(";</script>", 1)[0]
         self.assertEqual(json.loads(data)["title"], doc["title"])
 
     def test_build_refuses_a_broken_document(self):
@@ -322,7 +322,7 @@ class ClientTest(unittest.TestCase):
     def test_valid_id_and_parse_duration(self):
         self.assertEqual(operations.valid_id("abc123def456"), "abc123def456")
         for bad in ("v8/123", "v8/123/2", "short", "UPPER1234567", "../escape123"):
-            with self.assertRaises(ExplainError, msg=bad):
+            with self.assertRaises(SidecarError, msg=bad):
                 operations.valid_id(bad)
 
         self.assertEqual(operations.parse_duration("60"), 60)
@@ -332,7 +332,7 @@ class ClientTest(unittest.TestCase):
         self.assertIsNone(operations.parse_duration("none", allow_none=True))
         self.assertIsNone(operations.parse_duration("unlimited", allow_none=True))
         for bad in ("0", "-5m", "10w", "none", "abc", "9999999999"):
-            with self.assertRaises(ExplainError, msg=bad):
+            with self.assertRaises(SidecarError, msg=bad):
                 operations.parse_duration(bad)
 
 
@@ -420,11 +420,11 @@ class PushTest(unittest.TestCase):
         }
         path = write(work, local_doc)
 
-        # CLI auto-discovers local.token for loopback when EXPLAIN_TOKEN is unset.
+        # CLI auto-discovers local.token for loopback when SIDECAR_TOKEN is unset.
         self.store.ensure_local_token()
-        env = {"EXPLAIN_DATA": str(self.root / "data"), "EXPLAIN_SERVER": self.url}
+        env = {"SIDECAR_DATA": str(self.root / "data"), "SIDECAR_SERVER": self.url}
         with mock.patch.dict(os.environ, env, clear=False):
-            os.environ.pop("EXPLAIN_TOKEN", None)
+            os.environ.pop("SIDECAR_TOKEN", None)
             status, out, err = run_cli("push", str(path), "--ttl", "10m")
             self.assertEqual(status, 0, err)
             self.assertIn("rev 1", out)
@@ -438,7 +438,7 @@ class PushTest(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn("no token", err)
 
-        # Force-expire and sweep via `explain gc`.
+        # Force-expire and sweep via `sidecar gc`.
         for entry in self.store.list():
             idx = self.root / "data/docs" / entry["id"] / "index.json"
             data = json.loads(idx.read_text())
@@ -452,7 +452,7 @@ class PushTest(unittest.TestCase):
     def test_errors_reach_the_user(self):
         path = write(self.root / "doc", document(self.commits["change"], self.repo))
         with self.assertRaisesRegex(ClientError, "401 a token is required"):
-            operations.push(path, self.url, "explain_wrong")
+            operations.push(path, self.url, "sidecar_wrong")
         with self.assertRaisesRegex(ClientError, "404 not found"):
             operations.pull(self.url, self.token, "zzzzzzzzzzzz", self.root / "x")
 

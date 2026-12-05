@@ -1,7 +1,7 @@
-// Copyright 2026 The explain developers
+// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
-// Unit and contract tests for src/explain/ui/ reusable elements and
+// Unit and contract tests for src/sidecar/ui/ reusable elements and
 // Walkthrough composition.
 //
 // Usage: node tests/test_ui.cjs
@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ui = require('../src/explain/ui');
+const ui = require('../src/sidecar/ui');
 
 class El {
   constructor(tag, ownerDocument) {
@@ -329,17 +329,17 @@ test('reusable elements mount standalone without Walkthrough', () => {
 });
 
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {
-  const pagePy = fs.readFileSync(path.join(__dirname, '../src/explain/page.py'), 'utf8');
+  const pagePy = fs.readFileSync(path.join(__dirname, '../src/sidecar/page.py'), 'utf8');
   const match = pagePy.match(/UI_JS_FILES\s*=\s*\(([\s\S]*?)\)/);
   assert.ok(match, 'UI_JS_FILES not found in page.py');
   const files = [...match[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  const uiDir = path.join(__dirname, '../src/explain/ui');
+  const uiDir = path.join(__dirname, '../src/sidecar/ui');
   const bundle = files.map(f => fs.readFileSync(path.join(uiDir, f), 'utf8')).join('\n');
 
   const sandbox = {};
   sandbox.globalThis = sandbox;
   vm.runInNewContext(bundle, sandbox);
-  assert.deepStrictEqual(Object.keys(sandbox.ExplainUI).sort(), Object.keys(ui).sort());
+  assert.deepStrictEqual(Object.keys(sandbox.SidecarUI).sort(), Object.keys(ui).sort());
 });
 
 test('Walkthrough: no globals mutated and host state untouched', () => {

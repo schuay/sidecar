@@ -3,7 +3,7 @@ __pycache__/
 *.egg-info/
 .ruff_cache/
 
-# Build output of `explain build`.
+# Build output of `sidecar build`.
 /dist/
 
 # Server state: documents, slugs and token hashes.
