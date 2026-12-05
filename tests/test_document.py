@@ -3,6 +3,7 @@
 
 """Tests of the schema, the checks and resolving against a git repository."""
 
+import contextlib
 import copy
 import json
 import shutil
@@ -363,6 +364,14 @@ class ResolveTest(unittest.TestCase):
 
     def resolve(self, doc):
         return resolve(doc, Path(self.tmp.name), str(self.repo))
+
+    def test_repo_is_relative_to_the_working_directory(self):
+        # The document lives in a sibling folder; `repo` came from a command
+        # line run in the parent.
+        base = Path(self.tmp.name) / "doc"
+        with contextlib.chdir(self.tmp.name):
+            resolved = resolve(document(self.commits["change"]), base, "repo")
+        self.assertEqual(resolved["anchor"]["commit"], self.commits["change"])
 
     def test_marks_added_and_removed_lines(self):
         resolved = self.resolve(document(self.commits["change"]))

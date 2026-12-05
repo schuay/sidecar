@@ -137,8 +137,12 @@ class SourceContext:
     def __init__(self, anchor: dict, base_dir: Path, repo: str | None = None):
         self.anchor = anchor
         self.base_dir = base_dir.resolve()
-        raw_root = repo or anchor.get("root")
-        self.root: Path | None = (self.base_dir / raw_root).resolve() if raw_root else None
+        # `repo` comes from the command line, `anchor.root` from the document.
+        self.root: Path | None = None
+        if repo:
+            self.root = Path(repo).resolve()
+        elif anchor.get("root"):
+            self.root = (self.base_dir / anchor["root"]).resolve()
         self.commit: str | None = anchor.get("commit")
         self.base: str | None = anchor.get("base")
         self.gerrit: dict | None = anchor.get("gerrit")
