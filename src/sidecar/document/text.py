@@ -175,7 +175,8 @@ def _figure(block: dict, out: list[str], code: bool, indent: str) -> None:
             f"pane {a['pane']}:{a['start']}" + (f"-{a['end']}" if a["end"] != a["start"] else "")
             for a in note.get("anchors", [])
         )
-        out.append(f"{indent}   [{i}]{status} {note['text']}  @ {spans or 'no anchors'}")
+        see = f"  -> #{note['see']}" if "see" in note else ""
+        out.append(f"{indent}   [{i}]{status} {note['text']}  @ {spans or 'no anchors'}{see}")
 
 
 def _badges(notes: list, pane: int) -> dict[int, str]:

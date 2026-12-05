@@ -159,8 +159,14 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
             note_anchors = note.get("anchors", [])
             bad_pane = False
             has_capture_anchor = False
+            # An anchor without a pane index finds its pane when resolved; the
+            # resolved form is checked again.
+            pane_unknown = any("pane" not in a for a in note_anchors)
+            see_ok = "see" in note and target(note["see"], f"{path}.notes[{i}].see")
             for j, note_anchor in enumerate(note_anchors):
                 where = f"{path}.notes[{i}].anchors[{j}]"
+                if "pane" not in note_anchor:
+                    continue
                 if note_anchor["pane"] >= len(panes):
                     error(
                         f"{where}.pane",
@@ -178,11 +184,19 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                         <= shown[note_anchor["pane"]]
                     ):
                         error(where, "the pane does not show these lines")
-            if note.get("status") == "verified" and not bad_pane and not has_capture_anchor:
+            evidence = has_capture_anchor or (see_ok and figure_has_capture.get(note["see"]))
+            if (
+                note.get("status") == "verified"
+                and not evidence
+                and not bad_pane
+                and not pane_unknown
+            ):
                 error(
                     f"{path}.notes[{i}].status",
-                    "verified requires an anchor in a capture pane",
-                    "anchor a capture pane, or use 'unverified' / 'review'",
+                    "verified requires an anchor in a capture pane, or 'see' naming a figure "
+                    "with one",
+                    "anchor a capture pane, point 'see' at the figure with the run, or use "
+                    "'unverified' / 'review'",
                 )
     if rows > MAX_ROWS:
         error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")

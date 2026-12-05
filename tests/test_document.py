@@ -319,6 +319,24 @@ class ReferenceTest(unittest.TestCase):
             doc["sections"][0]["blocks"][1]["items"][0]["see"] = "fig-ev"
             self.assertEqual(errors(check_source(doc, base)), [])
 
+            # Note verified by `see` naming a figure with a capture pane -> valid;
+            # naming a source-only figure or no figure -> error.
+            note = doc["sections"][0]["blocks"][0]["notes"][0]
+            note["anchors"] = [{"pane": 0, "from": "return 10"}]
+            note["see"] = "fig-ev"
+            self.assertEqual(errors(check_source(doc, base)), [])
+            note["see"] = "one"
+            found = problems_at(check_source(doc, base))
+            self.assertIn("capture pane", found["sections[0].blocks[0].notes[0].status"].message)
+            note["see"] = "nowhere"
+            found = problems_at(check_source(doc, base))
+            self.assertIn("sections[0].blocks[0].notes[0].see", found)
+
+            # Without a pane index the evidence is known only once resolved.
+            note.pop("see")
+            note["anchors"] = [{"from": "return 10"}]
+            self.assertEqual(errors(check_source(doc, base)), [])
+
 
 class LandmarkSuggestTest(unittest.TestCase):
     LINES = (
@@ -639,6 +657,44 @@ class ResolveTest(unittest.TestCase):
         error = problems_at(problems)["sections[0].blocks[0].panes[0].ranges[0][0][1]"]
         self.assertIn("'return 10;' not found in lines 6-8", error.message)
         self.assertIn("before the search start 6", error.hint)
+
+    def test_anchor_without_pane_finds_its_pane(self):
+        doc = document(self.commits["change"])
+        fig = doc["sections"][0]["blocks"][0]
+        fig["notes"] = [
+            {"text": "a", "anchors": [{"from": "return 10"}]},
+            {"text": "b", "anchors": [{"from": "assertEquals"}]},
+        ]
+        problems, resolved = self.check(doc)
+        self.assertEqual(problems, [])
+        notes = resolved["sections"][0]["blocks"][0]["notes"]
+        self.assertEqual([n["anchors"][0]["pane"] for n in notes], [0, 1])
+
+        fig["notes"] = [
+            {"text": "both", "anchors": [{"from": "1"}]},
+            {"text": "none", "anchors": [{"from": "zzz"}]},
+        ]
+        problems, resolved = self.check(doc)
+        self.assertIsNone(resolved)
+        found = problems_at(problems)
+        both = found["sections[0].blocks[0].notes[0].anchors[0].from"]
+        self.assertIn("is found in panes 0, 1", both.message)
+        self.assertIn("set 'pane'", both.hint)
+        self.assertIn(
+            "not found in any pane", found["sections[0].blocks[0].notes[1].anchors[0].from"].message
+        )
+
+    def test_resolved_note_without_capture_anchor_is_not_verified(self):
+        # A pane index found while resolving still has to point at a capture.
+        doc = document(self.commits["change"])
+        note = doc["sections"][0]["blocks"][0]["notes"][0]
+        note["status"] = "verified"
+        note["anchors"] = [{"from": "return 10"}]
+        problems, resolved = self.check(doc)
+        self.assertIsNone(resolved)
+        self.assertIn(
+            "capture pane", problems_at(problems)["sections[0].blocks[0].notes[0].status"].message
+        )
 
     def test_ambiguous_anchor_warns(self):
         pane = {"kind": "source", "path": "src/same.h", "ranges": [[1, 2]]}

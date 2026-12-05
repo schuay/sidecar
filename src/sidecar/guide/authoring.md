@@ -112,8 +112,8 @@ Do not reduce secondary changes to a list of supporting changes.
   before and after, the rule and its test.
 - Notes are short, one claim each, anchored to the lines they explain. A
   note without an anchor is usually prose that belongs elsewhere.
-- Mark claims honestly: `verified` only when backed by a capture pane (enforced
-  by `sidecar check`), `unverified` when inferred from reading, `review` when
+- Mark claims honestly: `verified` only when backed by a capture pane, in the
+  note's figure or one its `see` names (enforced by `sidecar check`), `unverified` when inferred from reading, `review` when
   the reader has to judge. Never mark a claim verified to make the page look
   stronger.
 - The attention list names concrete risks, most severe first, each with a

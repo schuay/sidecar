@@ -78,17 +78,18 @@ unique. A list does not warn: it already says which occurrence it means.
 
 ## Notes
 
-`text`, an optional `status`, and `anchors`: a list of `{pane, from, to}`.
-`pane` is an index into the figure's panes; `from` and `to` are single-line
-landmarks searched among the lines the pane shows (`to` is optional, searched
-from `from`'s line inclusive). If `from` is a text that matches several
+`text`, an optional `status`, `anchors`: a list of `{pane, from, to}`, and
+an optional `see`: the id of a figure elsewhere that backs the note. `from`
+and `to` are landmarks searched among the lines a pane shows (`to` is
+optional, searched from `from`'s line inclusive). `pane` is an index into the
+figure's panes; without it, the pane is the one whose lines `from` names, and
+naming lines in more than one pane is an error. If `from` is a text that matches several
 lines, the first is used and the check warns; if an explicit `to` differs
 from `from` yet matches the same line, the check warns.
 
 `status` says how far a claim can be trusted:
 
-- `verified`: checked against a run or a trace. Must reference a capture (an
-  anchor in a `capture` pane for figure notes; `see` pointing to a figure with
-  a `capture` pane for risk items).
+- `verified`: checked against a run or a trace. Must reference a capture: an
+  anchor in a `capture` pane, or `see` naming a figure with a `capture` pane.
 - `unverified`: inferred from reading.
 - `review`: needs the reader's judgement.

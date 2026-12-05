@@ -16,7 +16,7 @@
   const api = factory(deps);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else Object.assign(global.SidecarUI, api);
-})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, CodePane}) => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, EvidenceLink, CodePane}) => {
 
   const NOTE_COLORS = 6;
 
@@ -126,7 +126,8 @@
       }
       const el = h('div', {class: 'sc-note', 'data-i': i},
           h('span', {class: 'sc-badge'}, i + 1),
-          h('p', {html: inline(note.text)}, ' ', StatusChip(note.status, ctx)));
+          h('p', {html: inline(note.text)}, ' ', StatusChip(note.status, ctx),
+              note.see && ' ', EvidenceLink(note.see, 'evidence →', ctx)));
       el.style.setProperty('--sc-c', color);
       noteEls.push(el);
     });

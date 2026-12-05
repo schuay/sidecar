@@ -198,6 +198,8 @@ details.sc-aside .sc-figure { margin-top: 16px; }
 .sc-risk p { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--sc-ink-2); }
 .sc-risk a.sc-see { display: inline-block; margin-top: 14px; font: 600 12px/1 var(--sc-sans); color: var(--sc-accent); text-decoration: none; }
 .sc-risk a.sc-see:hover { text-decoration: underline; }
+.sc-note a.sc-see { font: 600 12px/1 var(--sc-sans); color: var(--sc-accent); text-decoration: none; white-space: nowrap; }
+.sc-note a.sc-see:hover { text-decoration: underline; }
 
 /* SkimList */
 .sc-skim { border-top: 1px solid var(--sc-line); max-width: 1000px; }

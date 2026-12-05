@@ -357,6 +357,39 @@ def pane_lines(ctx: SourceContext, base: Path, pane: dict, path: str) -> list[st
         raise ResolveError(e.detail, e.hint or "check the path", e.path or f"{path}.path") from None
 
 
+def _shown(pane: dict) -> list[tuple[int, str]]:
+    """The numbered lines a resolved pane shows; removed lines have none."""
+    return [(row["n"], row["text"]) for s in pane["segments"] for row in s["rows"] if "n" in row]
+
+
+def _pane_of(panes: list[dict], landmark, path: str, fig_id: str) -> int:
+    """Return the index of the one pane among `panes` that shows a line
+    `landmark` names."""
+    hits = []
+    for i, pane in enumerate(panes):
+        try:
+            find(_shown(pane), landmark, 0)
+        except NotFound:
+            continue
+        hits.append(i)
+    context = f"#{fig_id}" if fig_id else ""
+    if not hits:
+        raise ResolveError(
+            f"{landmark!r} not found in any pane",
+            "check the text, or set 'pane'",
+            f"{path}.from",
+            context,
+        )
+    if len(hits) > 1:
+        raise ResolveError(
+            f"{landmark!r} is found in panes {', '.join(map(str, hits))}",
+            "set 'pane' to say which",
+            f"{path}.from",
+            context,
+        )
+    return hits[0]
+
+
 def _numbered(lines: list[str]) -> list[tuple[int, str]]:
     return list(enumerate(lines, 1))
 
@@ -507,12 +540,7 @@ class _Resolver:
     def anchor(self, pane: dict, anchor: dict, path: str, fig_id: str = "") -> dict:
         """Resolve a note anchor to a line range inside a resolved pane."""
         pane_ctx = f"#{fig_id}, {pane['path']}" if fig_id else pane["path"]
-        numbered = [
-            (row["n"], row["text"])
-            for segment in pane["segments"]
-            for row in segment["rows"]
-            if "n" in row
-        ]
+        numbered = _shown(pane)
 
         def locate(landmark, after: int, where: str) -> int:
             try:
@@ -559,8 +587,18 @@ class _Resolver:
         notes = []
         for i, note in enumerate(block.get("notes", [])):
             anchors = []
-            for j, anchor in enumerate(note.get("anchors", [])):
+            for j, spec in enumerate(note.get("anchors", [])):
                 where = f"{path}.notes[{i}].anchors[{j}]"
+                anchor = spec
+                if "pane" not in spec:
+                    if None in panes:
+                        # A pane failed and was reported; the anchor may be in it.
+                        continue
+                    try:
+                        anchor = {**spec, "pane": _pane_of(panes, spec["from"], where, fig_id)}
+                    except ResolveError as e:
+                        self.fail(e)
+                        continue
                 index = anchor["pane"]
                 if not 0 <= index < len(panes):
                     self.fail(

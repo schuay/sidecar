@@ -554,6 +554,9 @@ class ServerTest(unittest.TestCase):
             "resolved.sections[0].blocks[1].panes[0].onload": lambda d: figure(d)["panes"][
                 0
             ].update(onload="x"),
+            "resolved.sections[0].blocks[1].notes[0].see": lambda d: figure(d)["notes"][0].update(
+                see='x" onclick="y'
+            ),
             "resolved.anchor.root": lambda d: d["resolved"]["anchor"].update(root="/home/x/v8"),
             "source.anchor.root": lambda d: d["source"]["anchor"].update(root="/home/x/v8"),
             "source.anchor.base": lambda d: (

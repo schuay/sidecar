@@ -324,6 +324,16 @@ test('reusable elements mount standalone without Walkthrough', () => {
   risks.querySelector('.sc-see').dispatch('click', {preventDefault() {}});
   assert.deepStrictEqual(navigated, ['target-1']);
 
+  // A note's evidence link navigates like a risk's
+  const withSee = sampleFigure();
+  withSee.notes[0].see = 'target-2';
+  const seeFig = ui.Figure(withSee, {document: doc, onNavigate: id => navigated.push(id)});
+  const seeLink = seeFig.element.querySelector('.sc-note .sc-see');
+  assert.strictEqual(seeLink.attrs.href, '#target-2');
+  seeLink.dispatch('click', {preventDefault() {}});
+  assert.deepStrictEqual(navigated, ['target-1', 'target-2']);
+  assert.strictEqual(ui.Figure(sampleFigure(), {document: doc}).element.querySelector('.sc-see'), null);
+
   // Block dispatcher ignores unknown types
   assert.strictEqual(ui.Block({type: 'unknown_future'}, {document: doc}), null);
 });

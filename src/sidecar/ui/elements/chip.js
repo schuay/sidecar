@@ -1,7 +1,8 @@
 // Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
-// StatusChip: badge showing how far a claim can be trusted.
+// StatusChip: badge showing how far a claim can be trusted. EvidenceLink:
+// link to the figure that backs a claim.
 
 (function (global, factory) {
   'use strict';
@@ -25,5 +26,21 @@
     return h('span', {class: `sc-chip ${status}`}, STATUS_LABELS[status]);
   }
 
-  return {STATUS_LABELS, StatusChip};
+  // Links to the figure with id `target`. In a page that can focus a figure,
+  // focuses it instead of following the link.
+  function EvidenceLink(target, label, context) {
+    if (!target) return null;
+    const {h, onNavigate, focusTarget} = createContext(context);
+    return h('a', {
+      class: 'sc-see',
+      href: `#${target}`,
+      onclick: e => {
+        if (onNavigate && e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (focusTarget) focusTarget(target);
+        else if (onNavigate) onNavigate(target);
+      },
+    }, label);
+  }
+
+  return {STATUS_LABELS, StatusChip, EvidenceLink};
 });

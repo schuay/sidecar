@@ -217,9 +217,12 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
     anchor = (
         Obj({"pane": Int(), "start": Int(), "end": Int()})
         if resolved
-        else Obj({"pane": Int(), "from": Landmark()}, {"to": Landmark()})
+        else Obj({"from": Landmark()}, {"pane": Int(), "to": Landmark()})
     )
-    note = Obj({"text": Text(1000)}, {"status": Choice(STATUSES), "anchors": Items(anchor, 8)})
+    note = Obj(
+        {"text": Text(1000)},
+        {"status": Choice(STATUSES), "anchors": Items(anchor, 8), "see": ID},
+    )
     variants = {
         "prose": Obj({"md": Text(5000)}),
         "figure": Obj(

@@ -17,7 +17,7 @@
   const api = factory(deps);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else Object.assign(global.SidecarUI, api);
-})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, PathLabel, Figure}) => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, EvidenceLink, PathLabel, Figure}) => {
 
   const VALID_LEVELS = new Set(['high', 'medium', 'low']);
   const NOOP = () => {};
@@ -29,7 +29,7 @@
 
   function RiskList(block, context) {
     const ctx = createContext(context);
-    const {h, onNavigate, focusTarget} = ctx;
+    const {h} = ctx;
     return h('div', {class: 'sc-block sc-risks'}, (block.items || []).map(item => {
       const level = VALID_LEVELS.has(item.level) ? item.level : 'low';
       return h('div', {class: `sc-risk ${level}`},
@@ -38,15 +38,7 @@
               StatusChip(item.status, ctx)),
           h('h4', {}, item.title),
           h('p', {html: inline(item.md)}),
-          item.see && h('a', {
-            class: 'sc-see',
-            href: `#${item.see}`,
-            onclick: e => {
-              if (onNavigate && e && typeof e.preventDefault === 'function') e.preventDefault();
-              if (focusTarget) focusTarget(item.see);
-              else if (onNavigate) onNavigate(item.see);
-            },
-          }, 'Show the code →'));
+          EvidenceLink(item.see, 'Show the code →', ctx));
     }));
   }
 
