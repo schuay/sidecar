@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import difflib
 import itertools
-import re
 from pathlib import Path
 
 from .resolve import ResolveError, capture_path, diagnose, iter_panes
@@ -28,6 +27,7 @@ from .schema import (
     PUSH,
     RESOLVED,
     SOURCE,
+    STORED,
     Problem,
     validate,
 )
@@ -42,34 +42,8 @@ BUDGETS = {
     "risk": 400,
     "notes per figure": 7,
 }
-# Capture files live in captures/. No part may start with a dot: `pull`
-# writes these names to disk, and names like .git/config would let a pushed
-# document configure tools that later run in that folder.
-CAPTURE_DIR = "captures"
 # Element ids of the page around the document.
 RESERVED_IDS = {"rail", "root"}
-CAPTURE_PART_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$")
-GIT_REV_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/^~@{}-]{0,63}$")
-HOST_RE = re.compile(r"^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$")
-GERRIT_PROJECT_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
-
-
-def valid_git_rev(rev) -> bool:
-    """Whether `rev` is a safe git revision (no leading '-', whitespace, ':',
-    or '..' range operator)."""
-    return isinstance(rev, str) and bool(GIT_REV_RE.match(rev)) and ".." not in rev
-
-
-def valid_host(host) -> bool:
-    return isinstance(host, str) and bool(HOST_RE.match(host)) and ".." not in host
-
-
-def valid_gerrit_project(project) -> bool:
-    return (
-        isinstance(project, str)
-        and bool(GERRIT_PROJECT_RE.match(project))
-        and all(part not in (".", "..") for part in project.split("/"))
-    )
 
 
 def errors(problems: list[Problem]) -> list[Problem]:
@@ -94,25 +68,6 @@ def walk_blocks(doc: dict):
         yield from walk(section["blocks"], f"sections[{i}].blocks")
 
 
-def valid_capture_name(name) -> bool:
-    """Whether `name` is a capture file name: captures/<part>[/<part>...]."""
-    if not isinstance(name, str) or len(name) > 200:
-        return False
-    first, *parts = name.split("/")
-    return first == CAPTURE_DIR and bool(parts) and all(CAPTURE_PART_RE.match(p) for p in parts)
-
-
-def valid_source_path(name) -> bool:
-    """Whether `name` is a safe relative path (no leading slash, no `..`, no
-    backslash or NUL)."""
-    if not isinstance(name, str) or not name or len(name) > 300:
-        return False
-    if name.startswith("/") or "\\" in name or "\x00" in name:
-        return False
-    parts = name.split("/")
-    return all(part not in ("", ".", "..") for part in parts)
-
-
 def capture_names(doc: dict) -> set[str]:
     """Return the capture files a valid source document references."""
     return {pane["file"] for _, pane in iter_panes(doc) if pane["kind"] == "capture"}
@@ -128,22 +83,10 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         problems.append(Problem("error", _at(prefix, path), message, hint))
 
     anchor = doc.get("anchor") or {}
-    if not resolved:
-        if "commit" in anchor and not valid_git_rev(anchor["commit"]):
-            error("anchor.commit", "invalid git revision")
-        if "base" in anchor:
-            if "commit" not in anchor:
-                error("anchor.base", "base requires anchor.commit", "set anchor.commit")
-            elif not valid_git_rev(anchor["base"]):
-                error("anchor.base", "invalid git revision")
-        if "gerrit" in anchor:
-            if "commit" not in anchor:
-                error("anchor.gerrit", "gerrit requires anchor.commit", "set anchor.commit")
-            gerrit = anchor["gerrit"]
-            if not valid_host(gerrit["host"]):
-                error("anchor.gerrit.host", "invalid host name")
-            if not valid_gerrit_project(gerrit["project"]):
-                error("anchor.gerrit.project", "invalid project name")
+    if not resolved and "commit" not in anchor:
+        for layer in ("base", "gerrit"):
+            if layer in anchor:
+                error(f"anchor.{layer}", f"{layer} requires anchor.commit", "set anchor.commit")
 
     ids: dict[str, str] = {}
     figure_has_capture: dict[str, bool] = {}
@@ -200,17 +143,6 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         if block["type"] != "figure":
             continue
         panes = block["panes"]
-        if not resolved:
-            for i, pane in enumerate(panes):
-                if pane["kind"] == "source":
-                    if not valid_source_path(pane["path"]):
-                        error(
-                            f"{path}.panes[{i}].path",
-                            "expected a relative path without '..'",
-                            "set anchor.root or pass --root for files outside the folder",
-                        )
-                    if "rev" in pane and not valid_git_rev(pane["rev"]):
-                        error(f"{path}.panes[{i}].rev", "invalid git revision")
         # The line numbers each resolved pane shows. A segment's numbered rows
         # must be exactly its lines, so that the viewer can trust the numbers.
         shown: list[set[int]] = []
@@ -284,16 +216,6 @@ def _check_captures(doc: dict, base: Path) -> list[Problem]:
         if pane["kind"] != "capture":
             continue
         name, where = pane["file"], f"{path}.file"
-        if not valid_capture_name(name):
-            problems.append(
-                Problem(
-                    "error",
-                    where,
-                    "expected captures/<name>",
-                    "letters, digits, '.', '_', '-'; no part may start with '.'",
-                )
-            )
-            continue
         try:
             target = capture_path(base, name)
         except ResolveError as e:
@@ -441,21 +363,31 @@ def check_push(payload) -> list[Problem]:
         resolved_anchor = payload["resolved"].get("anchor") or {}
         if resolved_anchor.get("commit") != source_anchor["commit"]:
             problems.append(
-                Problem(
-                    "error",
-                    "resolved.anchor.commit",
-                    "does not match source.anchor.commit",
-                )
+                Problem("error", "resolved.anchor.commit", "does not match source.anchor.commit")
             )
-    # Captures are only what the source document references; `pull` writes
-    # them to disk.
-    referenced = capture_names(payload["source"])
-    captures = payload.get("captures", {})
+    return problems + _check_capture_set(payload["source"], payload.get("captures", {}))
+
+
+def check_stored(stored) -> list[Problem]:
+    """Check a stored revision returned by the server before `pull` writes it
+    to disk. Returns errors only."""
+    problems: list[Problem] = []
+    validate(STORED, stored, "", problems)
+    if problems:
+        return problems
+    problems = check_shape(SOURCE, stored["source"], resolved=False, prefix="source")
+    if problems:
+        return problems
+    return _check_capture_set(stored["source"], stored["captures"])
+
+
+def _check_capture_set(source: dict, captures: dict) -> list[Problem]:
+    """Captures must be exactly the files the source document references."""
+    problems = []
+    referenced = capture_names(source)
     for name, text in captures.items():
         where = f"captures[{name!r}]"
-        if not valid_capture_name(name):
-            problems.append(Problem("error", where, "bad file name"))
-        elif name not in referenced:
+        if name not in referenced:
             problems.append(Problem("error", where, "not referenced by the source document"))
         elif len(text.encode()) > MAX_CAPTURE_BYTES:
             problems.append(Problem("error", where, f"more than {MAX_CAPTURE_BYTES} bytes"))

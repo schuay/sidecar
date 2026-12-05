@@ -18,29 +18,9 @@ from . import client, page
 from .client import ClientError
 from .document import capture as capture_
 from .document import scaffold, text
-from .document.check import (
-    capture_names,
-    check_repo,
-    check_shape,
-    check_source,
-    valid_capture_name,
-)
+from .document.check import check_repo, check_source, check_stored
 from .document.resolve import capture_path, collect_captures
-from .document.schema import (
-    DOC_ID_RE,
-    MAX_CAPTURE_BYTES,
-    MAX_CAPTURES,
-    RESOLVED,
-    SCHEMA_VERSION,
-    SOURCE,
-    Any,
-    Map,
-    Obj,
-    Problem,
-    Text,
-    json_schema,
-    validate,
-)
+from .document.schema import DOC_ID_RE, RESOLVED, SCHEMA_VERSION, SOURCE, Problem, json_schema
 from .errors import CheckFailed, DocumentError, SidecarError
 
 GUIDE = Path(__file__).resolve().parent / "guide"
@@ -48,12 +28,6 @@ DOCUMENT_NAME = "walkthrough.json"
 DURATION_RE = re.compile(r"^([1-9][0-9]*)([smhd]?)$")
 DURATION_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 MAX_TTL_SECONDS = 10**9 - 1
-
-# What `pull` expects from the server; the source is checked separately.
-PULLED = Obj(
-    {"meta": Any(), "source": Any(), "captures": Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES)},
-    {"resolved": Any(), "revisions": Any()},
-)
 
 
 def parse_duration(value: str, *, allow_none: bool = False) -> int | None:
@@ -237,33 +211,17 @@ def push(
     return client.put(server, token, valid_id(doc_id), payload), warnings
 
 
-def _check_pulled(stored) -> None:
-    """Check a stored document before writing it to disk. The server checks
-    pushes the same way, but the files land on this machine, so the client
-    does not rely on that."""
-    problems: list[Problem] = []
-    validate(PULLED, stored, "", problems)
-    if not problems:
-        problems = check_shape(SOURCE, stored["source"], resolved=False, prefix="source")
-    if not problems:
-        referenced = capture_names(stored["source"])
-        names = set(stored["captures"])
-        bad = sorted(n for n in names if not valid_capture_name(n) or n not in referenced)
-        if bad or names != referenced:
-            problems.append(
-                Problem("error", "captures", f"do not match the document: {sorted(names)}")
-            )
-    if problems:
-        raise ClientError(
-            "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))
-        )
-
-
 def pull(server: str, token: str, doc_id: str, directory: Path, rev: int | None = None) -> dict:
     """Fetch a stored document and its captures into `directory`. Returns
     the revision's metadata."""
     stored = client.get(server, token, valid_id(doc_id), rev)
-    _check_pulled(stored)
+    # The server checks pushes the same way, but these files land on this
+    # machine, so the client does not rely on that.
+    problems = check_stored(stored)
+    if problems:
+        raise ClientError(
+            "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))
+        )
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     for name, content in stored["captures"].items():

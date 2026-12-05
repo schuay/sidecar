@@ -5,13 +5,15 @@
 
 import copy
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from helpers import document, make_repo
 
-from sidecar.document import text
+from sidecar.document import schema, text
 from sidecar.document.check import BUDGETS, check_repo, check_source, errors
 from sidecar.document.resolve import ResolveError, resolve
 from sidecar.document.schema import RESOLVED, SOURCE, json_schema, validate
@@ -99,7 +101,7 @@ class SchemaTest(unittest.TestCase):
             self.assertIn("sections[0].blocks[0].panes[0].path", found, bad_path)
 
     def test_git_option_injection_and_gerrit_host_validation(self):
-        for bad_rev in ("--output=/tmp/pwn", "-n", "a..b", "a:b", "a b"):
+        for bad_rev in ("--output=/tmp/pwn", "-n", "a..b", "a:b", "a b", "HEAD\n"):
             doc = document(bad_rev)
             found = problems_at(check_source(doc, Path()))
             self.assertIn("anchor.commit", found, bad_rev)
@@ -155,6 +157,37 @@ class SchemaTest(unittest.TestCase):
         block = exported["properties"]["sections"]["items"]["properties"]["blocks"]["items"]
         kinds = [variant["properties"]["type"]["const"] for variant in block["oneOf"]]
         self.assertEqual(sorted(kinds), ["aside", "figure", "prose", "risks", "skim"])
+
+    def test_patterns_mean_the_same_in_ecmascript(self):
+        # The JSON Schema export hands these regexes to ECMAScript validators.
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node not found")
+        names = ("ID", "LINK", "GIT_REV", "SOURCE_PATH", "CAPTURE_NAME", "HOST", "GERRIT_PROJECT")
+        patterns = {name: getattr(schema, name).regex for name in names}
+        samples = [
+            *("a", "a-b", "a\n", "HEAD", "HEAD~1", "HEAD\n", "a..b", "-n", "a b", "a:b"),
+            *("a/b.cc", "../a", "a/./b", "/a", "a//b", "a/", "a\\b", "a\x00b", "\u00e9"),
+            *("captures/x", "captures/.x", "captures", "captures/a/b", "captures/x\n"),
+            *("https://x/y", 'https://x"', "http://x", "https://x\n"),
+            *("host:8080", "a..b.org", "v8/v8", "v8/../x", ".", ".hidden"),
+        ]
+        expected = {
+            name: [regex.fullmatch(s) is not None for s in samples]
+            for name, regex in patterns.items()
+        }
+        script = (
+            "const [patterns, samples] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+            "const out = {};"
+            "for (const [name, p] of Object.entries(patterns))"
+            "  out[name] = samples.map(s => new RegExp(p, 'u').test(s));"
+            "console.log(JSON.stringify(out));"
+        )
+        given = json.dumps([{name: r.pattern for name, r in patterns.items()}, samples])
+        result = subprocess.run(
+            [node, "-e", script], input=given, capture_output=True, text=True, check=True
+        )
+        self.assertEqual(json.loads(result.stdout), expected)
 
 
 class ReferenceTest(unittest.TestCase):

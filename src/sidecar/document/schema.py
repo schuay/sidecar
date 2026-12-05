@@ -17,8 +17,6 @@ from dataclasses import dataclass, field
 
 SCHEMA_VERSION = 1
 
-SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
-LINK_UNSAFE_RE = re.compile(r"[\s\"'<>\\]")
 DOC_ID_RE = re.compile(r"^[a-z0-9]{8,24}$")
 
 
@@ -26,6 +24,7 @@ ROLES = ("core", "support", "mechanical", "test")
 STATUSES = ("verified", "unverified", "review")
 LEVELS = ("high", "medium", "low")
 LANGS = ("", "cpp", "js", "maglev")
+MAX_INT = 10**9 - 1
 MAX_PANES = 3
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
@@ -85,13 +84,14 @@ class Choice:
 
 
 @dataclass(frozen=True)
-class Slug:
-    """An identifier used as a DOM id and link target."""
+class Pattern:
+    """Text that `regex` matches in full. The regex is exported to JSON
+    Schema, so it must mean the same in ECMAScript."""
 
-
-@dataclass(frozen=True)
-class Link:
-    """An https URL."""
+    regex: re.Pattern
+    limit: int
+    expected: str
+    hint: str = ""
 
 
 @dataclass(frozen=True)
@@ -117,7 +117,7 @@ class Map:
 
     value: object
     limit: int
-    key_limit: int = 300
+    key: object = Text(300)
 
 
 @dataclass(frozen=True)
@@ -136,6 +136,41 @@ class Tagged:
 
     key: str
     variants: dict
+
+
+# A section or figure id: a DOM id and link target.
+ID = Pattern(
+    re.compile(r"^[a-z][a-z0-9-]{0,63}$"), 64, "an id of lowercase letters, digits and dashes"
+)
+LINK = Pattern(re.compile("^https://[^\\s\"'<>\\\\]*$"), 600, "an https link")
+# Passed to git: no leading '-' (an option), no whitespace or ':', no '..'
+# (a range).
+GIT_REV = Pattern(
+    re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/^~@{}-]{0,63}$"), 64, "a git revision"
+)
+# Relative, without '.' or '..' parts, empty parts, backslash or NUL.
+SOURCE_PATH = Pattern(
+    re.compile(r"^(?!(?:.*/)?\.\.?(?:/|$))[^/\\\x00]+(?:/[^/\\\x00]+)*$"),
+    300,
+    "a relative path without '..'",
+    "set anchor.root or pass --root for files outside the folder",
+)
+# `pull` writes these names to disk. No part may start with a dot: names like
+# .git/config would let a pushed document configure tools that later run in
+# that folder.
+CAPTURE_DIR = "captures"
+CAPTURE_NAME = Pattern(
+    re.compile(rf"^{CAPTURE_DIR}(?:/[A-Za-z0-9_-][A-Za-z0-9._-]{{0,99}})+$"),
+    200,
+    f"{CAPTURE_DIR}/<name>",
+    "letters, digits, '.', '_', '-'; no part may start with '.'",
+)
+HOST = Pattern(re.compile(r"^(?!.*\.\.)[A-Za-z0-9.-]+(?::[0-9]{1,5})?$"), 200, "a host name")
+GERRIT_PROJECT = Pattern(
+    re.compile(r"^(?!(?:.*/)?\.\.?(?:/|$))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$"),
+    200,
+    "a Gerrit project name",
+)
 
 
 def _pane(resolved: bool) -> Tagged:
@@ -163,7 +198,7 @@ def _pane(resolved: bool) -> Tagged:
         return Tagged(
             "kind",
             {
-                "source": Obj(body, {**optional, "link": Link(), "rev": Text(20)}),
+                "source": Obj(body, {**optional, "link": LINK, "rev": Text(20)}),
                 "capture": Obj(body, optional),
             },
         )
@@ -173,10 +208,12 @@ def _pane(resolved: bool) -> Tagged:
         "kind",
         {
             "source": Obj(
-                {"path": Text(300), "ranges": ranges},
-                {**shared, "removed": Bool(), "rev": Text(64)},
+                {"path": SOURCE_PATH, "ranges": ranges},
+                {**shared, "removed": Bool(), "rev": GIT_REV},
             ),
-            "capture": Obj({"file": Text(200), "ranges": ranges}, {**shared, "command": Text(600)}),
+            "capture": Obj(
+                {"file": CAPTURE_NAME, "ranges": ranges}, {**shared, "command": Text(600)}
+            ),
         },
     )
 
@@ -191,7 +228,7 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
     variants = {
         "prose": Obj({"md": Text(5000)}),
         "figure": Obj(
-            {"id": Slug(), "panes": Items(_pane(resolved), MAX_PANES, 1)},
+            {"id": ID, "panes": Items(_pane(resolved), MAX_PANES, 1)},
             {"title": Text(200), "caption": Text(300), "notes": Items(note, 12)},
         ),
         "risks": Obj(
@@ -199,7 +236,7 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
                 "items": Items(
                     Obj(
                         {"level": Choice(LEVELS), "title": Text(200), "md": Text(2000)},
-                        {"status": Choice(STATUSES), "see": Slug()},
+                        {"status": Choice(STATUSES), "see": ID},
                     ),
                     20,
                 )
@@ -218,17 +255,17 @@ def document_spec(resolved: bool) -> Obj:
     if resolved:
         anchor_spec = Obj(
             {},
-            {"commit": Text(64), "base": Text(64), "label": Text(120), "link": Link(), **about},
+            {"commit": Text(64), "base": Text(64), "label": Text(120), "link": LINK, **about},
         )
         files = Items(
-            Obj({"path": Text(300), "added": Int(), "removed": Int()}, {**role, "link": Link()}),
+            Obj({"path": Text(300), "added": Int(), "removed": Int()}, {**role, "link": LINK}),
             500,
         )
     else:
         gerrit = Obj(
             {
-                "host": Text(200),
-                "project": Text(200),
+                "host": HOST,
+                "project": GERRIT_PROJECT,
                 "number": Int(minimum=1),
                 "patchset": Int(minimum=1),
             }
@@ -237,8 +274,8 @@ def document_spec(resolved: bool) -> Obj:
             {},
             {
                 "root": Text(1000),
-                "commit": Text(64),
-                "base": Text(64),
+                "commit": GIT_REV,
+                "base": GIT_REV,
                 "gerrit": gerrit,
                 **about,
             },
@@ -246,13 +283,13 @@ def document_spec(resolved: bool) -> Obj:
         files = Map(Obj({}, role), 500)
     section = Obj(
         {
-            "id": Slug(),
+            "id": ID,
             "kicker": Text(40),
             "title": Text(200),
             "blocks": _blocks(resolved),
         }
     )
-    part = Obj({"n": Text(4), "title": Text(100), "text": Text(400), "to": Slug()})
+    part = Obj({"n": Text(4), "title": Text(100), "text": Text(400), "to": ID})
     return Obj(
         {
             "version": Const(SCHEMA_VERSION),
@@ -270,12 +307,13 @@ def document_spec(resolved: bool) -> Obj:
 
 SOURCE = document_spec(resolved=False)
 RESOLVED = document_spec(resolved=True)
-PUSH = Obj(
-    {"source": Any(), "resolved": RESOLVED},
-    {
-        "captures": Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES, key_limit=200),
-        "ttl": Int(minimum=1),
-    },
+CAPTURES = Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES, CAPTURE_NAME)
+# What a client pushes; `source` is checked against SOURCE separately.
+PUSH = Obj({"source": Any(), "resolved": RESOLVED}, {"captures": CAPTURES, "ttl": Int(minimum=1)})
+# A stored revision as the API returns it.
+STORED = Obj(
+    {"meta": Any(), "source": Any(), "captures": CAPTURES},
+    {"resolved": Any(), "revisions": Any()},
 )
 
 
@@ -302,7 +340,7 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
             elif len(value) > limit:
                 fail(f"longer than {limit} characters")
         case Int(minimum):
-            if type(value) is not int or not minimum <= value < 10**9:
+            if type(value) is not int or not minimum <= value <= MAX_INT:
                 desc = "a positive integer" if minimum >= 1 else "a non-negative integer"
                 fail(f"expected {desc}")
         case Bool():
@@ -312,21 +350,12 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
             if not isinstance(value, str) or value not in options:
                 hint = _suggest(value, options) if isinstance(value, str) else ""
                 fail(f"expected one of {', '.join(repr(o) for o in options)}", hint)
-        case Slug():
-            if not isinstance(value, str) or not SLUG_RE.match(value):
-                fail("expected an id of lowercase letters, digits and dashes")
-        case Link():
-            ok = (
-                isinstance(value, str)
-                and len(value) <= 600
-                and value.startswith("https://")
-                and not LINK_UNSAFE_RE.search(value)
-            )
-            if not ok:
-                fail("expected an https link")
+        case Pattern(regex, limit, expected, hint):
+            if not isinstance(value, str) or len(value) > limit or not regex.fullmatch(value):
+                fail(f"expected {expected}", hint)
         case Landmark():
-            is_line = type(value) is int and 0 < value < 10**9
-            is_text = isinstance(value, str) and 0 < len(value.lstrip("^")) <= 300
+            is_line = type(value) is int and 0 < value <= MAX_INT
+            is_text = isinstance(value, str) and 0 < len(value.removeprefix("^")) <= 300
             if is_text and ("\n" in value or "\r" in value):
                 fail("landmark must not span multiple lines", "match text within a single line")
             elif not (is_line or is_text):
@@ -339,17 +368,16 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
             else:
                 for i, element in enumerate(value):
                     validate(item, element, f"{path}[{i}]", problems)
-        case Map(value_spec, limit, key_limit):
+        case Map(value_spec, limit, key_spec):
             if not isinstance(value, dict):
                 fail("expected an object")
             elif len(value) > limit:
                 fail(f"more than {limit} entries")
             else:
                 for key, element in value.items():
-                    if len(key) > key_limit:
-                        fail(f"key longer than {key_limit} characters")
-                    else:
-                        validate(value_spec, element, f"{path}[{key!r}]", problems)
+                    where = f"{path}[{key!r}]"
+                    validate(key_spec, key, where, problems)
+                    validate(value_spec, element, where, problems)
         case Obj():
             if not isinstance(value, dict):
                 fail("expected an object")
@@ -396,17 +424,20 @@ def json_schema(spec) -> dict:
         case Text(limit):
             return {"type": "string", "maxLength": limit}
         case Int(minimum):
-            return {"type": "integer", "minimum": minimum}
+            return {"type": "integer", "minimum": minimum, "maximum": MAX_INT}
         case Bool():
             return {"type": "boolean"}
         case Choice(options):
             return {"enum": list(options)}
-        case Slug():
-            return {"type": "string", "pattern": SLUG_RE.pattern}
-        case Link():
-            return {"type": "string", "pattern": "^https://"}
+        case Pattern(regex, limit):
+            return {"type": "string", "maxLength": limit, "pattern": regex.pattern}
         case Landmark():
-            return {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "string"}]}
+            return {
+                "anyOf": [
+                    {"type": "integer", "minimum": 1, "maximum": MAX_INT},
+                    {"type": "string", "maxLength": 301, "pattern": "^[^\\n\\r]+$"},
+                ]
+            }
         case Items(item, limit, least):
             return {
                 "type": "array",
@@ -414,9 +445,10 @@ def json_schema(spec) -> dict:
                 "minItems": least,
                 "maxItems": limit,
             }
-        case Map(value_spec, limit, _):
+        case Map(value_spec, limit, key_spec):
             return {
                 "type": "object",
+                "propertyNames": json_schema(key_spec),
                 "additionalProperties": json_schema(value_spec),
                 "maxProperties": limit,
             }

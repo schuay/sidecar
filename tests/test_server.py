@@ -590,6 +590,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.store.list(), [])
         self.assertEqual(check_push(payload()), [])
         self.assertEqual(check_push(anchorless_payload()), [])
+        # A bad name is also unreferenced; the name rule reports it first.
+        bad = payload()
+        bad["captures"][".git/config"] = "x"
+        found = {p.message for p in check_push(bad) if p.path == "captures['.git/config']"}
+        self.assertIn("expected captures/<name>", found)
 
     def test_huge_line_numbers_are_rejected_quickly(self):
         bad = payload()

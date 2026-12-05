@@ -12,9 +12,8 @@ import subprocess
 from pathlib import Path
 
 from ..errors import SidecarError
-from .check import CAPTURE_DIR, CAPTURE_PART_RE
 from .resolve import split_lines
-from .schema import MAX_CAPTURE_BYTES
+from .schema import CAPTURE_DIR, CAPTURE_NAME, MAX_CAPTURE_BYTES, Problem, validate
 
 # CSI sequences (colors, cursor movement) and OSC sequences (titles, links).
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
@@ -50,8 +49,11 @@ def capture(
     of a failing run can be what a walkthrough needs to show."""
     if not argv:
         raise SidecarError("no command", "put it after --")
-    if not CAPTURE_PART_RE.match(name):
-        raise SidecarError(f"bad capture name {name!r}", "letters, digits, '.', '_' and '-'")
+    file = f"{CAPTURE_DIR}/{name}"
+    problems: list[Problem] = []
+    validate(CAPTURE_NAME, file, "", problems)
+    if problems:
+        raise SidecarError(f"bad capture name {name!r}", CAPTURE_NAME.hint)
     if cwd is not None and not Path(cwd).is_dir():
         raise SidecarError(f"no such directory: {cwd}")
     home = str(Path.home())
@@ -80,7 +82,6 @@ def capture(
             f"output is {size} bytes; at most {MAX_CAPTURE_BYTES} are accepted",
             "narrow the command, e.g. with a filter flag or sh -c '... | sed -n 100,300p'",
         )
-    file = f"{CAPTURE_DIR}/{name}"
     target = directory / file
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
