@@ -16,8 +16,6 @@ import re
 from dataclasses import dataclass, field
 
 from ..errors import Problem
-from .landmarks import MAX_STEPS as MAX_LANDMARK_STEPS
-from .landmarks import MAX_TEXT as MAX_LANDMARK_TEXT
 
 SCHEMA_VERSION = 1
 
@@ -30,6 +28,9 @@ LEVELS = ("high", "medium", "low")
 LANGS = ("", "cpp", "js", "maglev")
 MAX_INT = 10**9 - 1
 MAX_PANES = 3
+# The most texts a landmark list holds, and the longest text.
+MAX_LANDMARK_STEPS = 8
+MAX_LANDMARK_TEXT = 300
 MAX_RANGES = 12
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
@@ -170,6 +171,12 @@ GERRIT_PROJECT = Pattern(
 )
 
 
+# How a capture file was made: the argument list and the directory it ran
+# in. An entry without a command is a file the author wrote, such as the
+# example a run takes as input.
+CAPTURE_ENTRY = Obj({}, {"command": Items(Text(1000), 64, 1), "cwd": Text(300)})
+
+
 def _pane(resolved: bool) -> Tagged:
     if resolved:
         segment = Obj(
@@ -279,13 +286,7 @@ def document_spec(resolved: bool) -> Obj:
             },
         )
         files = Map(Obj({}, role), 500)
-    # How each capture file was made. An entry without a command is a file
-    # the author wrote, such as the example a run takes as input.
-    captures = Map(
-        Obj({}, {"command": Items(Text(1000), 64, 1), "cwd": Text(300)}),
-        MAX_CAPTURES,
-        CAPTURE_NAME,
-    )
+    captures = Map(CAPTURE_ENTRY, MAX_CAPTURES, CAPTURE_NAME)
     section = Obj(
         {
             "id": ID,
@@ -398,7 +399,7 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
                         "a single text needs no list",
                     )
                 for i, step in enumerate(value):
-                    _validate_landmark_text(step, f"{path}[{i}]", problems)
+                    _validate_landmark_text(step, f"{path}[{i}]", problems, in_list=True)
             else:
                 _validate_landmark_text(value, path, problems)
         case Items(item, limit, least):
@@ -438,7 +439,9 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
             _validate_fields(variants[tag], rest, path, problems)
 
 
-def _validate_landmark_text(value, path: str, problems: list[Problem]) -> None:
+def _validate_landmark_text(
+    value, path: str, problems: list[Problem], in_list: bool = False
+) -> None:
     if isinstance(value, str) and ("\n" in value or "\r" in value):
         problems.append(
             Problem(
@@ -449,7 +452,8 @@ def _validate_landmark_text(value, path: str, problems: list[Problem]) -> None:
             )
         )
     elif not (isinstance(value, str) and LANDMARK_TEXT.regex.fullmatch(value)):
-        problems.append(Problem("error", path, "expected a line number or text to find"))
+        expected = "text to find" if in_list else "a line number or text to find"
+        problems.append(Problem("error", path, f"expected {expected}"))
 
 
 def _join(path: str, key: str) -> str:

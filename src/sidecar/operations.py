@@ -170,7 +170,11 @@ def pane(
     wherever text names the line. With `figure`, the pane is also appended
     to that figure in the document."""
     doc, base = load(path)
-    spec: dict = {"kind": "capture", "file": file} if capture else {"kind": "source", "path": file}
+    spec: dict = (
+        {"kind": "capture", "file": capture_.capture_file(file)}
+        if capture
+        else {"kind": "source", "path": file}
+    )
     if rev:
         spec["rev"] = rev
     try:
@@ -184,7 +188,7 @@ def pane(
     if figure:
         doc = editable(path)
         compose.add_pane(doc, figure, result)
-        save(path, doc)
+        save_checked(path, doc)
     return result
 
 
@@ -196,13 +200,27 @@ def capture(
     a pane showing the output is appended to that figure. See
     document.capture.capture for the options and the result."""
     path = Path(directory) / DOCUMENT_NAME
+    # Check what can fail before running the command, and read the document
+    # again after it: a run can take minutes, and the author may edit it.
     doc = editable(path)
+    if figure:
+        compose.figure(doc, figure)
     result = capture_.capture(Path(directory), name, argv, **options)
+    doc = editable(path)
     doc.setdefault("captures", {})[result["file"]] = result["entry"]
     if figure:
         compose.add_pane(doc, figure, result["pane"])
-    save(path, doc)
+    save_checked(path, doc)
     return result
+
+
+def save_checked(path: Path, doc: dict) -> None:
+    """Save a document a tool changed, unless the change broke its shape."""
+    problems: list[Problem] = []
+    validate(SOURCE, doc, "", problems)
+    if problems:
+        raise CheckFailed(problems)
+    save(path, doc)
 
 
 def editable(path: Path) -> dict:

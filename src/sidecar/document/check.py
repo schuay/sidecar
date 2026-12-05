@@ -20,12 +20,11 @@ import itertools
 from pathlib import Path
 
 from ..errors import Problem
-from .resolve import ResolveError, capture_path, diagnose, shell_line
+from .resolve import ResolveError, capture_path, diagnose
 from .schema import (
     COMMIT_HASH,
     MAX_CAPTURE_BYTES,
     MAX_CAPTURES,
-    MAX_COMMAND,
     MAX_ROWS,
     PUSH,
     RESOLVED,
@@ -120,32 +119,33 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                     "record it with `sidecar capture`, or add {} for a file you wrote",
                 )
         shown = capture_names(doc)
-        for name, entry in entries.items():
+        for name in entries:
             if name not in shown:
                 error(f"captures[{name!r}]", "not shown by any pane", "remove it")
-            elif len(shell_line(entry)) > MAX_COMMAND:
-                error(f"captures[{name!r}].command", f"longer than {MAX_COMMAND} characters")
+
+    def see_captured(item: dict, path: str) -> bool:
+        """Check an item's `see` link; return whether it names a figure with
+        a capture pane."""
+        return (
+            "see" in item
+            and target(item["see"], path)
+            and figure_has_capture.get(item["see"], False)
+        )
+
+    def unverified(path: str) -> None:
+        error(
+            path,
+            "verified requires an anchor in a capture pane, or 'see' naming a figure with one",
+            "show the run that backs the claim, or use 'unverified' / 'review'",
+        )
 
     rows = 0
     for path, block in blocks:
         if block["type"] == "risks":
             for i, item in enumerate(block["items"]):
-                see_ok = False
-                if "see" in item:
-                    see_ok = target(item["see"], f"{path}.items[{i}].see")
-                if item.get("status") == "verified":
-                    if "see" not in item:
-                        error(
-                            f"{path}.items[{i}].status",
-                            "verified requires 'see' referencing a figure with a capture pane",
-                            "point 'see' at a figure with a capture pane, or use 'unverified' / 'review'",
-                        )
-                    elif see_ok and not figure_has_capture.get(item["see"], False):
-                        error(
-                            f"{path}.items[{i}].status",
-                            f"verified requires 'see' ({item['see']!r}) to be a figure with a capture pane",
-                            "add a capture pane to that figure, or use 'unverified' / 'review'",
-                        )
+                captured = see_captured(item, f"{path}.items[{i}].see")
+                if item.get("status") == "verified" and not captured:
+                    unverified(f"{path}.items[{i}].status")
         if block["type"] != "figure":
             continue
         panes = block["panes"]
@@ -179,7 +179,13 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
             # An anchor without a pane index finds its pane when resolved; the
             # resolved form is checked again.
             pane_unknown = any("pane" not in a for a in note_anchors)
-            see_ok = "see" in note and target(note["see"], f"{path}.notes[{i}].see")
+            if note.get("see") == block["id"]:
+                error(
+                    f"{path}.notes[{i}].see",
+                    "names the note's own figure",
+                    "anchor the pane instead",
+                )
+            captured = see_captured(note, f"{path}.notes[{i}].see")
             for j, note_anchor in enumerate(note_anchors):
                 where = f"{path}.notes[{i}].anchors[{j}]"
                 if "pane" not in note_anchor:
@@ -201,20 +207,9 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                         <= shown[note_anchor["pane"]]
                     ):
                         error(where, "the pane does not show these lines")
-            evidence = has_capture_anchor or (see_ok and figure_has_capture.get(note["see"]))
-            if (
-                note.get("status") == "verified"
-                and not evidence
-                and not bad_pane
-                and not pane_unknown
-            ):
-                error(
-                    f"{path}.notes[{i}].status",
-                    "verified requires an anchor in a capture pane, or 'see' naming a figure "
-                    "with one",
-                    "anchor a capture pane, point 'see' at the figure with the run, or use "
-                    "'unverified' / 'review'",
-                )
+            evidence = has_capture_anchor or captured
+            if note.get("status") == "verified" and not (evidence or bad_pane or pane_unknown):
+                unverified(f"{path}.notes[{i}].status")
     if rows > MAX_ROWS:
         error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")
     return problems

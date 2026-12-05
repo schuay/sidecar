@@ -16,9 +16,12 @@ means.
 
 from __future__ import annotations
 
+import bisect
 import difflib
 from collections.abc import Sequence
 from dataclasses import dataclass
+
+from .schema import LANDMARK_TEXT, MAX_LANDMARK_STEPS, MAX_LANDMARK_TEXT
 
 # How much of a missing landmark must appear, in order, in a line for that
 # line to be suggested instead.
@@ -92,54 +95,59 @@ def closest(candidates, needle: str) -> str:
 
 def suggest(numbered: Numbered, line: int, after: int):
     """Return a landmark that `find` resolves to `line` when searching from
-    `after`: the line's own text if that is its first match, else that text
-    behind the text of an earlier line, else the text repeated, else the
-    line number. A single text is chosen only if it matches no other line
-    from `after` on, so that the resolver does not warn about it."""
+    `after`: the line's own text if no other line from `after` on matches
+    it, else that text behind the text of an earlier line, else the text
+    repeated, else the line number."""
+    numbers = [n for n, _ in numbered]
     texts = dict(numbered)
+
+    def first(text: str, start: int) -> int | None:
+        """The first line at or after `start` that `text` matches."""
+        for i in range(bisect.bisect_left(numbers, start), len(numbers)):
+            if matches(numbered[i][1], text):
+                return numbers[i]
+        return None
+
+    def only(text: str, start: int) -> bool:
+        """Whether `text` matches exactly one line at or after `start`."""
+        hit = first(text, start)
+        return hit is not None and first(text, hit + 1) is None
+
     own = _text(texts.get(line, ""))
     if not own:
         return line
-
-    def names(landmark) -> bool:
-        try:
-            return find(numbered, landmark, after).line == line
-        except NotFound:
-            return False
-
-    try:
-        first = find(numbered, own, after)
-    except NotFound:
-        first = None
-    if first and first.line == line and len(first.candidates) == 1:
+    if first(own, after) == line and only(own, after):
         return own
-    # The nearest earlier line whose text first matches between the previous
-    # occurrence of `own` and `line` (exclusive), unique texts first.
+    # A text whose first match lies between the previous occurrence of `own`
+    # and `line` names `line` when `own` follows it. Prefer the nearest such
+    # line, and texts that match only once.
     earlier = [n for n, text in numbered if after <= n < line and matches(text, own)]
-    floor = earlier[-1] if earlier else after - 1
+    floor = max(earlier[-1] if earlier else after - 1, line - LOOKBACK)
     fallback = None
     for n in range(line - 1, floor, -1):
         text = _text(texts.get(n, ""))
-        if not text or not names([text, own]):
+        hit = first(text, after) if text else None
+        # find() names `line` with [text, own] exactly when `own` first
+        # matches `line` after the first match of `text`.
+        if hit is None or hit >= line or first(own, hit + 1) != line:
             continue
-        if len(find(numbered, text, after).candidates) == 1:
+        if only(text, after):
             return [text, own]
         fallback = fallback or [text, own]
     if fallback:
         return fallback
-    repeated = [own] * (len(earlier) + 1)
-    if earlier and len(repeated) <= MAX_STEPS and names(repeated):
-        return repeated
+    if earlier and len(earlier) < MAX_LANDMARK_STEPS:
+        return [own] * (len(earlier) + 1)
     return line
 
 
-# The most texts a landmark list may hold; schema.py enforces it.
-MAX_STEPS = 8
-# The longest text a landmark may hold; schema.py enforces it.
-MAX_TEXT = 300
+# How far `suggest` looks back for a line to name first.
+LOOKBACK = 64
 
 
 def _text(line: str) -> str:
     """The text a landmark for `line` uses: the line without surrounding
-    whitespace, cut to the length a landmark may have."""
-    return line.strip()[:MAX_TEXT]
+    whitespace, cut to the length a landmark may have. Empty if that is not
+    a valid landmark text, e.g. a line that is only `^`."""
+    text = line.strip()[:MAX_LANDMARK_TEXT]
+    return text if LANDMARK_TEXT.regex.fullmatch(text) else ""

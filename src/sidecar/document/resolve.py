@@ -359,7 +359,9 @@ def pane_lines(ctx: SourceContext, base: Path, pane: dict, path: str) -> list[st
 
 
 def _quote(arg: str) -> str:
-    # Keep a leading ~/ outside the quotes so that the shell expands it.
+    # Keep a leading ~ outside the quotes so that the shell expands it.
+    if arg == "~":
+        return arg
     if arg.startswith("~/"):
         return "~/" + shlex.quote(arg[2:])
     return shlex.quote(arg)

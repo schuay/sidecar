@@ -372,7 +372,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="build a pane for given lines, with landmarks chosen for you: pane DOC FILE 820-830,935",
     )
     document(p)
-    p.add_argument("file", help="source path, or with --capture a file under captures/")
+    p.add_argument("file", help="source path, or with --capture a capture name, as for capture")
     p.add_argument("lines", help="line spans in file order, e.g. 820-830,935")
     p.add_argument("--capture", action="store_true", help="FILE is a capture file")
     p.add_argument("--rev", help="read the source at this git revision instead of anchor.commit")

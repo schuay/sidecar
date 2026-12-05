@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ..errors import Problem, SidecarError
 from .resolve import split_lines
-from .schema import CAPTURE_DIR, CAPTURE_NAME, MAX_CAPTURE_BYTES, validate
+from .schema import CAPTURE_DIR, CAPTURE_ENTRY, CAPTURE_NAME, MAX_CAPTURE_BYTES, validate
 
 # CSI sequences (colors, cursor movement) and OSC sequences (titles, links).
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
@@ -24,10 +24,43 @@ def clean(text: str, home: str, mask_addresses: bool) -> str:
     that published output does not carry local paths."""
     text = ANSI_RE.sub("", text).replace("\r\n", "\n")
     if home and home != "/":
-        text = text.replace(home.rstrip("/") + "/", "~/")
+        text = re.sub(re.escape(home.rstrip("/")) + r"(?![\w.-])", "~", text)
     if mask_addresses:
         text = ADDRESS_RE.sub("0x…", text)
     return text
+
+
+def capture_file(name: str) -> str:
+    """Return the document's name for capture file `name`: captures/<name>."""
+    file = f"{CAPTURE_DIR}/{name}"
+    problems: list[Problem] = []
+    validate(CAPTURE_NAME, file, "", problems)
+    if problems:
+        raise SidecarError(f"bad capture name {name!r}", CAPTURE_NAME.hint)
+    return file
+
+
+def entry(argv: list[str], cwd: Path | None, home: str) -> dict:
+    """Return the document's record of a capture made by running `argv` in
+    `cwd`, with the home directory written as `~`."""
+    if not argv:
+        raise SidecarError("no command", "put it after --")
+    record: dict = {"command": [clean(arg, home, mask_addresses=False) for arg in argv]}
+    if cwd is not None:
+        where = Path(cwd).resolve()
+        if home and where.is_relative_to(home):
+            relative = where.relative_to(home).as_posix()
+            record["cwd"] = "~" if relative == "." else f"~/{relative}"
+        else:
+            record["cwd"] = where.as_posix()
+    problems: list[Problem] = []
+    validate(CAPTURE_ENTRY, record, "", problems)
+    if problems:
+        raise SidecarError(
+            f"the command cannot be recorded: {problems[0].path or 'it'} {problems[0].message}",
+            "put a long command in a script and capture that",
+        )
+    return record
 
 
 def capture(
@@ -45,16 +78,11 @@ def capture(
 
     The command's exit status is reported, not treated as a failure: output
     of a failing run can be what a walkthrough needs to show."""
-    if not argv:
-        raise SidecarError("no command", "put it after --")
-    file = f"{CAPTURE_DIR}/{name}"
-    problems: list[Problem] = []
-    validate(CAPTURE_NAME, file, "", problems)
-    if problems:
-        raise SidecarError(f"bad capture name {name!r}", CAPTURE_NAME.hint)
+    file = capture_file(name)
     if cwd is not None and not Path(cwd).is_dir():
         raise SidecarError(f"no such directory: {cwd}")
     home = str(Path.home())
+    record = entry(argv, cwd, home)
     try:
         result = subprocess.run(
             argv,
@@ -84,14 +112,11 @@ def capture(
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
 
-    entry: dict = {"command": [clean(arg, home, mask_addresses=False) for arg in argv]}
-    if cwd is not None:
-        entry["cwd"] = clean(str(Path(cwd).resolve()) + "/", home, mask_addresses=False).rstrip("/")
     lines = len(split_lines(text))
     pane = {"kind": "capture", "file": file, "ranges": [[1, lines]]}
     return {
         "file": file,
-        "entry": entry,
+        "entry": record,
         "lines": lines,
         "exit_code": result.returncode,
         "pane": pane,

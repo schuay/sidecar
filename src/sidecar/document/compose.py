@@ -56,15 +56,19 @@ def ranges_for(lines: list[str], spans: list[tuple[int, int]]) -> list[list]:
     return ranges
 
 
-def add_pane(doc: dict, figure_id: str, pane: dict) -> None:
-    """Append `pane` to the figure with id `figure_id`."""
+def figure(doc: dict, figure_id: str) -> dict:
+    """Return the figure with id `figure_id`."""
     for _, block in walk_blocks(doc):
         if block["type"] == "figure" and block.get("id") == figure_id:
-            if len(block["panes"]) >= MAX_PANES:
-                raise SidecarError(
-                    f"figure {figure_id!r} has {MAX_PANES} panes already",
-                    "split the figure",
-                )
-            block["panes"].append(pane)
-            return
+            return block
     raise SidecarError(f"no figure {figure_id!r}", "add the figure to a section first")
+
+
+def add_pane(doc: dict, figure_id: str, pane: dict) -> None:
+    """Append `pane` to the figure with id `figure_id`."""
+    block = figure(doc, figure_id)
+    if len(block["panes"]) >= MAX_PANES:
+        raise SidecarError(
+            f"figure {figure_id!r} has {MAX_PANES} panes already", "split the figure"
+        )
+    block["panes"].append(pane)

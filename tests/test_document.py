@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -332,6 +333,10 @@ class ReferenceTest(unittest.TestCase):
             note["see"] = "nowhere"
             found = problems_at(check_source(doc, base))
             self.assertIn("sections[0].blocks[0].notes[0].see", found)
+            # Its own figure is no evidence beyond what its anchors show.
+            note["see"] = "fig-a"
+            found = problems_at(check_source(doc, base))
+            self.assertIn("own figure", found["sections[0].blocks[0].notes[0].see"].message)
 
             # Without a pane index the evidence is known only once resolved.
             note.pop("see")
@@ -353,6 +358,9 @@ class LandmarkSuggestTest(unittest.TestCase):
         "#define X",
         "#define X",
         "  ^caret",
+        "}",
+        "^",
+        "a\rb",
         "}",
     )
 
@@ -378,8 +386,18 @@ class LandmarkSuggestTest(unittest.TestCase):
         # in the search window: only the line number is exact.
         self.assertEqual(landmarks.suggest(numbered, 3, 3), 3)
         self.assertEqual(landmarks.suggest(numbered, 11, 1), ["#define X", "#define X"])
-        # A blank line has no text to find.
+        # A blank line has no text to find, nor do texts a landmark cannot hold.
         self.assertEqual(landmarks.suggest(numbered, 4, 1), 4)
+        self.assertEqual(landmarks.suggest(numbered, 14, 1), 14)
+        self.assertEqual(landmarks.suggest(numbered, 15, 1), 15)
+
+    def test_suggest_is_fast_on_repetitive_files(self):
+        lines = ["x = 1;"] * 20000 + ["end"]
+        numbered = list(enumerate(lines, 1))
+        started = time.monotonic()
+        landmark = landmarks.suggest(numbered, 19999, 1)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(landmarks.find(numbered, landmark, 1).line, 19999)
 
     def test_parse_lines(self):
         self.assertEqual(compose.parse_lines("3-5, 9,11-11"), [(3, 5), (9, 9), (11, 11)])

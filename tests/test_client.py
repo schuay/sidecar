@@ -20,6 +20,7 @@ from sidecar import cli, client, operations
 from sidecar.client import ClientError
 from sidecar.document.capture import clean
 from sidecar.document.check import check_repo
+from sidecar.document.resolve import shell_line
 from sidecar.document.scaffold import guess_role, parse_change_url, split_subject
 from sidecar.errors import CheckFailed, SidecarError
 from sidecar.server.app import make_server
@@ -285,6 +286,15 @@ class ClientTest(unittest.TestCase):
         self.assertEqual((segment["start"], segment["end"]), (2, 3))
 
         self.assertEqual(run_cli("pane", str(path), "src/a.cc", "1", "--figure", "nope")[0], 1)
+        # A capture is named as `capture` names it; other files are refused.
+        (path.parent / "captures").mkdir()
+        (path.parent / "captures/out.txt").write_text("one\ntwo\n")
+        status, out, err = run_cli("pane", str(path), "out.txt", "2", "--capture")
+        self.assertEqual(status, 0, err)
+        self.assertEqual(json.loads(out)["file"], "captures/out.txt")
+        status, _, err = run_cli("pane", str(path), "../walkthrough.json", "1", "--capture")
+        self.assertEqual(status, 1)
+        self.assertIn("bad capture name", err)
         self.assertEqual(run_cli("pane", str(path), "src/a.cc", "3,1")[0], 1)
         self.assertEqual(run_cli("pane", str(path), "src/a.cc", "99")[0], 1)
 
@@ -330,6 +340,38 @@ class ClientTest(unittest.TestCase):
         self.assertTrue(entry["cwd"].endswith("/captures"), entry)
         self.assertEqual(doc["sections"][0]["blocks"][-1]["panes"][1]["file"], "captures/pwd.txt")
 
+        # The document is read after the command ran, so edits made meanwhile stay.
+        edit = (
+            "import json, pathlib; p = pathlib.Path('walkthrough.json'); "
+            "d = json.loads(p.read_text()); d['title'] = 'Edited'; p.write_text(json.dumps(d))"
+        )
+        status, _, err = run_cli(
+            "capture",
+            "edit.txt",
+            "--dir",
+            str(target),
+            "--cwd",
+            str(target),
+            "--",
+            "sh",
+            "-c",
+            f'python3 -c "{edit}"; echo done',
+        )
+        self.assertEqual(status, 0, err)
+        doc = json.loads((target / "walkthrough.json").read_text())
+        self.assertEqual(doc["title"], "Edited")
+        self.assertIn("captures/edit.txt", doc["captures"])
+
+        # What cannot be recorded or placed fails before the command runs.
+        for argv, message in (
+            (["--figure", "nope", "--", "echo", "x"], "no figure"),
+            (["--", "echo", *map(str, range(70))], "cannot be recorded"),
+        ):
+            status, _, err = run_cli("capture", "late.txt", "--dir", str(target), *argv)
+            self.assertEqual(status, 1, argv)
+            self.assertIn(message, err)
+            self.assertFalse((target / "captures/late.txt").exists())
+
         # Options of the captured command are not ours.
         status, out, _ = run_cli("capture", "o.txt", "--dir", str(target), "--", "echo", "--dir")
         self.assertEqual((target / "captures/o.txt").read_text(), "--dir\n")
@@ -357,6 +399,17 @@ class ClientTest(unittest.TestCase):
         text = "\x1b[1;31mred\x1b[0m \x1b]0;title\x07/home/u/a /home/u2/b 0x0153abcdef 0x12\r\n"
         self.assertEqual(clean(text, "/home/u", False), "red ~/a /home/u2/b 0x0153abcdef 0x12\n")
         self.assertEqual(clean(text, "/home/u", True), "red ~/a /home/u2/b 0x… 0x12\n")
+        self.assertEqual(
+            clean("cd /home/u; ls /home/u.bak", "/home/u", False), "cd ~; ls /home/u.bak"
+        )
+
+    def test_shell_line(self):
+        self.assertEqual(shell_line({}), "")
+        self.assertEqual(
+            shell_line({"command": ["d8", "a b.js"], "cwd": "~"}), "cd ~ && d8 'a b.js'"
+        )
+        self.assertEqual(shell_line({"command": ["ls"], "cwd": "/"}), "cd / && ls")
+        self.assertEqual(shell_line({"command": ["ls"], "cwd": "~/x y"}), "cd ~/'x y' && ls")
 
     def test_guide_and_schema(self):
         status, out, _ = run_cli("guide")
