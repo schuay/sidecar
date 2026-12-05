@@ -133,8 +133,7 @@ def init(
     `change_url`; entries in `gerrit` override them."""
     coordinates = scaffold.parse_change_url(change_url) if change_url else {}
     coordinates.update({k: v for k, v in (gerrit or {}).items() if v is not None})
-    directory = Path(directory)
-    target = directory / DOCUMENT_NAME
+    target = Path(directory) / DOCUMENT_NAME
     if target.exists() and not force:
         raise SidecarError(f"{target} exists", "pass --force to replace it")
     doc = scaffold.scaffold(repo, commit, coordinates, base=base, snapshot=snapshot, root=root)
