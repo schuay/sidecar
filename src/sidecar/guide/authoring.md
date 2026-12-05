@@ -34,12 +34,14 @@ space.
    local server (`sidecar serve --local`), `--server http://127.0.0.1:8080`
    reads `local.token` automatically without setting `SIDECAR_TOKEN`.
 
-To update a published walkthrough, pass `--id <id>` (printed by `push` and
-`list`) to store a new revision at the same address. For a newer patchset,
+To update a published walkthrough (including for a newer patchset of the same
+change), pass `--id <id>` (printed by `push` and `list`) so the address stays
+stable and the viewer's rail shows a revision switcher. For a newer patchset,
 start from the old walkthrough (`sidecar pull ID DIR`), run
 `sidecar check DIR/walkthrough.json --repo CHECKOUT --commit NEW_SHA` to list
 what broke, fix it, update `anchor.commit` and `anchor.gerrit.patchset`, and
-push without `--id` so the new patchset gets its own document and address.
+push with `--id <id>`. For local editing with instant reload, run
+`sidecar watch DIR/walkthrough.json`.
 
 The token that first pushes a document owns it. Others can read and pull it,
 but not push to it or delete it.

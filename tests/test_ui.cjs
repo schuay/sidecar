@@ -595,6 +595,55 @@ test('Phase 4: DiagramPane with Dagre layout, diagram-to-code connectors, and Me
   assert.deepStrictEqual(navigated, ['fig-mix']);
 });
 
+test('Phase 5: clickable line numbers and ChangeMap walkthrough coverage chips', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+  const opened = [];
+  const navigated = [];
+
+  // Default web mode: source line numbers link directly to #<line> and ChangeMap links files.
+  const data = sampleGerritDoc();
+  data.files.push({
+    path: 'src/b.h',
+    added: 1,
+    removed: 0,
+    role: 'mechanical',
+    note: 'Header.',
+    link: 'https://review.example.org/c/v8/v8/+/42/3/src/b.h',
+  });
+  const ctrlWeb = ui.Walkthrough(data, root, {onNavigate: id => navigated.push(id)});
+  assert.strictEqual(root.querySelectorAll('a.sc-file-link').length, 2);
+  const lineLinks = root.querySelectorAll('a.sc-no-link');
+  assert.ok(lineLinks.length >= 2);
+  assert.strictEqual(lineLinks[0].attrs.href, 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc#1');
+  assert.strictEqual(lineLinks[1].attrs.href, 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc#2');
+  // Coverage chips jump to fig-1 for src/a.cc and sec-1 (skim) for src/b.h.
+  const covChips = root.querySelectorAll('.sc-cov-chip');
+  assert.strictEqual(covChips.length, 2);
+  assert.strictEqual(covChips[0].attrs.href, '#fig-1');
+  assert.strictEqual(covChips[1].attrs.href, '#sec-1');
+  covChips[0].dispatch('click', {preventDefault() {}, stopPropagation() {}});
+  assert.deepStrictEqual(navigated, ['fig-1']);
+  ctrlWeb.destroy();
+
+  // Host onOpenLocation mode: clicking line 2 opens exact line 2 without pinning the note.
+  const ctrlHost = ui.Walkthrough(data, root, {onOpenLocation: loc => opened.push(loc)});
+  const lineBtns = root.querySelectorAll('button.sc-no-link');
+  assert.ok(lineBtns.length >= 2);
+  let stopped = false;
+  lineBtns[1].dispatch('click', {stopPropagation: () => { stopped = true; }});
+  assert.strictEqual(stopped, true);
+  assert.deepStrictEqual(opened[0], {
+    kind: 'source',
+    path: 'src/a.cc',
+    line: 2,
+    endLine: 2,
+    link: 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc#2',
+    rev: 'PS3',
+  });
+  ctrlHost.destroy();
+});
+
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {
   const pagePy = fs.readFileSync(path.join(__dirname, '../src/sidecar/page.py'), 'utf8');
   const match = pagePy.match(/UI_JS_FILES\s*=\s*\(([\s\S]*?)\)/);
@@ -838,7 +887,7 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
 
   const ctrl = ui.Walkthrough(hostile, root);
 
-  assert.strictEqual(root.querySelectorAll('a.sc-file').length, 0);
+  assert.strictEqual(root.querySelectorAll('a.sc-file-link').length, 0);
   assert.strictEqual(root.querySelectorAll('a.sc-src').length, 0);
 
   const ledeHtml = root.querySelector('.sc-lede').innerHTML;

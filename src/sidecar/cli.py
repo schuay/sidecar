@@ -18,6 +18,7 @@ from .document.check import errors
 from .errors import CheckFailed, SidecarError
 from .server.app import make_server
 from .server.store import Store
+from .server.watch import make_watch_server
 
 
 def _print_problems(problems, stream=None) -> None:
@@ -148,6 +149,20 @@ def cmd_build(args) -> int:
     warnings = operations.build(args.document, args.output, args.repo)
     _print_problems(warnings, sys.stderr)
     print(f"wrote {args.output}")
+    return 0
+
+
+def cmd_watch(args) -> int:
+    if args.host not in client.LOOPBACK:
+        raise SidecarError("watch binds to loopback only", "use 127.0.0.1, localhost or ::1")
+    server = make_watch_server(args.document, args.host, args.port, args.repo)
+    actual_port = server.server_address[1]
+    print(f"watching {args.document} at http://{args.host}:{actual_port}/", flush=True)
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
+    finally:
+        server.server_close()
     return 0
 
 
@@ -403,6 +418,13 @@ def build_parser() -> argparse.ArgumentParser:
     repo(p)
     p.add_argument("-o", "--output", type=Path, default=Path("dist/index.html"))
     p.set_defaults(run=cmd_build)
+
+    p = sub.add_parser("watch", help="serve a live-reloading local preview of a document")
+    document(p)
+    repo(p)
+    p.add_argument("--host", default="127.0.0.1", help="loopback bind address (default: 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8080)
+    p.set_defaults(run=cmd_watch)
 
     p = sub.add_parser("schema", help="print the document's JSON Schema")
     p.add_argument("--resolved", action="store_true", help="the resolved form instead")

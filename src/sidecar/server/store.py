@@ -150,6 +150,28 @@ class Store:
         entry = self.index(doc_id)
         return entry["owner"] if entry else None
 
+    def revision_summaries(self, doc_id: str) -> list[dict]:
+        """Return public revision metadata (rev, pushed_at, optional label)
+        in ascending revision order. Falls back to scanning revision files for
+        documents written before summaries were cached in index.json."""
+        if not valid_doc_id(doc_id):
+            return []
+        entry = self.index(doc_id)
+        if entry and isinstance(entry.get("revisions"), list):
+            return entry["revisions"]
+        summaries: list[dict] = []
+        for rev in self.revisions(doc_id):
+            stored = _read_json(self._dir(doc_id) / f"{rev:06d}.json", None)
+            if not stored:
+                continue
+            meta = stored.get("meta") or {}
+            item: dict = {"rev": rev, "pushed_at": meta.get("pushed_at", "")}
+            label = ((stored.get("resolved") or {}).get("anchor") or {}).get("label")
+            if label:
+                item["label"] = label
+            summaries.append(item)
+        return summaries
+
     def _write_revision(
         self,
         doc_id: str,
@@ -162,6 +184,7 @@ class Store:
     ) -> dict:
         folder = self._dir(doc_id)
         resolved = payload["resolved"]
+        prior_revisions = self.revision_summaries(doc_id) if rev > 1 else []
         meta = {
             "id": doc_id,
             "slug": slug,
@@ -179,8 +202,11 @@ class Store:
                 "resolved": resolved,
             },
         )
-        summary = {**meta, "title": resolved["title"]}
         label = (resolved.get("anchor") or {}).get("label")
+        rev_entry: dict = {"rev": rev, "pushed_at": meta["pushed_at"]}
+        if label:
+            rev_entry["label"] = label
+        summary = {**meta, "title": resolved["title"], "revisions": [*prior_revisions, rev_entry]}
         if label:
             summary["label"] = label
         _write_json(folder / "index.json", summary)

@@ -62,13 +62,24 @@
   gap: 18px; align-items: center; padding: 9px 0; text-decoration: none;
   border-bottom: 1px solid color-mix(in srgb, var(--sc-line) 60%, transparent);
 }
-.sc-file-btn {
-  width: 100%; background: none; border-top: 0; border-left: 0; border-right: 0;
-  font: inherit; color: inherit; text-align: left; cursor: pointer;
+.sc-file-btn,
+.sc-file-link {
+  display: block; min-width: 0; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer;
 }
 .sc-file:last-child { border-bottom: 0; }
-a.sc-file:hover .sc-path b,
+.sc-file-link:hover .sc-path b,
 .sc-file-btn:hover .sc-path b { color: var(--sc-accent); }
+.sc-file-cov { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; margin-left: 4px; }
+.sc-cov-chip {
+  display: inline-block; padding: 2px 6px; border-radius: 999px; text-decoration: none;
+  font: 600 10px/1.2 var(--sc-mono); color: var(--sc-accent);
+  background: color-mix(in srgb, var(--sc-accent) 10%, transparent);
+  transition: background-color .15s;
+}
+.sc-cov-chip:hover { background: color-mix(in srgb, var(--sc-accent) 20%, transparent); }
+.sc-cov-chip.skim { color: var(--sc-muted); background: color-mix(in srgb, var(--sc-ink) 6%, transparent); }
+.sc-cov-more { font: 500 10px/1.4 var(--sc-mono); color: var(--sc-muted); padding: 0 2px; }
 .sc-role { font: 600 10px/1 var(--sc-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--sc-muted); display: flex; align-items: center; gap: 8px; }
 .sc-role i { width: 7px; height: 7px; border-radius: 50%; background: var(--sc-line-2); }
 .sc-role.core { color: var(--sc-ink); } .sc-role.core i { background: var(--sc-accent); }
@@ -163,6 +174,8 @@ svg.sc-links .halo { stroke: var(--sc-bg); stroke-width: 5; }
 .sc-code-inner { min-width: max-content; }
 .sc-row { display: flex; white-space: pre; transition: opacity .18s, background-color .18s; }
 .sc-row .sc-no { position: sticky; left: 0; z-index: 1; flex: none; width: 42px; padding-right: 8px; text-align: right; color: var(--sc-tok-dim); background: var(--sc-code-bg); user-select: none; font-variant-numeric: tabular-nums; }
+.sc-row .sc-no-link { border: 0; padding-top: 0; padding-bottom: 0; padding-left: 0; font: inherit; text-decoration: none; cursor: pointer; }
+.sc-row .sc-no-link:hover { color: var(--sc-accent); text-decoration: underline; }
 .sc-row .sc-mk { flex: none; width: 22px; position: relative; }
 .sc-row .sc-mk.multi { display: inline-flex; align-items: center; gap: 3px; width: auto; min-width: 22px; padding: 0 5px 0 6px; }
 .sc-row .sc-mk.multi .sc-badge { position: static; transform: none; }

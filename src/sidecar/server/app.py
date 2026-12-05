@@ -229,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
                     "rev": doc["meta"]["rev"],
                     "pushed_at": doc["meta"]["pushed_at"],
                     "expires_at": doc["meta"].get("expires_at"),
+                    "revisions": self.store.revision_summaries(target),
                 },
                 "resolved": doc["resolved"],
             },

@@ -34,7 +34,7 @@ UI_JS_FILES = (
 )
 
 SHELL = """<!doctype html>
-<html lang="en">
+<html lang="en"{html_attrs}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -70,12 +70,17 @@ def host_js() -> str:
     return (HOST / "web.js").read_text(encoding="utf-8")
 
 
+def watch_js() -> str:
+    return (HOST / "watch.js").read_text(encoding="utf-8")
+
+
 def standalone(resolved: dict) -> str:
     """Return one file with styles, script and document inlined."""
     # Inside <script>, "</script>" ends the element and "<!--<script>" changes
     # how the parser finds the end. JSON may spell every "<" as \u003c.
     data = json.dumps(resolved, ensure_ascii=False).replace("<", "\\u003c")
     return SHELL.format(
+        html_attrs="",
         head=f"<style>\n{ui_css()}\n{host_css()}</style>",
         scripts=(
             f"<script>window.SIDECAR_DATA = {data};</script>\n"
@@ -89,9 +94,26 @@ def viewer_page() -> str:
     """Return the served page. It is the same for every slug; the script
     fetches the document that belongs to the address."""
     return SHELL.format(
+        html_attrs="",
         head=(
             '<link rel="stylesheet" href="/static/ui.css">\n'
             '<link rel="stylesheet" href="/static/host.css">'
         ),
         scripts=('<script src="/static/ui.js"></script>\n<script src="/static/host.js"></script>'),
+    )
+
+
+def watch_page() -> str:
+    """Return the local live-reload preview page for `sidecar watch`."""
+    return SHELL.format(
+        html_attrs=' data-mode="watch"',
+        head=(
+            '<link rel="stylesheet" href="/static/ui.css">\n'
+            '<link rel="stylesheet" href="/static/host.css">'
+        ),
+        scripts=(
+            '<script src="/static/ui.js"></script>\n'
+            '<script src="/static/host.js"></script>\n'
+            '<script src="/static/watch.js"></script>'
+        ),
     )

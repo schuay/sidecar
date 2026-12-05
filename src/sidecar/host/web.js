@@ -35,6 +35,29 @@
     }
 
     const {label, href} = contextLink(data);
+    const revs = meta && Array.isArray(meta.revisions) ? meta.revisions : [];
+    const latestRev = revs.length ? revs[revs.length - 1].rev : (meta ? meta.rev : null);
+    let revControl = null;
+    if (revs.length > 1) {
+      const options = [...revs].reverse().map(r => {
+        const suffix = r.rev === latestRev ? ' (latest)' : '';
+        const text = r.label ? `rev ${r.rev} · ${r.label}${suffix}` : `rev ${r.rev}${suffix}`;
+        const opt = h('option', {value: String(r.rev)}, text);
+        if (meta && r.rev === meta.rev) opt.selected = true;
+        return opt;
+      });
+      revControl = h('select', {
+        class: 'rev-select',
+        'aria-label': 'Walkthrough revision',
+        onchange: e => {
+          const chosen = Number(e.target.value);
+          if (!chosen || typeof history === 'undefined' || typeof location === 'undefined') return;
+          const query = chosen === latestRev ? '' : `?rev=${chosen}`;
+          try { history.pushState(null, '', `${location.pathname}${query}${location.hash}`); } catch {}
+          load();
+        },
+      }, options);
+    }
     const revText = meta && meta.rev != null && meta.pushed_at
         ? `rev ${meta.rev} · ${meta.pushed_at.slice(0, 16).replace('T', ' ')}`
         : null;
@@ -42,11 +65,12 @@
         ? `expires ${meta.expires_at.slice(0, 16).replace('T', ' ')}`
         : null;
 
-    const head = (label || revText || expiresText)
+    const head = (label || revControl || revText || expiresText)
         ? h('div', {class: 'cl'},
             label && (href
                 ? h('a', {href, target: '_blank', rel: 'noopener noreferrer'}, `${label} ↗`)
                 : h('span', {}, label)),
+            revControl,
             revText && h('span', {class: 'rev'}, revText),
             expiresText && h('span', {class: 'rev'}, expiresText))
         : null;
@@ -108,9 +132,18 @@
     });
   }
 
-  function showError(message) {
+  function showError(message, problems) {
     const root = document.getElementById('root');
-    if (root) root.replaceChildren(h('p', {class: 'load-error'}, message));
+    if (!root) return;
+    if (Array.isArray(problems) && problems.length) {
+      root.replaceChildren(h('div', {class: 'watch-errors'},
+          h('h2', {}, message),
+          h('ul', {}, problems.map(p => h('li', {class: p.severity || 'error'},
+              h('code', {}, p.path || '(document)'), ' ', p.message,
+              p.hint && h('span', {class: 'hint'}, ` (${p.hint})`))))));
+    } else {
+      root.replaceChildren(h('p', {class: 'load-error'}, message));
+    }
   }
 
   function noteUrl(figId, index) {
@@ -192,6 +225,15 @@
 
   setupRailToggle();
 
+  if (typeof window !== 'undefined') {
+    window.SidecarHost = {mount, showError};
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('popstate', () => {
+        if (!window.SIDECAR_DATA && document.documentElement.dataset.mode !== 'watch') load();
+      });
+    }
+  }
+
   if (typeof window !== 'undefined' && window.SIDECAR_DATA) mount(window.SIDECAR_DATA, null);
-  else load();
+  else if (document.documentElement.dataset.mode !== 'watch') load();
 })();

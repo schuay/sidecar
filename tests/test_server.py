@@ -20,6 +20,7 @@ from pathlib import Path
 from sidecar.document.check import check_push
 from sidecar.server.app import make_server
 from sidecar.server.store import NotOwner, Store, valid_doc_id
+from sidecar.server.watch import make_watch_server
 
 GERRIT = {
     "host": "example.org",
@@ -307,7 +308,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(response.status, 200)
         shown = json.loads(data)
         self.assertEqual(sorted(shown), ["meta", "resolved"])
-        self.assertEqual(sorted(shown["meta"]), ["expires_at", "pushed_at", "rev"])
+        self.assertEqual(sorted(shown["meta"]), ["expires_at", "pushed_at", "rev", "revisions"])
         self.assertEqual(shown["meta"]["expires_at"], created["expires_at"])
         # Agent-side content, doc id, and the token name stay behind the API.
         for hidden in (b"Agent-side title", b"writer", doc_id.encode()):
@@ -768,6 +769,103 @@ class ServerTest(unittest.TestCase):
         for name in ("slugs.json", "tokens.json", "local.token"):
             mode = (Path(self.tmp.name) / name).stat().st_mode & 0o777
             self.assertEqual(mode, 0o600, name)
+
+    def test_public_revisions_and_legacy_fallback(self):
+        created = json.loads(self.create(payload(patchset=1))[1])
+        slug, doc_id = created["slug"], created["id"]
+        self.update(doc_id, payload(patchset=2))
+
+        response, body = self.request("GET", f"/{slug}.json")
+        self.assertEqual(response.status, 200)
+        revs = json.loads(body)["meta"]["revisions"]
+        self.assertEqual(
+            [(r["rev"], r.get("label")) for r in revs], [(1, "CL 1 · PS1"), (2, "CL 1 · PS2")]
+        )
+        for r in revs:
+            self.assertEqual(set(r.keys()) - {"label"}, {"rev", "pushed_at"})
+
+        # Legacy index.json without cached revisions still returns both summaries.
+        idx_path = Path(self.tmp.name) / "docs" / doc_id / "index.json"
+        idx = json.loads(idx_path.read_text(encoding="utf-8"))
+        idx.pop("revisions", None)
+        idx_path.write_text(json.dumps(idx), encoding="utf-8")
+        _, body2 = self.request("GET", f"/{slug}.json?rev=1")
+        parsed2 = json.loads(body2)
+        self.assertEqual(parsed2["meta"]["rev"], 1)
+        self.assertEqual([r["rev"] for r in parsed2["meta"]["revisions"]], [1, 2])
+
+    def test_watch_server(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "captures").mkdir()
+            (work / "captures/run.txt").write_text("hello\n", encoding="utf-8")
+            doc_path = work / "walkthrough.json"
+            doc = {
+                "version": 1,
+                "title": "Watch demo",
+                "lede": "Live.",
+                "captures": {"captures/run.txt": {"command": ["echo", "hello"]}},
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "One",
+                        "blocks": [
+                            {
+                                "type": "figure",
+                                "id": "f",
+                                "panes": [
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/run.txt",
+                                        "ranges": [[1, 1]],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+            doc_path.write_text(json.dumps(doc), encoding="utf-8")
+            watch = make_watch_server(doc_path, "127.0.0.1", 0)
+            thread = threading.Thread(target=watch.serve_forever, daemon=True)
+            thread.start()
+            try:
+                port = watch.server_address[1]
+
+                def fetch(path):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request("GET", path)
+                    resp = conn.getresponse()
+                    data = resp.read().decode("utf-8")
+                    conn.close()
+                    return resp, data
+
+                resp, html = fetch("/")
+                self.assertEqual(resp.status, 200)
+                self.assertIn('data-mode="watch"', html)
+                self.assertIn("script-src 'self'", resp.getheader("Content-Security-Policy"))
+                resp, js = fetch("/static/watch.js")
+                self.assertEqual(resp.status, 200)
+                self.assertIn("/watch-version", js)
+
+                _, ver1 = fetch("/watch-version")
+                _, body1 = fetch("/watch.json")
+                parsed = json.loads(body1)
+                self.assertEqual(parsed["resolved"]["title"], "Watch demo")
+                self.assertEqual(parsed["version"], json.loads(ver1)["version"])
+
+                # Break the document -> watch.json reports structured problems instead of crashing.
+                doc_path.write_text('{"version": 1, "title": "Bad"}', encoding="utf-8")
+                _, ver2 = fetch("/watch-version")
+                self.assertNotEqual(ver1, ver2)
+                _, body2 = fetch("/watch.json")
+                parsed2 = json.loads(body2)
+                self.assertNotIn("resolved", parsed2)
+                self.assertTrue(parsed2["problems"])
+            finally:
+                watch.shutdown()
+                watch.server_close()
 
 
 if __name__ == "__main__":

@@ -64,11 +64,52 @@
           shortDir(dir), h('b', {}, base), rangeSuffix),
         sourceAction);
 
+    const baseLink = pane.kind === 'source' && isExternalHttps(pane.link) ? pane.link : null;
+    function lineLink(n) {
+      if (!baseLink || n == null) return null;
+      return `${baseLink.replace(/#\d+$/, '')}#${n}`;
+    }
+
+    function renderLineNo(n) {
+      if (n == null) return h('span', {class: 'sc-no'}, '\u2212');
+      if (pane.kind === 'source' && onOpenLocation) {
+        const loc = {
+          kind: 'source',
+          path: pane.path,
+          line: n,
+          endLine: n,
+          link: lineLink(n),
+          rev: pane.rev || null,
+        };
+        return h('button', {
+          type: 'button',
+          class: 'sc-no sc-no-link',
+          title: `Open ${pane.path}:${n}`,
+          onclick: e => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            onOpenLocation(loc);
+          },
+        }, n);
+      }
+      const href = lineLink(n);
+      if (href) {
+        return h('a', {
+          class: 'sc-no sc-no-link',
+          href,
+          target: '_blank',
+          rel: 'noopener noreferrer',
+          title: `Open ${pane.path}:${n}`,
+          onclick: e => { if (e && typeof e.stopPropagation === 'function') e.stopPropagation(); },
+        }, n);
+      }
+      return h('span', {class: 'sc-no'}, n);
+    }
+
     function renderRow(row, extraClass) {
       const rowType = VALID_ROW_TYPES.has(row.t) ? row.t : 'ctx';
       const cls = extraClass ? `sc-row t-${rowType} ${extraClass}` : `sc-row t-${rowType}`;
       return h('div', {class: cls, 'data-n': row.n},
-          h('span', {class: 'sc-no'}, row.n ?? '−'),
+          renderLineNo(row.n),
           h('span', {class: 'sc-mk'}),
           h('span', {class: 'sc-tx', html: highlight(row.text, pane.lang, row.style) || ' '}));
     }

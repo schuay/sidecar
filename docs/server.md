@@ -62,7 +62,7 @@ Retention belongs to the store, not the document schema:
 | Request | Access | |
 |---|---|---|
 | `GET /<slug>` | public | The page. |
-| `GET /<slug>.json[?rev=N]` | public | What the page shows, with `rev`, `pushed_at` and `expires_at`. |
+| `GET /<slug>.json[?rev=N]` | public | What the page shows, with `rev`, `pushed_at`, `expires_at` and public `revisions`. |
 | `POST /api/docs` | write token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`. |
 | `PUT /api/docs/<id>` | owner's write token | Store a new revision on an existing document. |
 | `GET /api/docs/<id>[?rev=N]` | any token | Stored revision: `source`, `captures`, `resolved`, `meta`, `revisions`. |
