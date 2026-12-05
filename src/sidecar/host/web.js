@@ -41,8 +41,8 @@
     if (revs.length > 1) {
       const options = [...revs].reverse().map(r => {
         const suffix = r.rev === latestRev ? ' (latest)' : '';
-        const text = r.label ? `rev ${r.rev} · ${r.label}${suffix}` : `rev ${r.rev}${suffix}`;
-        const opt = h('option', {value: String(r.rev)}, text);
+        const shortLabel = r.label && r.label !== label ? ` · ${r.label}` : '';
+        const opt = h('option', {value: String(r.rev)}, `rev ${r.rev}${shortLabel}${suffix}`);
         if (meta && r.rev === meta.rev) opt.selected = true;
         return opt;
       });

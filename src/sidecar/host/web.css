@@ -34,7 +34,7 @@ a { color: inherit; }
 .rail .cl a:hover { color: var(--sc-accent); }
 .rail .cl .rev { font-weight: 500; letter-spacing: .04em; text-transform: none; }
 .rail .rev-select {
-  max-width: 100%; padding: 4px 8px; border-radius: 6px;
+  width: 100%; padding: 4px 8px; border-radius: 6px;
   border: 1px solid var(--sc-line-2); background: var(--sc-surface);
   color: var(--sc-ink); font: 500 11px/1.3 var(--sc-mono); cursor: pointer;
 }

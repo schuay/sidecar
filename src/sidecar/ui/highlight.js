@@ -150,28 +150,36 @@
     return out;
   }
 
-  const ASM_REG_RE = /^(?:[er]?[abcd]x|[er]?[sd]i|[er]?[bs]p|r(?:1[0-5]|[89])[dwb]?|x(?:[12]?\d|30)|w(?:[12]?\d|30)|[vqds](?:[12]?\d|3[01])|sp|lr|pc|fp|xzr|wzr|[xyz]mm\d+|al|ah|bl|bh|cl|ch|dl|dh|sil|dil|bpl|spl)$/i;
-  const ASM_RE = /(;.*$|\/\/.*$)|("(?:[^"\\]|\\.)*")|(\b0x[0-9a-fA-F]+\b|#?-?\b\d+\b)|(\.[A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_.]*)|([\s\S])/g;
+  const ASM_REG_RE = /^(?:[er]?[abcd]x|[er]?[sd]i|[er]?[bs]p|r(?:1[0-5]|[89])[dwb]?|x(?:[12]?\d|30)|w(?:[12]?\d|30)|[vqds](?:[12]?\d|3[01])(?:\.\d+[bhsdq])?|sp|lr|pc|fp|xzr|wzr|[xyz]mm\d+|al|ah|bl|bh|cl|ch|dl|dh|sil|dil|bpl|spl)$/i;
+  const ASM_PREFIX_RE = /^(\s*[0-9a-f]+\s+[0-9a-f]{8}\s+)/i;
+  const ASM_RE = /(;.*$|\/\/.*$)|("(?:[^"\\]|\\.)*")|(#?[+-]?0x[0-9a-fA-F]+\b|#?-?\b\d+\b)|(\.[A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_.]*)|([\s\S])/g;
 
   function highlightAsm(text) {
     let out = '';
+    let rest = text;
+    const prefix = ASM_PREFIX_RE.exec(text);
+    if (prefix) {
+      out += span('dim', prefix[1]);
+      rest = text.slice(prefix[1].length);
+    }
     let seenWord = false;
     ASM_RE.lastIndex = 0;
     let m;
-    while ((m = ASM_RE.exec(text))) {
+    while ((m = ASM_RE.exec(rest))) {
       if (m[1]) out += span('com', m[1]);
       else if (m[2]) out += span('str', m[2]);
       else if (m[3]) out += span('num', m[3]);
       else if (m[4]) {
-        const isLabel = text[ASM_RE.lastIndex] === ':';
+        const isLabel = rest[ASM_RE.lastIndex] === ':';
         out += span(isLabel ? 'fn' : 'const', m[4], m[4]);
       } else if (m[5]) {
         const w = m[5];
-        const isLabel = text[ASM_RE.lastIndex] === ':';
+        const isLabel = rest[ASM_RE.lastIndex] === ':';
         if (isLabel) {
           out += span('fn', w, w);
         } else if (ASM_REG_RE.test(w)) {
-          out += span('ref', w, w.toLowerCase());
+          const baseReg = w.split('.')[0].toLowerCase();
+          out += span('ref', w, baseReg);
         } else if (!seenWord) {
           seenWord = true;
           out += span('kw', w, w.length >= 2 ? w : null);
