@@ -384,6 +384,11 @@ test('inline markdown protects code spans and renders safe https links only', ()
   // Links inside backticks and non-https links do not become anchors.
   const safe = ui.inline('`[x](https://example.org)` [bad](javascript:alert(1)) [http](http://example.org)');
   assert.ok(!safe.includes('<a '), safe);
+  // Bold, italic, and link labels can wrap inline code spans without breaking href safety.
+  assert.strictEqual(
+      ui.inline('**Seed (`d`)** and [`foo`](https://example.org)'),
+      '<b>Seed (<code>d</code>)</b> and <a class="sc-link" href="https://example.org" target="_blank" rel="noopener noreferrer"><code>foo</code></a>');
+  assert.ok(!ui.inline('[x](https://example.org/`y`)').includes('href="https://example.org/<code>'));
 });
 
 test('syntax highlighting covers extended languages and hover token matching', () => {

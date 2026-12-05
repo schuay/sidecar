@@ -42,7 +42,7 @@
   function inlineSegment(s) {
     let out = '';
     let last = 0;
-    const re = /\[([^\]\n]+)\]\((https:\/\/[^\s"'<>\\)]+)\)/g;
+    const re = /\[([^\]\n]+)\]\((https:\/\/[^\s"'<>\\)\uE000]+)\)/g;
     let m;
     while ((m = re.exec(s))) {
       out += formatPlain(s.slice(last, m.index));
@@ -53,19 +53,22 @@
   }
 
   // Inline markdown: code spans are protected first so *, **, ^, and links
-  // inside backticks are never interpreted.
+  // inside backticks are never interpreted, while allowing bold/italic/links
+  // to wrap around inline code spans.
   function inline(md) {
     const text = String(md ?? '');
-    let out = '';
-    let last = 0;
-    const re = /`([^`]+)`/g;
-    let m;
-    while ((m = re.exec(text))) {
-      out += inlineSegment(text.slice(last, m.index));
-      out += `<code>${esc(m[1])}</code>`;
-      last = re.lastIndex;
-    }
-    return out + inlineSegment(text.slice(last));
+    const codes = [];
+    let marker = '\uE000';
+    while (text.includes(marker)) marker += '\uE000';
+    const masked = text.replace(/`([^`]+)`/g, (_, code) => {
+      const idx = codes.length;
+      codes.push(`<code>${esc(code)}</code>`);
+      return `${marker}${idx}${marker}`;
+    });
+    const rendered = inlineSegment(masked);
+    if (!codes.length) return rendered;
+    const restore = new RegExp(`${marker}(\\d+)${marker}`, 'g');
+    return rendered.replace(restore, (_, idx) => codes[Number(idx)]);
   }
 
   function pathParts(path) {
