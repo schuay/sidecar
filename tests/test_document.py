@@ -380,6 +380,13 @@ class ResolveTest(unittest.TestCase):
             resolved = resolve(document(self.commits["change"]), base, "repo")
         self.assertEqual(resolved["anchor"]["commit"], self.commits["change"])
 
+    def test_pane_rev_naming_the_anchor_commit_keeps_marks(self):
+        # The fixture checks out `change`, the anchor commit.
+        doc = document(self.commits["change"])
+        doc["sections"][0]["blocks"][0]["panes"][0]["rev"] = "HEAD"
+        pane = self.resolve(doc)["sections"][0]["blocks"][0]["panes"][0]
+        self.assertIn("add", {r["t"] for s in pane["segments"] for r in s["rows"]})
+
     def test_marks_added_and_removed_lines(self):
         resolved = self.resolve(document(self.commits["change"]))
         pane = resolved["sections"][0]["blocks"][0]["panes"][0]

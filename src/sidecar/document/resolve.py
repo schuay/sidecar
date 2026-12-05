@@ -452,9 +452,12 @@ class _Resolver:
                     where = e.path or f"{path}.path"
                     hint = e.hint or "check the path"
                     raise ResolveError(e.detail, hint, where, pane_ctx) from None
-                # Only mark diff lines for the anchor's primary commit, not an
-                # overridden comparison revision.
-                if ctx.has_diff and (pane_rev is None or pane_rev == ctx.commit):
+                # Only mark diff lines for the anchor's commit, not another
+                # revision shown for comparison.
+                at_commit = pane_rev is None or (
+                    ctx.resolve_commit(pane_rev, f"{path}.rev") == ctx.commit_sha
+                )
+                if ctx.has_diff and at_commit:
                     added, removed = ctx.edits(name)
                 else:
                     added, removed = set(), {}
