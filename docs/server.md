@@ -80,7 +80,8 @@ protecting it:
 - Slugs stay out of the server log (it records request targets only for API
   and static routes), out of `Referer` headers (`Referrer-Policy:
   no-referrer`) and out of search engines (noindex, `robots.txt`).
-- Unpublishing or expiry sweeps retire an address; slugs are never reused.
+- Unpublishing or expiry sweeps retire an address. Retired slugs are not
+  recorded; at 56 bits, drawing one again is negligible.
 
 Whoever receives an address can read the page, and chat clients that preview
 links will fetch it. Do not push walkthroughs of changes that must stay
@@ -94,6 +95,8 @@ owner.
 
 Pushed documents are untrusted. The server accepts only the shape the viewer
 expects, with size bounds and https-only links. The viewer escapes all text.
+The server has no repository, so it cannot check that the resolved form
+matches the source: a page shows what its pusher resolved.
 The content security policy forbids inline script and style and third-party
 loads. The server sets no cookies and accepts no form posts.
 

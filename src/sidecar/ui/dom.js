@@ -4,6 +4,10 @@
 // Shared DOM, escaping, safe-link, and context utilities for UI elements.
 // CSP-clean: uses CSSOM style.setProperty and addEventListener, never
 // setAttribute('style', ...) or inline handlers.
+//
+// Elements return a DOM node. Elements that hold listeners or observers
+// (Figure, Aside) return {element, destroy} and register destroy with the
+// context; Block returns that shape for every block type.
 
 (function (global, factory) {
   const api = factory();

@@ -12,11 +12,13 @@ of a code change, and serves such pages. Read `README.md`, then
 
 ```
 src/sidecar/
-  cli.py              command line; parses and prints, nothing else
+  cli.py              command line; parses, prints, and starts the server
   operations.py       client operations with plain arguments and results;
                       the layer an MCP server would wrap
   client.py           HTTP calls to the server API
-  errors.py           SidecarError and subclasses, with hints
+  config.py           server settings both sides need: data directory,
+                      local token file, defaults
+  errors.py           SidecarError and subclasses, with hints; Problem
   page.py             HTML assembly: self-contained build and served page
   document/
     schema.py         the document shape, declared once; validation and
