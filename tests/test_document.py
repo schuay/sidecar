@@ -626,7 +626,9 @@ class ResolveTest(unittest.TestCase):
             "version": 1,
             "title": "Snapshot",
             "lede": "Read-only code view.",
-            "anchor": {"commit": self.commits["change"]},
+            # The fixture checks out `change`. A resolved document names the
+            # commit it was resolved against, not a ref.
+            "anchor": {"commit": "HEAD"},
             "sections": [
                 {
                     "id": "s",
@@ -642,6 +644,7 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertNotIn("files", resolved)
         self.assertEqual(resolved["anchor"]["label"], self.commits["change"][:7])
+        self.assertEqual(resolved["anchor"]["commit"], self.commits["change"])
         rows = resolved["sections"][0]["blocks"][0]["panes"][0]["segments"][0]["rows"]
         self.assertEqual({r["t"] for r in rows}, {"ctx"})
 

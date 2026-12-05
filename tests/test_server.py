@@ -557,7 +557,6 @@ class ServerTest(unittest.TestCase):
             "source.anchor.commit": lambda d: d["source"]["anchor"].update(
                 commit="--output=/tmp/x"
             ),
-            "resolved.anchor.commit": lambda d: d["resolved"]["anchor"].update(commit="deadbeef"),
             "source.title": lambda d: d["source"].pop("title"),
             "source.sections[0].blocks[0].panes[0].rangez": lambda d: d["source"]["sections"][0][
                 "blocks"

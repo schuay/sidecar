@@ -25,7 +25,6 @@ from ..errors import SidecarError
 from .schema import Problem
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
-HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 LANG_BY_SUFFIX = {
     ".cc": "cpp",
     ".cpp": "cpp",
@@ -79,11 +78,8 @@ def split_lines(text: str) -> list[str]:
     return [line.removesuffix("\r") for line in lines]
 
 
-def short_rev(rev: str) -> str:
-    """Shorten a hex commit hash for display; keep short symbolic refs intact."""
-    if HEX_SHA_RE.match(rev):
-        return rev[:7]
-    return rev[:20]
+def short(sha: str) -> str:
+    return sha[:7]
 
 
 def contained_path(root: Path, name: str, label: str, path: str = "") -> Path:
@@ -155,21 +151,21 @@ class SourceContext:
 
         if self.commit:
             self._require_repo("anchor.root")
-            self._commit_sha = self._resolve_commit(self.commit, "anchor.commit")
+            self.commit_sha = self.resolve_commit(self.commit, "anchor.commit")
         else:
-            self._commit_sha = None
+            self.commit_sha = None
         if self.base:
             self._require_repo("anchor.root")
-            self._base_sha = self._resolve_commit(self.base, "anchor.base")
+            self.base_sha = self.resolve_commit(self.base, "anchor.base")
         else:
-            self._base_sha = None
+            self.base_sha = None
 
     def _require_repo(self, path: str) -> Path:
         if self.root is None:
             raise ResolveError("no repository", "pass --repo/--root or set anchor.root", path)
         return self.root
 
-    def _resolve_commit(self, rev: str, path: str) -> str:
+    def resolve_commit(self, rev: str, path: str) -> str:
         """Resolve `rev` to its canonical commit SHA, refusing option-like
         values so untrusted refs cannot pass flags to git."""
         if not rev or rev.startswith("-"):
@@ -191,7 +187,7 @@ class SourceContext:
         return sha
 
     def git_file(self, path: str, rev: str, where: str) -> list[str]:
-        sha = self._resolve_commit(rev, where)
+        sha = self.resolve_commit(rev, where)
         key = (sha, path)
         if key not in self._git_files:
             repo = self._require_repo(where)
@@ -216,12 +212,12 @@ class SourceContext:
     def edits(self, path: str) -> tuple[set[int], dict[int, list[str]]]:
         """Return lines added to `path` and lines removed (keyed by the new
         line they precede). Whitespace-only edits do not count."""
-        if not self.has_diff or not self._commit_sha:
+        if not self.has_diff or not self.commit_sha:
             return set(), {}
         if path in self._edits:
             return self._edits[path]
         repo = self._require_repo("anchor.root")
-        if self._base_sha:
+        if self.base_sha:
             diff = git(
                 repo,
                 "diff",
@@ -229,8 +225,8 @@ class SourceContext:
                 "-U0",
                 "-w",
                 "--no-renames",
-                self._base_sha,
-                self._commit_sha,
+                self.base_sha,
+                self.commit_sha,
                 "--",
                 path,
             )
@@ -246,7 +242,7 @@ class SourceContext:
                 "--no-renames",
                 "--no-commit-id",
                 "--root",
-                self._commit_sha,
+                self.commit_sha,
                 "--",
                 path,
             )
@@ -254,10 +250,10 @@ class SourceContext:
         return self._edits[path]
 
     def numstat(self) -> list[dict]:
-        if not self.has_diff or not self._commit_sha:
+        if not self.has_diff or not self.commit_sha:
             return []
         repo = self._require_repo("anchor.root")
-        if self._base_sha:
+        if self.base_sha:
             out = git(
                 repo,
                 "diff",
@@ -265,8 +261,8 @@ class SourceContext:
                 "-z",
                 "--numstat",
                 "--no-renames",
-                self._base_sha,
-                self._commit_sha,
+                self.base_sha,
+                self.commit_sha,
             )
         else:
             out = git(
@@ -278,7 +274,7 @@ class SourceContext:
                 "--no-renames",
                 "--no-commit-id",
                 "--root",
-                self._commit_sha,
+                self.commit_sha,
             )
         return _parse_numstat(out)
 
@@ -292,21 +288,22 @@ class SourceContext:
         return f"{url}#{line}" if line else url
 
     def resolved_anchor(self) -> dict | None:
-        """Flatten source anchor metadata into the Gerrit-free resolved form."""
+        """Flatten source anchor metadata into the Gerrit-free resolved form,
+        with the commits the anchor resolved to."""
         out: dict = {}
-        if self.commit:
-            out["commit"] = self.commit
-        if self.base:
-            out["base"] = self.base
+        if self.commit_sha:
+            out["commit"] = self.commit_sha
+        if self.base_sha:
+            out["base"] = self.base_sha
         if self.gerrit:
             out["label"] = f"CL {self.gerrit['number']} · PS{self.gerrit['patchset']}"
             link = self.gerrit_link()
             if link:
                 out["link"] = link
-        elif self.commit and self.base:
-            out["label"] = f"{short_rev(self.base)}..{short_rev(self.commit)}"
-        elif self.commit:
-            out["label"] = short_rev(self.commit)
+        elif self.commit_sha and self.base_sha:
+            out["label"] = f"{short(self.base_sha)}..{short(self.commit_sha)}"
+        elif self.commit_sha:
+            out["label"] = short(self.commit_sha)
         for key in ("component", "owner"):
             if key in self.anchor:
                 out[key] = self.anchor[key]
@@ -507,14 +504,14 @@ class _Resolver:
                 resolved[key] = pane[key]
         if pane["kind"] == "source":
             if pane_rev:
-                resolved["rev"] = short_rev(pane_rev)
+                resolved["rev"] = short(ctx.resolve_commit(pane_rev, f"{path}.rev"))
             elif ctx.gerrit:
                 resolved["rev"] = f"PS{ctx.gerrit['patchset']}"
                 link = ctx.gerrit_link(name, segments[0]["start"])
                 if link:
                     resolved["link"] = link
-            elif ctx.commit:
-                resolved["rev"] = short_rev(ctx.commit)
+            elif ctx.commit_sha:
+                resolved["rev"] = short(ctx.commit_sha)
         return resolved
 
     def anchor(self, pane: dict, anchor: dict, path: str, fig_id: str = "") -> dict:

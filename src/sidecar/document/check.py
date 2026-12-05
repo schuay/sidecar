@@ -356,15 +356,8 @@ def check_push(payload) -> list[Problem]:
     problems += source_problems
     if source_problems:
         return problems
-    source_anchor = payload["source"].get("anchor") or {}
-    if "root" in source_anchor:
+    if "root" in (payload["source"].get("anchor") or {}):
         problems.append(Problem("error", "source.anchor.root", "local paths must not be pushed"))
-    if "commit" in source_anchor:
-        resolved_anchor = payload["resolved"].get("anchor") or {}
-        if resolved_anchor.get("commit") != source_anchor["commit"]:
-            problems.append(
-                Problem("error", "resolved.anchor.commit", "does not match source.anchor.commit")
-            )
     return problems + _check_capture_set(payload["source"], payload.get("captures", {}))
 
 
