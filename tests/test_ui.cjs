@@ -484,6 +484,56 @@ test('Phase 2: path shortening, ChangeMap folding, expandable command, overlappi
   sfig.destroy();
 });
 
+test('Phase 3: keyboard stepping, deep-link note focus, and expandable context gaps', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+  const pinnedEvents = [];
+  const data = sampleGerritDoc();
+  // Add a second note on fig-1 and a note on fig-aside, plus gap_before on pane 0.
+  data.sections[0].blocks[1].notes.push({
+    text: 'Second note.',
+    anchors: [{pane: 0, start: 1, end: 1}],
+  });
+  data.sections[0].blocks[1].panes[0].segments[1].gap_before = [
+    {n: 3, t: 'ctx', text: '  // hidden 3'},
+    {n: 4, t: 'ctx', text: '  // hidden 4'},
+  ];
+  data.sections[0].blocks[2].blocks[1].notes = [
+    {text: 'Aside note.', anchors: [{pane: 0, start: 1, end: 1}]},
+  ];
+
+  const ctrl = ui.Walkthrough(data, root, {
+    onPinNote: (id, idx) => pinnedEvents.push([id, idx]),
+  });
+
+  // Expandable gap button replaces itself with expanded rows.
+  const gapBtn = root.querySelector('.sc-gap-btn');
+  assert.ok(gapBtn);
+  gapBtn.dispatch('click');
+  assert.strictEqual(root.querySelectorAll('.sc-row-expanded').length, 2);
+  assert.strictEqual(root.querySelectorAll('.sc-gap-btn').length, 0);
+
+  // 'j' starts stepping at first figure note 0, then note 1, then crosses to fig-aside note 0.
+  doc.dispatch('keydown', {key: 'j'});
+  assert.deepStrictEqual(pinnedEvents[pinnedEvents.length - 1], ['fig-1', 0]);
+  doc.dispatch('keydown', {key: 'ArrowRight', preventDefault() {}});
+  assert.deepStrictEqual(pinnedEvents[pinnedEvents.length - 1], ['fig-1', 1]);
+  doc.dispatch('keydown', {key: 'j'});
+  assert.deepStrictEqual(pinnedEvents[pinnedEvents.length - 1], ['fig-aside', 0]);
+  // 'k' steps back into fig-1 note 1.
+  doc.dispatch('keydown', {key: 'k'});
+  assert.deepStrictEqual(pinnedEvents[pinnedEvents.length - 1], ['fig-1', 1]);
+  // Typing inside an input does not hijack keys.
+  doc.dispatch('keydown', {key: 'k', target: {tagName: 'INPUT'}});
+  assert.deepStrictEqual(pinnedEvents[pinnedEvents.length - 1], ['fig-1', 1]);
+
+  // Direct focusTarget(id, noteIndex) pins that note.
+  assert.strictEqual(ctrl.focusTarget('fig-aside', 0), true);
+  assert.deepStrictEqual(pinnedEvents[pinnedEvents.length - 1], ['fig-aside', 0]);
+
+  ctrl.destroy();
+});
+
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {
   const pagePy = fs.readFileSync(path.join(__dirname, '../src/sidecar/page.py'), 'utf8');
   const match = pagePy.match(/UI_JS_FILES\s*=\s*\(([\s\S]*?)\)/);

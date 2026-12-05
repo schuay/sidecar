@@ -38,6 +38,7 @@ MAX_PANES = {"columns": 3, "stack": 8}
 MAX_LANDMARK_STEPS = 8
 MAX_LANDMARK_TEXT = 300
 MAX_RANGES = 12
+MAX_GAP_CONTEXT = 40
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
@@ -189,23 +190,24 @@ def _pane(resolved: bool) -> Tagged:
         style = Items(
             Obj({"start": Int(), "end": Int(), "style": Items(Choice(STYLES), 2, 1)}), 200
         )
+        row = Tagged(
+            "t",
+            {
+                "ctx": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
+                "add": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
+                "del": Obj({"text": Text(2000)}, {"n": Int(), "style": style}),
+            },
+        )
         segment = Obj(
             {
                 "start": Int(),
                 "end": Int(),
-                "rows": Items(
-                    Tagged(
-                        "t",
-                        {
-                            "ctx": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
-                            "add": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
-                            "del": Obj({"text": Text(2000)}),
-                        },
-                    ),
-                    2000,
-                    1,
-                ),
-            }
+                "rows": Items(row, 2000, 1),
+            },
+            {
+                # Optional collapsed lines filling a small gap before this segment.
+                "gap_before": Items(row, MAX_GAP_CONTEXT, 1),
+            },
         )
         body = {"path": Text(300), "lang": Choice(LANGS), "segments": Items(segment, 12, 1)}
         optional = {"label": Text(60), "command": Text(MAX_COMMAND)}
@@ -248,6 +250,7 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
                 "title": Text(200),
                 "caption": Text(300),
                 "layout": Choice(LAYOUTS),
+                "compare": Bool(),
                 "notes": Items(note, 12),
             },
         ),

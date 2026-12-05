@@ -113,6 +113,35 @@
     if (root) root.replaceChildren(h('p', {class: 'load-error'}, message));
   }
 
+  function noteUrl(figId, index) {
+    if (typeof location === 'undefined' || !location.href) return `#${figId}.${index + 1}`;
+    return `${location.href.split('#')[0]}#${figId}.${index + 1}`;
+  }
+
+  function syncNoteHash(figId, index) {
+    if (typeof history === 'undefined' || typeof history.replaceState !== 'function' ||
+        typeof location === 'undefined') {
+      return;
+    }
+    try {
+      if (index != null) {
+        history.replaceState(null, '', `#${figId}.${index + 1}`);
+      } else if (location.hash && location.hash.startsWith(`#${figId}.`)) {
+        history.replaceState(null, '', `${location.pathname}${location.search}`);
+      }
+    } catch {}
+  }
+
+  function applyHashTarget() {
+    if (!activeController || typeof location === 'undefined' || !location.hash) return;
+    const m = /^#([a-z][a-z0-9-]*)\.([1-9][0-9]*)$/.exec(location.hash);
+    if (!m) return;
+    const [, figId, num] = m;
+    const el = document.getElementById(figId);
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({block: 'start'});
+    activeController.focusTarget(figId, Number(num) - 1);
+  }
+
   function mount(data, meta) {
     const root = document.getElementById('root');
     if (!root) return;
@@ -121,13 +150,17 @@
       activeController = null;
     }
     try {
-      activeController = SidecarUI.Walkthrough(data, root);
+      activeController = SidecarUI.Walkthrough(data, root, {
+        onPinNote: syncNoteHash,
+        getNoteUrl: noteUrl,
+      });
     } catch (err) {
       showError(err && err.message ? err.message : 'Unable to render walkthrough.');
       return;
     }
     document.title = pageTitle(data);
     renderRail(data, activeController.sections, meta);
+    applyHashTarget();
   }
 
   // Served mode: the page path is /<slug>, the document is at /<slug>.json.

@@ -159,6 +159,12 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         if block["type"] != "figure":
             continue
         panes = block["panes"]
+        if block.get("compare") and len(panes) != 2:
+            error(
+                f"{path}.compare",
+                f"compare requires 2 panes, found {len(panes)}",
+                "use two panes to diff before and after, or drop compare",
+            )
         if len(panes) > max_panes(block):
             layout = block.get("layout", "columns")
             error(
@@ -194,6 +200,30 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                                 f"{path}.panes[{i}].segments[{j}]",
                                 f"line {row.get('n')}: colored runs overlap or leave the text",
                             )
+                    if "gap_before" in segment:
+                        gap_path = f"{path}.panes[{i}].segments[{j}].gap_before"
+                        gap_rows = segment["gap_before"]
+                        rows += len(gap_rows)
+                        if j == 0:
+                            error(gap_path, "first segment cannot have gap_before")
+                        else:
+                            gap_start = pane["segments"][j - 1]["end"] + 1
+                            gap_end = segment["start"] - 1
+                            gap_nums = [row["n"] for row in gap_rows if "n" in row]
+                            gap_ok = (
+                                gap_nums
+                                and all(b == a + 1 for a, b in itertools.pairwise(gap_nums))
+                                and gap_nums[0] == gap_start
+                                and gap_nums[-1] == gap_end
+                            )
+                            if not gap_ok:
+                                error(gap_path, "rows do not fill the gap between segments")
+                        for row in gap_rows:
+                            if "style" in row and not _runs_fit(row["style"], len(row["text"])):
+                                error(
+                                    gap_path,
+                                    f"line {row.get('n')}: colored runs overlap or leave the text",
+                                )
                 shown.append(numbers)
         for i, note in enumerate(block.get("notes", [])):
             note_anchors = note.get("anchors", [])

@@ -109,6 +109,20 @@ a.sc-file:hover .sc-path b,
 .sc-fig-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 12px; }
 .sc-fig-head h4 { margin: 0; font: 600 15px/1.35 var(--sc-sans); overflow-wrap: anywhere; }
 .sc-fig-head .sc-cap { font-size: 13px; color: var(--sc-muted); overflow-wrap: anywhere; }
+.sc-step-hud {
+  margin-left: auto; display: none; align-items: center; gap: 5px;
+  font: 500 11px/1 var(--sc-mono); color: var(--sc-muted);
+  background: var(--sc-surface); border: 1px solid var(--sc-line); border-radius: 999px;
+  padding: 3px 8px;
+}
+.sc-figure.has-pin .sc-step-hud { display: inline-flex; }
+.sc-step-btn {
+  border: 0; background: none; padding: 0 3px; cursor: pointer;
+  font: 600 13px/1 var(--sc-mono); color: var(--sc-ink-2);
+}
+.sc-step-btn:hover { color: var(--sc-accent); }
+.sc-step-pos { font-variant-numeric: tabular-nums; color: var(--sc-ink); }
+.sc-step-hint { color: var(--sc-tok-dim); padding-left: 3px; border-left: 1px solid var(--sc-line); }
 .sc-panes { position: relative; display: grid; gap: 30px; border-radius: 14px; padding-bottom: 14px; }
 .sc-panes[data-n="1"] { grid-template-columns: minmax(0, 860px); }
 .sc-panes[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -157,8 +171,10 @@ svg.sc-links .halo { stroke: var(--sc-bg); stroke-width: 5; }
 .sc-pane.all-new .sc-row.t-add .sc-mk::before { display: none; }
 .sc-row.t-del { background: color-mix(in srgb, var(--sc-del) 9%, transparent); }
 .sc-row.t-del .sc-tx { opacity: .62; }
+.sc-row.t-del[data-n] .sc-tx { opacity: 1; }
 .sc-row.t-del .sc-no { color: var(--sc-del); }
 .sc-row.t-del .sc-mk::before { content: ""; position: absolute; left: 2px; top: 0; bottom: 0; width: 2px; background: var(--sc-del); opacity: .75; }
+.sc-row-expanded { background: color-mix(in srgb, var(--sc-ink) 3%, transparent); }
 .sc-row.anch { background: color-mix(in srgb, var(--sc-c) 9%, transparent); cursor: pointer; }
 .sc-row.anch .sc-no { color: var(--sc-c); }
 .sc-row .sc-badge { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); }
@@ -169,7 +185,9 @@ svg.sc-links .halo { stroke: var(--sc-bg); stroke-width: 5; }
 }
 .sc-figure.active .sc-row { opacity: .34; }
 .sc-figure.active .sc-row.on { opacity: 1; background: color-mix(in srgb, var(--sc-c) 20%, transparent); }
-.sc-gap { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 60px; color: var(--sc-tok-dim); font: 10.5px/1 var(--sc-mono); letter-spacing: .06em; position: sticky; left: 0; }
+.sc-gap { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 52px; color: var(--sc-tok-dim); font: 10.5px/1 var(--sc-mono); letter-spacing: .06em; position: sticky; left: 0; }
+.sc-gap-btn { width: 100%; border: 0; background: none; cursor: pointer; text-align: left; }
+.sc-gap-btn:hover { color: var(--sc-accent); background: color-mix(in srgb, var(--sc-accent) 5%, transparent); }
 .sc-gap::before, .sc-gap::after { content: ""; height: 1px; flex: 1; background: repeating-linear-gradient(90deg, var(--sc-line-2) 0 4px, transparent 4px 8px); }
 .sc-gap::before { flex: 0 0 14px; }
 .sc-cmd {
@@ -205,11 +223,23 @@ svg.sc-links .halo { stroke: var(--sc-bg); stroke-width: 5; }
 /* Notes */
 .sc-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px 14px; margin-top: 8px; }
 .sc-note {
+  position: relative;
   display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 11px; align-items: start;
   min-width: 0;
-  padding: 11px 14px 12px 12px; border-radius: 10px; cursor: pointer;
+  padding: 11px 28px 12px 12px; border-radius: 10px; cursor: pointer;
   border: 1px solid transparent; transition: background-color .15s, border-color .15s;
 }
+.sc-note-link {
+  position: absolute; top: 8px; right: 8px;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px;
+  background: none; cursor: pointer; opacity: 0;
+  font: 600 11px/1 var(--sc-mono); color: var(--sc-muted);
+  transition: opacity .15s, color .15s, background-color .15s;
+}
+.sc-note:hover .sc-note-link,
+.sc-note.pinned .sc-note-link,
+.sc-note-link:focus-visible { opacity: 1; }
+.sc-note-link:hover { color: var(--sc-accent); background: color-mix(in srgb, var(--sc-accent) 10%, transparent); }
 .sc-note .sc-badge { margin-top: 3px; }
 .sc-note p { margin: 0; min-width: 0; font-size: 14px; line-height: 1.5; color: var(--sc-ink-2); overflow-wrap: anywhere; }
 .sc-note p b { color: var(--sc-ink); font-weight: 600; }

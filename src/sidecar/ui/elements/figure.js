@@ -102,22 +102,49 @@
 
     const stacked = fig.layout === 'stack';
     const paneList = Array.isArray(fig.panes) ? fig.panes : [];
-    const paneEls = paneList.map(p => CodePane(p, ctx));
+    const state = {hover: null, pinned: null};
+    let onLayoutRefresh = () => {};
+    const paneCtx = {...ctx, onLayoutChange: () => onLayoutRefresh()};
+    const paneEls = paneList.map(p => CodePane(p, paneCtx));
     // In a stack, each pane is a step with room for its notes beside it.
     const steps = stacked ? paneEls.map(el => h('div', {class: 'sc-step'}, el)) : [];
     const panes = stacked
         ? h('div', {class: 'sc-panes stack'}, steps, svg)
         : h('div', {class: 'sc-panes', 'data-n': paneList.length}, paneEls, svg);
     const noteEls = [];
-    const figure = h('div', {class: 'sc-figure', id: fig.id},
-        fig.title && h('div', {class: 'sc-fig-head'},
-            h('h4', {}, fig.title),
-            fig.caption && h('span', {class: 'sc-cap'}, fig.caption)),
-        panes);
+    const notes = Array.isArray(fig.notes) ? fig.notes : [];
+
+    // Quiet stepper HUD shown in the figure header only while a note is pinned.
+    let stepLabel = null;
+    let stepHud = null;
+    if (notes.length) {
+      stepLabel = h('span', {class: 'sc-step-pos'}, '');
+      stepHud = h('span', {class: 'sc-step-hud'},
+          h('button', {
+            type: 'button',
+            class: 'sc-step-btn',
+            'aria-label': 'Previous note',
+            onclick: () => stepNote(-1),
+          }, '\u2039'),
+          stepLabel,
+          h('button', {
+            type: 'button',
+            class: 'sc-step-btn',
+            'aria-label': 'Next note',
+            onclick: () => stepNote(1),
+          }, '\u203a'),
+          h('span', {class: 'sc-step-hint'}, 'j/k'));
+    }
+
+    const head = (fig.title || fig.caption || stepHud)
+        ? h('div', {class: 'sc-fig-head'},
+            fig.title && h('h4', {}, fig.title),
+            fig.caption && h('span', {class: 'sc-cap'}, fig.caption),
+            stepHud)
+        : null;
+    const figure = h('div', {class: 'sc-figure', id: fig.id}, head, panes);
     if (fig.id && ctx.registerTarget) ctx.registerTarget(fig.id, figure);
 
-    const state = {hover: null, pinned: null};
-    const notes = Array.isArray(fig.notes) ? fig.notes : [];
     const rowsOf = notes.map(() => []);
     const rowNotes = new WeakMap();
 
@@ -157,10 +184,33 @@
         }
         rowsOf[i].push({pane: anchor.pane, rows: group});
       }
+      let linkBtn = null;
+      if (fig.id) {
+        linkBtn = h('button', {
+          type: 'button',
+          class: 'sc-note-link',
+          title: 'Copy link to note',
+          'aria-label': `Copy link to note ${i + 1}`,
+          onclick: e => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            selectNote(i);
+            const url = ctx.getNoteUrl ? ctx.getNoteUrl(fig.id, i) : `#${fig.id}.${i + 1}`;
+            const clip = typeof navigator !== 'undefined' && navigator.clipboard;
+            if (clip && typeof clip.writeText === 'function') {
+              clip.writeText(url).catch(() => {});
+            }
+            linkBtn.textContent = '\u2713';
+            if (typeof setTimeout === 'function') {
+              setTimeout(() => { linkBtn.textContent = '#'; }, 1200);
+            }
+          },
+        }, '#');
+      }
       const el = h('div', {class: 'sc-note', 'data-i': i},
           h('span', {class: 'sc-badge'}, i + 1),
           h('p', {html: inline(note.text)}, ' ', StatusChip(note.status, ctx),
-              note.see && ' ', EvidenceLink(note.see, 'evidence →', ctx)));
+              note.see && ' ', EvidenceLink(note.see, 'evidence →', ctx)),
+          linkBtn);
       el.style.setProperty('--sc-c', color);
       noteEls.push(el);
     });
@@ -186,6 +236,10 @@
     function update() {
       const active = current();
       figure.classList.toggle('active', active != null);
+      figure.classList.toggle('has-pin', state.pinned != null);
+      if (stepLabel) {
+        stepLabel.textContent = state.pinned != null ? `${state.pinned + 1} / ${notes.length}` : '';
+      }
       figure.querySelectorAll('.sc-row.on').forEach(r => {
         r.classList.remove('on');
         r.style.setProperty('--sc-c', `var(--sc-n${Number(r.dataset.note) % NOTE_COLORS + 1})`);
@@ -205,6 +259,7 @@
       drawLinks(ownerDoc, svg, panes, paneEls, active == null ? [] : rowsOf[active],
                 `var(--sc-n${(active ?? 0) % NOTE_COLORS + 1})`);
     }
+    onLayoutRefresh = () => { if (current() != null) update(); };
 
     function reveal(i) {
       for (const group of rowsOf[i]) {
@@ -219,16 +274,34 @@
       }
     }
 
-    function pin(i) {
-      state.pinned = state.pinned === i ? null : i;
-      if (state.pinned != null) reveal(i);
+    function selectNote(i, silent = false) {
+      if (i < 0 || i >= notes.length) return;
+      state.pinned = i;
+      reveal(i);
       update();
+      if (!silent && fig.id && ctx.onPinNote) ctx.onPinNote(fig.id, i);
     }
 
-    function unpin() {
+    function pin(i) {
+      if (state.pinned === i) {
+        unpin();
+      } else {
+        selectNote(i);
+      }
+    }
+
+    function stepNote(delta) {
+      if (!notes.length) return;
+      const cur = state.pinned ?? (delta > 0 ? -1 : notes.length);
+      const next = (cur + delta + notes.length) % notes.length;
+      selectNote(next);
+    }
+
+    function unpin(silent = false) {
       if (state.pinned != null) {
         state.pinned = null;
         update();
+        if (!silent && fig.id && ctx.onPinNote) ctx.onPinNote(fig.id, null);
       }
     }
 
@@ -281,6 +354,16 @@
       ro.observe(panes);
       cleanups.push(() => { if (typeof ro.disconnect === 'function') ro.disconnect(); });
     }
+    if (ctx.registerFigure) {
+      ctx.registerFigure({
+        id: fig.id || null,
+        element: figure,
+        noteCount: notes.length,
+        selectNote,
+        unpin,
+        getPinned: () => state.pinned,
+      });
+    }
     if (ctx.registerUnpinner) {
       ctx.registerUnpinner(unpin);
     } else if (typeof ownerDoc.addEventListener === 'function') {
@@ -302,7 +385,7 @@
     }
     if (ctx.registerCleanup) ctx.registerCleanup(destroy);
 
-    return {element: figure, unpin, destroy};
+    return {element: figure, selectNote, unpin, destroy};
   }
 
   return {Figure};

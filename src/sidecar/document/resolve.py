@@ -15,6 +15,7 @@ Problem paths use the document's structure, e.g.
 
 from __future__ import annotations
 
+import difflib
 import re
 import shlex
 import subprocess
@@ -24,7 +25,7 @@ from urllib.parse import quote
 from ..errors import Problem, SidecarError
 from . import ansi
 from .landmarks import NotFound, closest, find, matches
-from .schema import has_diff, walk_panes
+from .schema import MAX_GAP_CONTEXT, has_diff, walk_panes
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 LANG_BY_SUFFIX = {
@@ -412,6 +413,33 @@ def _shown(pane: dict) -> list[tuple[int, str]]:
     return [(row["n"], row["text"]) for s in pane["segments"] for row in s["rows"] if "n" in row]
 
 
+def _mark_compare(left: dict, right: dict) -> None:
+    """Mark line-level differences between two side-by-side panes (before/after).
+    Preserves line numbers so note anchors continue to work on both panes."""
+    if "segments" not in left or "segments" not in right:
+        return
+    left_rows = [row for s in left["segments"] for row in s["rows"] if "n" in row]
+    right_rows = [row for s in right["segments"] for row in s["rows"] if "n" in row]
+    matcher = difflib.SequenceMatcher(
+        None,
+        [r["text"] for r in left_rows],
+        [r["text"] for r in right_rows],
+        autojunk=False,
+    )
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag in ("delete", "replace"):
+            for r in left_rows[i1:i2]:
+                r["t"] = "del"
+        if tag in ("insert", "replace"):
+            for r in right_rows[j1:j2]:
+                r["t"] = "add"
+        if tag == "equal":
+            for r in left_rows[i1:i2]:
+                r["t"] = "ctx"
+            for r in right_rows[j1:j2]:
+                r["t"] = "ctx"
+
+
 def _pane_of(panes: list[dict], landmark, path: str, fig_id: str) -> int:
     """Return the index of the one pane among `panes` that shows a line
     `landmark` names."""
@@ -550,23 +578,40 @@ class _Resolver:
         if pane["kind"] == "source" and ctx.has_diff and at_commit:
             added, removed = ctx.edits(name)
 
+        def build_rows(lo: int, hi: int, *, include_tail_removed: bool = False) -> list[dict]:
+            out = []
+            for n in range(lo, hi + 1):
+                if pane.get("removed") and n in removed:
+                    out.extend({"t": "del", "text": text} for text in removed[n])
+                row: dict = {"n": n, "t": "add" if n in added else "ctx", "text": lines[n - 1]}
+                if n in styles:
+                    row["style"] = styles[n]
+                out.append(row)
+            # Lines removed from the end of the file precede no line; show
+            # them after the last one.
+            if (
+                include_tail_removed
+                and pane.get("removed")
+                and hi == len(lines)
+                and hi + 1 in removed
+            ):
+                out.extend({"t": "del", "text": text} for text in removed[hi + 1])
+            return out
+
         segments = []
         total_rows = 0
         for start, end in self.ranges(lines, pane["ranges"], f"{path}.ranges", pane_ctx):
-            rows = []
-            for n in range(start, end + 1):
-                if pane.get("removed") and n in removed:
-                    rows.extend({"t": "del", "text": text} for text in removed[n])
-                row = {"n": n, "t": "add" if n in added else "ctx", "text": lines[n - 1]}
-                if n in styles:
-                    row["style"] = styles[n]
-                rows.append(row)
-            # Lines removed from the end of the file precede no line; show
-            # them after the last one.
-            if pane.get("removed") and end == len(lines) and end + 1 in removed:
-                rows.extend({"t": "del", "text": text} for text in removed[end + 1])
+            rows = build_rows(start, end, include_tail_removed=True)
             total_rows += len(rows)
-            segments.append({"start": start, "end": end, "rows": rows})
+            seg: dict = {"start": start, "end": end, "rows": rows}
+            if segments:
+                prev_end = segments[-1]["end"]
+                skipped = start - prev_end - 1
+                if 1 <= skipped <= MAX_GAP_CONTEXT:
+                    gap_rows = build_rows(prev_end + 1, start - 1)
+                    if len(gap_rows) <= MAX_GAP_CONTEXT:
+                        seg["gap_before"] = gap_rows
+            segments.append(seg)
 
         if total_rows > PANE_LINE_BUDGET:
             self.warn(
@@ -679,6 +724,8 @@ class _Resolver:
             notes.append({**note, "anchors": anchors})
         if any(pane is None for pane in panes):
             return None
+        if block.get("compare") and len(panes) == 2:
+            _mark_compare(panes[0], panes[1])
         return {**block, "panes": panes, "notes": notes}
 
     def block(self, block: dict, path: str) -> dict | None:

@@ -127,8 +127,12 @@
       paragraphs: dom.paragraphs,
       onOpenLocation: typeof opts.onOpenLocation === 'function' ? opts.onOpenLocation : null,
       onNavigate: typeof opts.onNavigate === 'function' ? opts.onNavigate : null,
+      onPinNote: typeof opts.onPinNote === 'function' ? opts.onPinNote : null,
+      getNoteUrl: typeof opts.getNoteUrl === 'function' ? opts.getNoteUrl : null,
+      onLayoutChange: typeof opts.onLayoutChange === 'function' ? opts.onLayoutChange : null,
       focusTarget: typeof opts.focusTarget === 'function' ? opts.focusTarget : null,
       registerTarget: typeof opts.registerTarget === 'function' ? opts.registerTarget : null,
+      registerFigure: typeof opts.registerFigure === 'function' ? opts.registerFigure : null,
       registerUnpinner: typeof opts.registerUnpinner === 'function' ? opts.registerUnpinner : null,
       registerCleanup: typeof opts.registerCleanup === 'function' ? opts.registerCleanup : null,
     };

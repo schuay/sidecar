@@ -558,6 +558,14 @@ class ServerTest(unittest.TestCase):
                 0
             ].update(onload="x"),
             "resolved.sections[0].blocks[1].layout": lambda d: figure(d).update(layout="x"),
+            "resolved.sections[0].blocks[1].compare": lambda d: (
+                figure(d).update(compare=True),
+                figure(d)["panes"].pop(0),
+                figure(d).update(notes=[]),
+            ),
+            "resolved.sections[0].blocks[1].panes[0].segments[0].gap_before": lambda d: figure(d)[
+                "panes"
+            ][0]["segments"][0].update(gap_before=[{"n": 1, "t": "ctx", "text": "x"}]),
             "resolved.sections[0].blocks[1].panes[1].segments[0].rows[0].style[0].style[0]": lambda d: (
                 figure(d)["panes"][1]["segments"][0]["rows"][0].update(
                     style=[{"start": 0, "end": 1, "style": ['x" onclick="y']}]

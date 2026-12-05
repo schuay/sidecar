@@ -64,19 +64,38 @@
           shortDir(dir), h('b', {}, base), rangeSuffix),
         sourceAction);
 
+    function renderRow(row, extraClass) {
+      const rowType = VALID_ROW_TYPES.has(row.t) ? row.t : 'ctx';
+      const cls = extraClass ? `sc-row t-${rowType} ${extraClass}` : `sc-row t-${rowType}`;
+      return h('div', {class: cls, 'data-n': row.n},
+          h('span', {class: 'sc-no'}, row.n ?? '−'),
+          h('span', {class: 'sc-mk'}),
+          h('span', {class: 'sc-tx', html: highlight(row.text, pane.lang, row.style) || ' '}));
+    }
+
     const inner = h('div', {class: 'sc-code-inner'});
     segments.forEach((seg, i) => {
       if (i > 0) {
         const skipped = seg.start - segments[i - 1].end - 1;
-        inner.append(h('div', {class: 'sc-gap'}, `${skipped} line${skipped === 1 ? '' : 's'}`));
+        const label = `${skipped} line${skipped === 1 ? '' : 's'}`;
+        if (Array.isArray(seg.gap_before) && seg.gap_before.length) {
+          const slot = h('div', {class: 'sc-gap-slot'});
+          const btn = h('button', {
+            type: 'button',
+            class: 'sc-gap sc-gap-btn',
+            title: `Expand ${label} of surrounding context`,
+            onclick: () => {
+              slot.replaceChildren(...seg.gap_before.map(r => renderRow(r, 'sc-row-expanded')));
+              if (ctx.onLayoutChange) ctx.onLayoutChange();
+            },
+          }, `\u25be ${label}`);
+          slot.append(btn);
+          inner.append(slot);
+        } else {
+          inner.append(h('div', {class: 'sc-gap'}, label));
+        }
       }
-      for (const row of seg.rows || []) {
-        const rowType = VALID_ROW_TYPES.has(row.t) ? row.t : 'ctx';
-        inner.append(h('div', {class: `sc-row t-${rowType}`, 'data-n': row.n},
-            h('span', {class: 'sc-no'}, row.n ?? '−'),
-            h('span', {class: 'sc-mk'}),
-            h('span', {class: 'sc-tx', html: highlight(row.text, pane.lang, row.style) || ' '})));
-      }
+      for (const row of seg.rows || []) inner.append(renderRow(row, ''));
     });
     const code = h('div', {class: 'sc-code'}, inner);
 

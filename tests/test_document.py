@@ -810,6 +810,104 @@ class ResolveTest(unittest.TestCase):
                     found["sections[0].blocks[0].panes[0].segments[0]"].message,
                 )
 
+    def test_compare_figure_marks_paired_diffs_and_preserves_anchors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "captures").mkdir()
+            (work / "captures/before.txt").write_text("same\nold line\nkeep\n")
+            (work / "captures/after.txt").write_text("same\nnew line\nextra\nkeep\n")
+            fig = {
+                "type": "figure",
+                "id": "cmp",
+                "compare": True,
+                "panes": [
+                    {"kind": "capture", "file": "captures/before.txt", "ranges": [[1, 3]]},
+                    {"kind": "capture", "file": "captures/after.txt", "ranges": [[1, 4]]},
+                ],
+                "notes": [
+                    {
+                        "text": "Replaced.",
+                        "status": "verified",
+                        "anchors": [
+                            {"pane": 0, "from": "old line"},
+                            {"pane": 1, "from": "new line"},
+                        ],
+                    }
+                ],
+            }
+            doc = {
+                "version": 1,
+                "title": "Compare",
+                "lede": "Before/after.",
+                "captures": {
+                    "captures/before.txt": {"command": ["run", "before"]},
+                    "captures/after.txt": {"command": ["run", "after"]},
+                },
+                "sections": [{"id": "s", "kicker": "1", "title": "S", "blocks": [fig]}],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertEqual(problems, [])
+            left = resolved["sections"][0]["blocks"][0]["panes"][0]["segments"][0]["rows"]
+            right = resolved["sections"][0]["blocks"][0]["panes"][1]["segments"][0]["rows"]
+            self.assertEqual([(r["n"], r["t"]) for r in left], [(1, "ctx"), (2, "del"), (3, "ctx")])
+            self.assertEqual(
+                [(r["n"], r["t"]) for r in right],
+                [(1, "ctx"), (2, "add"), (3, "add"), (4, "ctx")],
+            )
+            # compare with 1 pane is an error.
+            fig["panes"] = fig["panes"][:1]
+            fig["notes"] = []
+            doc["captures"] = {"captures/before.txt": {"command": ["run", "before"]}}
+            found = problems_at(check_source(doc, work))
+            self.assertIn("sections[0].blocks[0].compare", found)
+
+    def test_expandable_gap_before_bounded_by_max_gap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "captures").mkdir()
+            (work / "captures/small.txt").write_text("\n".join(f"line {i}" for i in range(1, 12)))
+            (work / "captures/big.txt").write_text("\n".join(f"line {i}" for i in range(1, 70)))
+            doc = {
+                "version": 1,
+                "title": "Gaps",
+                "lede": "Context.",
+                "captures": {
+                    "captures/small.txt": {},
+                    "captures/big.txt": {},
+                },
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "S",
+                        "blocks": [
+                            {
+                                "type": "figure",
+                                "id": "f",
+                                "panes": [
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/small.txt",
+                                        "ranges": [[1, 2], [7, 8]],
+                                    },
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/big.txt",
+                                        "ranges": [[1, 2], [60, 62]],
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertEqual(problems, [])
+            small_seg = resolved["sections"][0]["blocks"][0]["panes"][0]["segments"][1]
+            self.assertEqual([r["n"] for r in small_seg["gap_before"]], [3, 4, 5, 6])
+            big_seg = resolved["sections"][0]["blocks"][0]["panes"][1]["segments"][1]
+            self.assertNotIn("gap_before", big_seg)
+
     def test_ambiguous_anchor_warns(self):
         pane = {"kind": "source", "path": "src/same.h", "ranges": [[1, 2]]}
         notes = [{"text": "n", "anchors": [{"pane": 0, "from": "#define X"}]}]
