@@ -576,6 +576,9 @@ class ServerTest(unittest.TestCase):
             "source.sections[0].blocks[0].panes[0].rev": lambda d: d["source"]["sections"][0][
                 "blocks"
             ][0]["panes"][0].update(rev="x" * 65),
+            "source.sections[0].blocks[0].panes[0].ranges[0][0][1]": lambda d: d["source"][
+                "sections"
+            ][0]["blocks"][0]["panes"][0].update(ranges=[[["int a()", "x\ny"]]]),
             "captures['../../etc/passwd']": lambda d: d["captures"].update(
                 {"../../etc/passwd": "x"}
             ),

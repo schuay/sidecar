@@ -15,13 +15,13 @@ Problem paths use the document's structure, e.g.
 
 from __future__ import annotations
 
-import difflib
 import re
 import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
 from ..errors import Problem, SidecarError
+from .landmarks import NotFound, closest, describe, find, matches
 from .schema import has_diff, walk_panes
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -33,9 +33,6 @@ LANG_BY_SUFFIX = {
     ".mjs": "js",
     ".graph": "maglev",
 }
-# How much of a missing landmark must appear, in order, in a line for that
-# line to be suggested instead.
-CLOSE_MATCH = 0.8
 # Soft warning threshold for total rendered lines in a single pane.
 PANE_LINE_BUDGET = 80
 
@@ -316,31 +313,6 @@ class SourceContext:
         return out or None
 
 
-def matches(text: str, landmark: str) -> bool:
-    if landmark.startswith("^"):
-        return text.startswith(landmark[1:])
-    return landmark in text
-
-
-def closest(candidates, landmark: str) -> str:
-    """Return a hint naming the (number, text) candidate that most resembles
-    a landmark that was not found."""
-    needle = landmark.removeprefix("^").strip()
-    if not needle:
-        return ""
-    best, best_text, best_score = None, "", CLOSE_MATCH
-    for n, line in candidates:
-        if not line.strip():
-            continue
-        blocks = difflib.SequenceMatcher(None, needle, line, autojunk=False).get_matching_blocks()
-        score = sum(b.size for b in blocks) / len(needle)
-        if score > best_score:
-            best, best_text, best_score = n, line, score
-    if best is None:
-        return ""
-    return f"closest is line {best}: {best_text.strip()[:100]!r}"
-
-
 def removed_line_hint(pane: dict, landmark: str) -> str:
     """Return a hint if `landmark` matches a removed line in a resolved pane.
     Removed lines have no line number, so anchors cannot point at them."""
@@ -366,6 +338,23 @@ def closest_line(lines: list[str], landmark: str, lo: int, hi: int) -> str:
                 "file order, and an end is searched from its start"
             )
     return closest(((n, lines[n - 1]) for n in range(lo, hi + 1)), landmark)
+
+
+def _numbered(lines: list[str]) -> list[tuple[int, str]]:
+    return list(enumerate(lines, 1))
+
+
+def _ambiguous(landmark, found) -> tuple[str, str]:
+    """The message and hint for a landmark whose last step matches several
+    lines."""
+    shown = ", ".join(map(str, found.candidates[:5]))
+    if len(found.candidates) > 5:
+        shown += "..."
+    last = landmark[-1] if isinstance(landmark, list) else landmark
+    return (
+        f"{describe(landmark)} matches lines {shown}; using {found.line}",
+        f"make it name one line, e.g. by naming an earlier line first: [<earlier>, {last!r}]",
+    )
 
 
 class _Resolver:
@@ -398,40 +387,36 @@ class _Resolver:
         context: str = "",
     ) -> int:
         hi = len(lines)
-        if isinstance(landmark, int):
-            if not lo <= landmark <= hi:
-                raise ResolveError(
-                    f"line {landmark} is outside {lo}-{hi}", path=path, context=context
-                )
-            return landmark
-        hits = [n for n in range(lo, hi + 1) if matches(lines[n - 1], landmark)]
-        if not hits:
+        if isinstance(landmark, int) and not lo <= landmark <= hi:
+            raise ResolveError(f"line {landmark} is outside {lo}-{hi}", path=path, context=context)
+        try:
+            found = find(_numbered(lines), landmark, lo)
+        except NotFound as e:
+            where = f"{path}[{e.step}]" if isinstance(landmark, list) else path
             raise ResolveError(
-                f"{landmark!r} not found in lines {lo}-{hi}",
-                closest_line(lines, landmark, lo, hi),
-                path,
+                f"{e.needle!r} not found in lines {e.after}-{hi}",
+                closest_line(lines, e.needle, e.after, hi),
+                where,
                 context,
-            )
-        if warn_ambiguous and len(hits) > 1:
-            shown = ", ".join(map(str, hits[:5])) + ("..." if len(hits) > 5 else "")
-            self.warn(
-                path,
-                f"{landmark!r} matches {len(hits)} lines ({shown}); using {hits[0]}",
-                "make the start text specific to one line",
-                context,
-            )
-        return hits[0]
+            ) from None
+        if warn_ambiguous and len(found.candidates) > 1:
+            self.warn(path, *_ambiguous(landmark, found), context)
+        return found.line
 
     def ranges(
         self, lines: list[str], ranges: list, path: str, context: str = ""
     ) -> list[tuple[int, int]]:
         resolved = []
         cursor = 1
-        for i, (start_spec, end_spec) in enumerate(ranges):
+        for i, spec in enumerate(ranges):
             start = self.locate(
-                lines, start_spec, cursor, f"{path}[{i}][0]", warn_ambiguous=True, context=context
+                lines, spec[0], cursor, f"{path}[{i}][0]", warn_ambiguous=True, context=context
             )
-            end = self.locate(lines, end_spec, start, f"{path}[{i}][1]", context=context)
+            end = (
+                self.locate(lines, spec[1], start, f"{path}[{i}][1]", context=context)
+                if len(spec) > 1
+                else start
+            )
             resolved.append((start, end))
             cursor = end + 1
         return resolved
@@ -533,34 +518,28 @@ class _Resolver:
             if "n" in row
         ]
 
-        def find(landmark, after: int, where: str) -> int:
-            hits = [
-                n
-                for n, text in numbered
-                if n >= after
-                and (n == landmark if isinstance(landmark, int) else matches(text, landmark))
-            ]
-            if not hits:
-                if isinstance(landmark, int):
+        def locate(landmark, after: int, where: str) -> int:
+            try:
+                found = find(numbered, landmark, after)
+            except NotFound as e:
+                if isinstance(e.needle, int):
                     shown = ", ".join(f"{s['start']}-{s['end']}" for s in pane["segments"])
                     hint = f"the pane shows lines {shown}"
                 else:
-                    hint = removed_line_hint(pane, landmark) or closest(
-                        ((n, t) for n, t in numbered if n >= after), landmark
+                    hint = removed_line_hint(pane, e.needle) or closest(
+                        ((n, t) for n, t in numbered if n >= e.after), e.needle
                     )
-                raise ResolveError(f"{landmark!r} not found in the pane", hint, where, pane_ctx)
-            if len(hits) > 1 and where.endswith(".from"):
-                self.warn(
-                    where,
-                    f"{landmark!r} matches lines {', '.join(map(str, hits))}; using {hits[0]}",
-                    "make the text specific to one line",
-                    pane_ctx,
-                )
-            return hits[0]
+                step = f"[{e.step}]" if isinstance(landmark, list) else ""
+                raise ResolveError(
+                    f"{e.needle!r} not found in the pane", hint, where + step, pane_ctx
+                ) from None
+            if len(found.candidates) > 1 and where.endswith(".from"):
+                self.warn(where, *_ambiguous(landmark, found), pane_ctx)
+            return found.line
 
-        start = find(anchor["from"], 0, f"{path}.from")
+        start = locate(anchor["from"], 0, f"{path}.from")
         if "to" in anchor:
-            end = find(anchor["to"], start, f"{path}.to")
+            end = locate(anchor["to"], start, f"{path}.to")
             if end == start and anchor["to"] != anchor["from"]:
                 self.warn(
                     f"{path}.to",

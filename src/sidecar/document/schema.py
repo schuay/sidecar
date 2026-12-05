@@ -31,6 +31,7 @@ MAX_PANES = 3
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
+MAX_LANDMARK_STEPS = 8
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,8 @@ class Pattern:
 
 @dataclass(frozen=True)
 class Landmark:
-    """A line number, or text that the line must contain."""
+    """A line number, text that the line must contain, or a list of texts
+    searched one after another (see landmarks.py)."""
 
 
 @dataclass(frozen=True)
@@ -189,7 +191,7 @@ def _pane(resolved: bool) -> Tagged:
                 "capture": Obj(body, optional),
             },
         )
-    ranges = Items(Items(Landmark(), 2, 2), 12, 1)
+    ranges = Items(Items(Landmark(), 2, 1), 12, 1)
     shared = {"label": Text(60), "lang": Choice(LANGS)}
     return Tagged(
         "kind",
@@ -369,13 +371,19 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
             if not isinstance(value, str) or len(value) > limit or not regex.fullmatch(value):
                 fail(f"expected {expected}", hint)
         case Landmark():
-            if isinstance(value, str) and ("\n" in value or "\r" in value):
-                fail("landmark must not span multiple lines", "match text within a single line")
-            elif not (
-                (type(value) is int and 0 < value <= MAX_INT)
-                or (isinstance(value, str) and LANDMARK_TEXT.regex.fullmatch(value))
-            ):
-                fail("expected a line number or text to find")
+            if type(value) is int:
+                if not 0 < value <= MAX_INT:
+                    fail("expected a line number or text to find")
+            elif isinstance(value, list):
+                if not 2 <= len(value) <= MAX_LANDMARK_STEPS:
+                    fail(
+                        f"expected 2 to {MAX_LANDMARK_STEPS} texts, found {len(value)}",
+                        "a single text needs no list",
+                    )
+                for i, step in enumerate(value):
+                    _validate_landmark_text(step, f"{path}[{i}]", problems)
+            else:
+                _validate_landmark_text(value, path, problems)
         case Items(item, limit, least):
             if not isinstance(value, list):
                 fail("expected a list")
@@ -413,6 +421,20 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
             _validate_fields(variants[tag], rest, path, problems)
 
 
+def _validate_landmark_text(value, path: str, problems: list[Problem]) -> None:
+    if isinstance(value, str) and ("\n" in value or "\r" in value):
+        problems.append(
+            Problem(
+                "error",
+                path,
+                "landmark must not span multiple lines",
+                "match text within a single line",
+            )
+        )
+    elif not (isinstance(value, str) and LANDMARK_TEXT.regex.fullmatch(value)):
+        problems.append(Problem("error", path, "expected a line number or text to find"))
+
+
 def _join(path: str, key: str) -> str:
     return f"{path}.{key}" if path else key
 
@@ -448,10 +470,17 @@ def json_schema(spec) -> dict:
         case Pattern(regex, limit):
             return {"type": "string", "maxLength": limit, "pattern": regex.pattern}
         case Landmark():
+            text = json_schema(LANDMARK_TEXT)
             return {
                 "anyOf": [
                     {"type": "integer", "minimum": 1, "maximum": MAX_INT},
-                    json_schema(LANDMARK_TEXT),
+                    text,
+                    {
+                        "type": "array",
+                        "items": text,
+                        "minItems": 2,
+                        "maxItems": MAX_LANDMARK_STEPS,
+                    },
                 ]
             }
         case Items(item, limit, least):

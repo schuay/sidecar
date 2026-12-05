@@ -133,6 +133,27 @@ class SchemaTest(unittest.TestCase):
         self.assertIn("multiple lines", p.message)
         self.assertIn("single line", p.hint)
 
+    def test_landmark_lists(self):
+        def problems_for(landmark):
+            doc = document("abc")
+            doc["sections"][0]["blocks"][0]["panes"][0]["ranges"][0][0] = landmark
+            return problems_at(check_source(doc, Path()))
+
+        where = "sections[0].blocks[0].panes[0].ranges[0][0]"
+        self.assertNotIn(where, problems_for(["int b()", "^}"]))
+        self.assertIn("a single text needs no list", problems_for(["int b()"])[where].hint)
+        self.assertIn(where, problems_for(["x"] * 9))
+        self.assertIn(f"{where}[1]", problems_for(["int b()", 3]))
+        self.assertIn("multiple lines", problems_for(["a", "b\nc"])[f"{where}[1]"].message)
+
+    def test_single_landmark_range(self):
+        doc = document("abc")
+        doc["sections"][0]["blocks"][0]["panes"][0]["ranges"] = [["int b()"]]
+        self.assertEqual(errors(check_source(doc, Path())), [])
+        doc["sections"][0]["blocks"][0]["panes"][0]["ranges"] = [[]]
+        found = problems_at(check_source(doc, Path()))
+        self.assertIn("sections[0].blocks[0].panes[0].ranges[0]", found)
+
     def test_asides_do_not_nest(self):
         inner = {"type": "aside", "title": "inner", "blocks": []}
         doc = document("abc", blocks=[{"type": "aside", "title": "outer", "blocks": [inner]}])
@@ -537,6 +558,39 @@ class ResolveTest(unittest.TestCase):
         hint = problems_at(problems)["sections[0].blocks[0].panes[0].ranges[1][0]"].hint
         self.assertIn("it is at line 1, before the search start 9", hint)
 
+    def test_landmark_lists_resolve_in_order(self):
+        pane = {
+            "kind": "source",
+            "path": "src/a.cc",
+            "ranges": [["int  a()"], [["int b()", "^}"]]],
+        }
+        notes = [{"text": "n", "anchors": [{"pane": 0, "from": ["int  a()", "^}"]}]}]
+        doc = document(self.commits["change"], blocks=[self.figure(pane, notes)])
+        doc["sections"][0]["blocks"][0]["panes"].append(
+            {"kind": "source", "path": "src/same.h", "ranges": [[["#define X", "#define X"]]]}
+        )
+        problems, resolved = self.check(doc)
+        self.assertEqual(problems, [])
+        panes = resolved["sections"][0]["blocks"][0]["panes"]
+        first, second = panes[0]["segments"]
+        # A one-landmark range is that line; a list names the line its last
+        # text matches after the previous ones.
+        self.assertEqual((first["start"], first["end"]), (1, 1))
+        self.assertEqual((second["start"], second["end"]), (8, 8))
+        self.assertEqual(panes[1]["segments"][0]["start"], 2)
+        anchor = resolved["sections"][0]["blocks"][0]["notes"][0]["anchors"][0]
+        self.assertEqual((anchor["start"], anchor["end"]), (8, 8))
+
+    def test_landmark_list_reports_the_step_not_found(self):
+        pane = {"kind": "source", "path": "src/a.cc", "ranges": [[["int b()", "return 10;"]]]}
+        problems, resolved = self.check(
+            document(self.commits["change"], blocks=[self.figure(pane)])
+        )
+        self.assertIsNone(resolved)
+        error = problems_at(problems)["sections[0].blocks[0].panes[0].ranges[0][0][1]"]
+        self.assertIn("'return 10;' not found in lines 6-8", error.message)
+        self.assertIn("before the search start 6", error.hint)
+
     def test_ambiguous_anchor_warns(self):
         pane = {"kind": "source", "path": "src/same.h", "ranges": [[1, 2]]}
         notes = [{"text": "n", "anchors": [{"pane": 0, "from": "#define X"}]}]
@@ -556,7 +610,8 @@ class ResolveTest(unittest.TestCase):
         )
         self.assertIsNotNone(resolved)
         w = problems_at(problems, "warning")["sections[0].blocks[0].panes[0].ranges[0][0]"]
-        self.assertIn("matches 2 lines (1, 2); using 1", w.message)
+        self.assertIn("'#define X' matches lines 1, 2; using 1", w.message)
+        self.assertIn("naming an earlier line first", w.hint)
         self.assertEqual(w.context, "#f, src/same.h")
         self.assertIn("[#f, src/same.h]", str(w))
 

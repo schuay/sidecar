@@ -24,6 +24,7 @@ src/sidecar/
     schema.py         the document shape, declared once; validation and
                       JSON Schema export are derived from it
     check.py          checks: source (no repository), repo, push
+    landmarks.py      the rule that turns a landmark into a line
     resolve.py        references to text, read from git and capture files
     text.py           plain-text rendering for `show`
     scaffold.py       `init`

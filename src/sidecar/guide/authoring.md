@@ -88,7 +88,8 @@ Do not reduce secondary changes to a list of supporting changes.
   output through capture files. The tools read the text; a landmark that no
   longer matches is an error, which keeps the page true.
 - Prefer text landmarks over line numbers: they survive edits elsewhere in
-  the file. Pick text that occurs once.
+  the file. Pick text that occurs once; if it repeats, name an earlier line
+  first, e.g. the function's signature: `["RegExp::Exec(", "Type::IRREGEXP:"]`.
 - Order by concept, not by file. Follow the page shape above, then where to
   spend attention, then what to skim.
 - Assume a capable reader who is new to the subsystem. Keep a slow, layered

@@ -58,17 +58,22 @@ and (in `prose`) a blank line for a new paragraph.
 Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `maglev`;
 default from the file suffix).
 
-`ranges` is a list of up to 12 `[start, end]` pairs. Each end is a landmark
-(matched within a single line — newlines are not allowed):
+`ranges` is a list of up to 12 `[start, end]` pairs, or `[start]` for a
+single line. Each end is a landmark (matched within a single line; newlines
+are not allowed):
 
-- a line number, or
-- text the line must contain, or
-- `^text`, which the line must start with.
+- a line number,
+- text the line must contain,
+- `^text`, which the line must start with, or
+- a list of 2 to 8 texts, searched one after another: each is looked for
+  after the line the previous one matched, and the last names the line.
+  `["int b()", "^}"]` is the first line starting with `}` after `int b()`;
+  `["X", "X"]` is the second `X`.
 
 Ranges are searched in file order: each starts after the previous one ends,
 and its end is searched from its start line, so `["text", "text"]` is one
-line. If a range's `start` text matches more than one line, the first is used
-and the check warns.
+line. If a range's `start` matches more than one line, the first is used and
+the check warns; name an earlier line first to make it unique.
 
 ## Notes
 
