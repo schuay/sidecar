@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Copyright 2026 The sidecar developers
+# SPDX-License-Identifier: MIT
+
+# Build the container image for a commit and tag it sidecar:<short hash>.
+#
+#   scripts/docker-build [<ref>]     (default: HEAD)
+#
+# The build context is `git archive <ref>`, not the working tree, so the image
+# matches the commit in its tag even with uncommitted changes around.
+# Prints the tag on stdout; build output goes to stderr.
+set -euo pipefail
+
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ref=${1:-HEAD}
+rev=$(git -C "$repo_root" rev-parse --short "$ref^{commit}")
+tag=sidecar:$rev
+
+if [[ -n $(git -C "$repo_root" status --porcelain) ]]; then
+  echo "note: uncommitted changes are not included; building $rev" >&2
+fi
+
+git -C "$repo_root" archive --format=tar "$rev" |
+  docker build --label "org.opencontainers.image.revision=$rev" -t "$tag" - >&2
+
+echo "$tag"
