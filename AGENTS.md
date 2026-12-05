@@ -34,9 +34,11 @@ src/sidecar/
   server/
     app.py            HTTP handler and routes
     store.py          documents, ownership, slugs and tokens on disk
+    watch.py          loopback live-reload preview server for `watch`
   guide/              authoring guide and format reference; `sidecar guide`
   ui/                 reusable host-free UI elements, tokens, and Walkthrough composer
-  host/               web page chrome (web.js, web.css) for standalone and served pages
+  host/               web page chrome (web.js, web.css, watch.js) for standalone,
+                      served, and watched pages
 tests/
   helpers.py          a git repository with known changes
   test_document.py    schema, checks, resolving
@@ -44,6 +46,7 @@ tests/
   test_server.py      server over real HTTP
   test_ui.cjs         unit and contract tests of ui/ elements and Walkthrough in Node
   viewer_smoke.cjs    runs the standalone page scripts in Node against a DOM stand-in
+PROMPT.md             toplevel authoring prompt for agents writing walkthroughs
 examples/             complete walkthroughs with their captures
 docs/                 server
 scripts/              git hook, hook installer, screenshot helper
