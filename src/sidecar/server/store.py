@@ -33,6 +33,7 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ..config import LOCAL_TOKEN_FILE
 from ..document.schema import DOC_ID_RE
 
 TOKEN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
@@ -44,7 +45,6 @@ SLUG_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 SLUG_LENGTH = 12
 SLUG_RE = re.compile(r"^[a-z]{8,16}$")
 LOCAL_TOKEN_NAME = "local"  # noqa: S105
-LOCAL_TOKEN_FILE = "local.token"  # noqa: S105
 
 
 class NotOwner(Exception):

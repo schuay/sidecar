@@ -26,13 +26,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .. import page
+from ..config import DEFAULT_SWEEP_INTERVAL_SECONDS
 from ..document.check import check_push
 from .store import NotOwner, Store, valid_doc_id
 
 MAX_PUSH_BYTES = 8 * 1024 * 1024
 MAX_REPORTED_PROBLEMS = 20
 SOCKET_TIMEOUT_SECONDS = 30
-DEFAULT_SWEEP_INTERVAL_SECONDS = 60.0
 STATIC = {
     "ui.css": ("text/css; charset=utf-8", page.ui_css),
     "host.css": ("text/css; charset=utf-8", page.host_css),

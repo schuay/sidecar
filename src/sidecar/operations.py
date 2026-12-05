@@ -11,10 +11,12 @@ returned as warnings."""
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from . import client, page
+from . import client, config, page
 from .client import ClientError
 from .document import capture as capture_
 from .document import scaffold, text
@@ -163,6 +165,28 @@ def schema(resolved: bool = False) -> dict:
         "title": title,
         **json_schema(spec),
     }
+
+
+def connection(server: str | None = None) -> tuple[str, str]:
+    """Return the server URL and token for the server operations: `server`
+    or `$SIDECAR_SERVER`, and `$SIDECAR_TOKEN` or, for a loopback server, the
+    local server's token."""
+    server = server or os.environ.get("SIDECAR_SERVER")
+    if not server:
+        raise SidecarError("no server", "pass --server or set SIDECAR_SERVER")
+    token = os.environ.get("SIDECAR_TOKEN") or _local_token(server)
+    if not token:
+        raise SidecarError("no token", "set SIDECAR_TOKEN (or run `sidecar serve --local`)")
+    return server, token
+
+
+def _local_token(server: str) -> str | None:
+    if urlsplit(server).hostname not in client.LOOPBACK:
+        return None
+    path = config.data_dir(local=True) / config.LOCAL_TOKEN_FILE
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8").strip() or None
 
 
 def valid_id(value: str) -> str:

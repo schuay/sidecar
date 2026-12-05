@@ -25,8 +25,8 @@ sidecar push work/walkthrough.json --ttl 10m
 ```
 
 State lives in `--data` (default `$SIDECAR_DATA`, else `./data`, or
-`~/.local/share/sidecar/local` with `--local`). Token commands edit files
-there and take effect on a running server. `--hostname` (or
+`~/.local/share/sidecar/local` with `--local`). Token commands and `gc` take
+the same options, edit files there and take effect on a running server. `--hostname` (or
 `$SIDECAR_HOSTNAME`) refuses requests for any other host name. Over plain
 http, add `--no-hsts`.
 

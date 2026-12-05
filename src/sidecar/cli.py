@@ -12,24 +12,12 @@ import json
 import os
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from . import client, operations
+from . import client, config, operations
 from .document.check import errors
 from .errors import CheckFailed, SidecarError
-from .server.app import DEFAULT_SWEEP_INTERVAL_SECONDS, make_server
-from .server.store import LOCAL_TOKEN_FILE, Store
-
-LOCAL_DEFAULT_TTL_SECONDS = 24 * 3600
-
-
-def _local_data_dir() -> Path:
-    env = os.environ.get("SIDECAR_DATA")
-    if env:
-        return Path(env)
-    xdg = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-    return base / "sidecar" / "local"
+from .server.app import make_server
+from .server.store import Store
 
 
 def _print_problems(problems, stream=None) -> None:
@@ -43,26 +31,6 @@ def _summary(problems) -> str:
     if not problems:
         return "ok"
     return f"{n_errors} error(s), {n_warnings} warning(s)"
-
-
-def _read_local_token(server: str) -> str | None:
-    if urlsplit(server).hostname not in client.LOOPBACK:
-        return None
-    candidate = _local_data_dir() / LOCAL_TOKEN_FILE
-    if not candidate.is_file():
-        return None
-    token = candidate.read_text(encoding="utf-8").strip()
-    return token or None
-
-
-def _server_and_token(args) -> tuple[str, str]:
-    server = args.server or os.environ.get("SIDECAR_SERVER")
-    if not server:
-        raise SidecarError("no server", "pass --server or set SIDECAR_SERVER")
-    token = os.environ.get("SIDECAR_TOKEN") or _read_local_token(server)
-    if not token:
-        raise SidecarError("no token", "set SIDECAR_TOKEN (or run `sidecar serve --local`)")
-    return server, token
 
 
 def cmd_check(args) -> int:
@@ -173,7 +141,7 @@ def cmd_guide(args) -> int:
 
 
 def cmd_push(args) -> int:
-    server, token = _server_and_token(args)
+    server, token = operations.connection(args.server)
     ttl = operations.parse_duration(args.ttl) if args.ttl is not None else None
     meta, warnings = operations.push(
         args.document, server, token, args.repo, doc_id=args.id, ttl=ttl
@@ -187,14 +155,14 @@ def cmd_push(args) -> int:
 
 
 def cmd_pull(args) -> int:
-    server, token = _server_and_token(args)
+    server, token = operations.connection(args.server)
     meta = operations.pull(server, token, args.id, args.directory, args.rev)
     print(f"wrote {args.directory / operations.DOCUMENT_NAME} (rev {meta['rev']})")
     return 0
 
 
 def cmd_list(args) -> int:
-    server, token = _server_and_token(args)
+    server, token = operations.connection(args.server)
     for doc in operations.list_documents(server, token):
         label = f" [{doc['label']}]" if doc.get("label") else ""
         exp = f"\texpires {doc['expires_at']}" if doc.get("expires_at") else ""
@@ -206,10 +174,14 @@ def cmd_list(args) -> int:
 
 
 def cmd_unpublish(args) -> int:
-    server, token = _server_and_token(args)
+    server, token = operations.connection(args.server)
     operations.unpublish(server, token, args.id)
     print(f"removed {args.id}")
     return 0
+
+
+def _data_dir(args) -> Path:
+    return args.data or config.data_dir(args.local)
 
 
 def cmd_serve(args) -> int:
@@ -218,22 +190,15 @@ def cmd_serve(args) -> int:
         host = args.host or "127.0.0.1"
         if host not in client.LOOPBACK:
             raise SidecarError("--local binds to loopback only", "use 127.0.0.1, localhost or ::1")
-        data_dir = args.data or _local_data_dir()
         hsts = False
-        default_ttl = (
-            operations.parse_duration(args.default_ttl, allow_none=True)
-            if args.default_ttl is not None
-            else LOCAL_DEFAULT_TTL_SECONDS
-        )
     else:
         host = args.host or "0.0.0.0"  # noqa: S104
-        data_dir = args.data or Path(os.environ.get("SIDECAR_DATA", "data"))
         hsts = not args.no_hsts
-        default_ttl = (
-            operations.parse_duration(args.default_ttl, allow_none=True)
-            if args.default_ttl is not None
-            else None
-        )
+    if args.default_ttl is not None:
+        default_ttl = operations.parse_duration(args.default_ttl, allow_none=True)
+    else:
+        default_ttl = config.LOCAL_DEFAULT_TTL_SECONDS if local else None
+    data_dir = _data_dir(args)
     max_ttl = (
         operations.parse_duration(args.max_ttl, allow_none=True)
         if args.max_ttl is not None
@@ -267,8 +232,7 @@ def cmd_serve(args) -> int:
 
 
 def cmd_gc(args) -> int:
-    data_dir = _local_data_dir() if args.local else args.data
-    removed = Store(data_dir).sweep()
+    removed = Store(_data_dir(args)).sweep()
     for doc_id in removed:
         print(f"removed {doc_id}")
     print(f"swept {len(removed)} expired document(s)", file=sys.stderr)
@@ -276,7 +240,7 @@ def cmd_gc(args) -> int:
 
 
 def cmd_token(args) -> int:
-    store = Store(args.data)
+    store = Store(_data_dir(args))
     if args.action == "add":
         try:
             token = store.add_token(args.name, "read" if args.read_only else "write")
@@ -315,13 +279,13 @@ def build_parser() -> argparse.ArgumentParser:
     def server(p):
         p.add_argument("--server", help="base URL (default: $SIDECAR_SERVER)")
 
-    def data(p):
+    def data(p, local_help="the local server's data directory"):
         p.add_argument(
             "--data",
             type=Path,
-            default=Path(os.environ.get("SIDECAR_DATA", "data")),
             help="server data directory (default: $SIDECAR_DATA, else ./data)",
         )
+        p.add_argument("--local", action="store_true", help=local_help)
 
     p = sub.add_parser("check", help="check a document; fast without --resolve")
     document(p)
@@ -432,12 +396,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=cmd_unpublish)
 
     p = sub.add_parser("serve", help="run the server")
-    p.add_argument("--data", type=Path, help="server data directory")
-    p.add_argument(
-        "--local",
-        action="store_true",
-        help="loopback-only local server with auto-managed token and 24h default TTL",
-    )
+    data(p, "loopback-only local server with auto-managed token and 24h default TTL")
     p.add_argument("--host", help="bind address (default: 127.0.0.1 with --local, else 0.0.0.0)")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument(
@@ -456,14 +415,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--sweep-interval",
         type=float,
-        default=DEFAULT_SWEEP_INTERVAL_SECONDS,
+        default=config.DEFAULT_SWEEP_INTERVAL_SECONDS,
         help="seconds between expiry sweeps (0 disables automatic sweeping)",
     )
     p.set_defaults(run=cmd_serve)
 
     p = sub.add_parser("gc", help="sweep expired documents from a server data directory")
     data(p)
-    p.add_argument("--local", action="store_true", help="sweep the local server data directory")
     p.set_defaults(run=cmd_gc)
 
     p = sub.add_parser("token", help="manage agent tokens")
