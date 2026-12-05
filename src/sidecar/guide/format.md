@@ -48,8 +48,10 @@ code in each checkout that pulls the document.
 
 Text fields (`lede`, `parts[].text`, `md`, `notes[].text`) take a small
 markdown subset: `` `code` ``, `**bold**`, `*italic*`, `^2` for superscript,
-`[label](https://...)` for external https links, and (in `prose`) a blank line
-for a new paragraph. `title`, `caption`, and diagram labels are plain text.
+`[label](https://...)` for external https links, and in `prose` blocks: blank
+lines for paragraphs and `- ` / `1. ` lines for bulleted and numbered lists.
+Fenced code blocks, headings (`#`), and tables are not rendered (and warned by
+`sidecar check`). `title`, `caption`, and diagram labels are plain text.
 
 ## Panes
 

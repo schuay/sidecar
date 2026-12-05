@@ -107,6 +107,11 @@
 .sc-section h2 { font: 600 clamp(26px, 2.6vw, 34px)/1.15 var(--sc-serif); letter-spacing: -.012em; margin: 14px 0 22px; }
 .sc-prose p { margin: 0 0 14px; color: var(--sc-ink-2); font-size: 16.5px; overflow-wrap: anywhere; }
 .sc-prose p:last-child { margin-bottom: 0; }
+.sc-prose ul, .sc-prose ol { margin: 0 0 14px; padding-left: 24px; color: var(--sc-ink-2); font-size: 16.5px; }
+.sc-prose ul:last-child, .sc-prose ol:last-child { margin-bottom: 0; }
+.sc-prose li { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sc-prose li:last-child { margin-bottom: 0; }
+.sc-prose li::marker { color: var(--sc-muted); font-family: var(--sc-mono); font-size: 13.5px; }
 .sc-prose b { color: var(--sc-ink); font-weight: 600; }
 .sc-block { margin-top: 26px; }
 

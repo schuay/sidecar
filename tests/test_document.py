@@ -1390,6 +1390,51 @@ class ResolveTest(unittest.TestCase):
             self.assertIsNotNone(resolved)
             self.assertEqual(problems, [])
 
+    def test_unsupported_markdown_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            doc = {
+                "version": 1,
+                "title": "Markdown lints",
+                "lede": "Broken `code span and **unclosed",
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "S",
+                        "blocks": [
+                            {"type": "prose", "md": "```cpp\nint x;\n```"},
+                            {
+                                "type": "prose",
+                                "md": "### Heading\n\n| a | b |\n|---|---|\n| 1 | 2 |",
+                            },
+                            {
+                                "type": "prose",
+                                "md": "Supported list:\n1. **Item (`x`) with *em***\n2. Second",
+                            },
+                        ],
+                    }
+                ],
+            }
+            problems = check_source(doc, work)
+            warns = [(p.path, p.message) for p in problems if p.severity == "warning"]
+            self.assertIn(("lede", "unclosed backtick will render literally"), warns)
+            self.assertIn(("lede", "unmatched '**' will render literally"), warns)
+            self.assertIn(
+                ("sections[0].blocks[0].md", "fenced code blocks are not rendered in markdown"),
+                warns,
+            )
+            self.assertIn(
+                ("sections[0].blocks[1].md", "markdown headings are not rendered"),
+                warns,
+            )
+            self.assertIn(
+                ("sections[0].blocks[1].md", "markdown tables are not rendered"),
+                warns,
+            )
+            # Supported prose list with nested bold + code + italic produces zero warnings.
+            self.assertFalse(any(p.path == "sections[0].blocks[2].md" for p in problems))
+
 
 if __name__ == "__main__":
     unittest.main()

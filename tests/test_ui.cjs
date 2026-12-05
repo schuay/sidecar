@@ -388,7 +388,21 @@ test('inline markdown protects code spans and renders safe https links only', ()
   assert.strictEqual(
       ui.inline('**Seed (`d`)** and [`foo`](https://example.org)'),
       '<b>Seed (<code>d</code>)</b> and <a class="sc-link" href="https://example.org" target="_blank" rel="noopener noreferrer"><code>foo</code></a>');
+  // Nested italic inside bold works, and bare multiplication does not italicize.
+  assert.strictEqual(
+      ui.inline('**swap with `back()`, then sift up *or* down**; 2*i + 1 and 2*i + 2'),
+      '<b>swap with <code>back()</code>, then sift up <i>or</i> down</b>; 2*i + 1 and 2*i + 2');
   assert.ok(!ui.inline('[x](https://example.org/`y`)').includes('href="https://example.org/<code>'));
+
+  // paragraphs() renders ordered and bulleted markdown lists as <ol>/<ul>.
+  const {doc} = makeEnv();
+  const {paragraphs} = ui.createDom(doc);
+  const blocks = paragraphs('Intro:\n1. **One (`a`)**\n2. Two *em*\n\n- Bullet A\n- Bullet B');
+  assert.deepStrictEqual(blocks.map(b => b.tag), ['p', 'ol', 'ul']);
+  assert.strictEqual(blocks[1].children.length, 2);
+  assert.strictEqual(blocks[1].children[0].tag, 'li');
+  assert.ok(blocks[1].children[0].innerHTML.includes('<b>One (<code>a</code>)</b>'));
+  assert.strictEqual(blocks[2].children.length, 2);
 });
 
 test('syntax highlighting covers extended languages and hover token matching', () => {

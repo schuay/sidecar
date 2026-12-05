@@ -50,6 +50,12 @@ BUDGETS = {
 # Element ids of the page around the document.
 RESERVED_IDS = {"rail", "root"}
 _CAPTION_MD_RE = re.compile(r"`[^`]+`|\*\*[^*]+\*\*")
+_FENCE_RE = re.compile(r"(?m)^\s*```")
+_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+\S")
+_TABLE_SEP_RE = re.compile(r"(?m)^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+_LIST_LINE_RE = re.compile(r"(?m)^\s*(?:[-*]|\d+\.)\s+\S")
+_CODE_SPAN_RE = re.compile(r"`[^`]+`")
+_BOLD_SPAN_RE = re.compile(r"\*\*(?:[^*]|\*(?!\*))+\*\*")
 _MAGLEV_LINE_RE = re.compile(r"(?:\bφ[ᶠᴵ]|^\s*\d+:\s+\w+\s*\[n\d+|^\s*\d+:\s+JumpLoop\b)")
 _ASM_LINE_RE = re.compile(
     r"^\s*(?:0x(?:\u2026|[0-9a-fA-F]+)\s+)?[0-9a-fA-F]+\s+[0-9a-fA-F]{8}\s+[a-zA-Z]"
@@ -433,12 +439,50 @@ def _check_style(doc: dict) -> list[Problem]:
         if text.lstrip().upper().startswith("TODO"):
             warn(path, "placeholder text")
 
+    def markdown(path, text, *, allow_lists=False, context=""):
+        if _FENCE_RE.search(text):
+            warn(
+                path,
+                "fenced code blocks are not rendered in markdown",
+                "reference code via a source or capture pane instead",
+                context,
+            )
+            return
+        plain = _CODE_SPAN_RE.sub("", text)
+        if "`" in plain:
+            warn(path, "unclosed backtick will render literally", "balance code spans", context)
+        if _HEADING_RE.search(plain):
+            warn(
+                path,
+                "markdown headings are not rendered",
+                "use a section or figure title instead",
+                context,
+            )
+        if _TABLE_SEP_RE.search(plain):
+            warn(
+                path,
+                "markdown tables are not rendered",
+                "use prose, a list, or metrics instead",
+                context,
+            )
+        if not allow_lists and _LIST_LINE_RE.search(plain):
+            warn(
+                path,
+                "lists are only rendered in prose blocks",
+                "write inline text or move the list to a prose block",
+                context,
+            )
+        if "**" in _BOLD_SPAN_RE.sub("", plain):
+            warn(path, "unmatched '**' will render literally", "balance bold markers", context)
+
     diff = has_diff(doc.get("anchor") or {})
 
     placeholder("title", doc["title"])
     placeholder("lede", doc["lede"])
+    markdown("lede", doc["lede"])
     for i, part in enumerate(doc.get("parts", [])):
         budget(f"parts[{i}].text", part["text"], "part")
+        markdown(f"parts[{i}].text", part["text"])
     for i, section in enumerate(doc["sections"]):
         placeholder(f"sections[{i}].title", section["title"])
 
@@ -446,6 +490,7 @@ def _check_style(doc: dict) -> list[Problem]:
         kind = block["type"]
         if kind == "prose":
             placeholder(f"{path}.md", block["md"])
+            markdown(f"{path}.md", block["md"], allow_lists=True)
         elif kind == "figure":
             fig_ctx = f"#{block['id']}"
             caption = block.get("caption", "")
@@ -483,6 +528,7 @@ def _check_style(doc: dict) -> list[Problem]:
                 )
             for i, note in enumerate(notes):
                 budget(f"{path}.notes[{i}].text", note["text"], "note", fig_ctx)
+                markdown(f"{path}.notes[{i}].text", note["text"], context=fig_ctx)
                 if not note.get("anchors"):
                     warn(
                         f"{path}.notes[{i}]",
@@ -493,8 +539,12 @@ def _check_style(doc: dict) -> list[Problem]:
         elif kind == "risks":
             for i, item in enumerate(block["items"]):
                 budget(f"{path}.items[{i}].md", item["md"], "risk")
+                markdown(f"{path}.items[{i}].md", item["md"])
                 if "see" not in item:
                     warn(f"{path}.items[{i}]", "no evidence link", "set see to a figure id")
+        elif kind == "skim":
+            for i, item in enumerate(block["items"]):
+                markdown(f"{path}.items[{i}].md", item["md"])
     return problems
 
 

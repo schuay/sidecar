@@ -34,8 +34,8 @@
 
   function formatPlain(s) {
     return esc(s)
-        .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-        .replace(/\*([^*]+)\*/g, '<i>$1</i>')
+        .replace(/\*\*((?:[^*]|\*(?!\*))+)\*\*/g, '<b>$1</b>')
+        .replace(/(^|[^\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?!\*)/g, '$1<i>$2</i>')
         .replace(/\^(\d+)/g, '<sup>$1</sup>');
   }
 
@@ -109,8 +109,50 @@
       return el;
     }
 
+    const UL_RE = /^\s*[-*]\s+(.*)$/;
+    const OL_RE = /^\s*\d+\.\s+(.*)$/;
+
     function paragraphs(md) {
-      return String(md ?? '').split(/\n\n+/).map(p => h('p', {html: inline(p)}));
+      const out = [];
+      for (const block of String(md ?? '').split(/\n\n+/)) {
+        const lines = block.split('\n').filter(l => l.trim() !== '');
+        if (!lines.length) continue;
+        let i = 0;
+        while (i < lines.length) {
+          const isUl = UL_RE.test(lines[i]);
+          const isOl = !isUl && OL_RE.test(lines[i]);
+          if (isUl || isOl) {
+            const re = isUl ? UL_RE : OL_RE;
+            const items = [];
+            while (i < lines.length) {
+              const m = lines[i].match(re);
+              if (m) {
+                items.push(m[1]);
+                i++;
+              } else if (
+                items.length &&
+                /^\s+\S/.test(lines[i]) &&
+                !UL_RE.test(lines[i]) &&
+                !OL_RE.test(lines[i])
+              ) {
+                items[items.length - 1] += ` ${lines[i].trim()}`;
+                i++;
+              } else {
+                break;
+              }
+            }
+            out.push(h(isUl ? 'ul' : 'ol', {}, items.map(it => h('li', {html: inline(it)}))));
+          } else {
+            const para = [];
+            while (i < lines.length && !UL_RE.test(lines[i]) && !OL_RE.test(lines[i])) {
+              para.push(lines[i]);
+              i++;
+            }
+            out.push(h('p', {html: inline(para.join('\n'))}));
+          }
+        }
+      }
+      return out;
     }
 
     return {h, paragraphs};
