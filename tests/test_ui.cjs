@@ -371,6 +371,57 @@ test('reusable elements mount standalone without Walkthrough', () => {
   assert.strictEqual(ui.Block({type: 'unknown_future'}, {document: doc}), null);
 });
 
+test('inline markdown protects code spans and renders safe https links only', () => {
+  // Operators and superscripts inside backticks are never interpreted.
+  assert.strictEqual(
+      ui.inline('Check `int* a = *b; x^2` and **bold** *em* 2^50.'),
+      'Check <code>int* a = *b; x^2</code> and <b>bold</b> <i>em</i> 2<sup>50</sup>.');
+  // Safe https link renders with rel=noopener noreferrer; URLs with * or ^ stay intact.
+  const linked = ui.inline('See [the **spec**](https://example.org/a*b*c?x=1&y=2^3).');
+  assert.ok(linked.includes('href="https://example.org/a*b*c?x=1&amp;y=2^3"'), linked);
+  assert.ok(linked.includes('rel="noopener noreferrer"'), linked);
+  assert.ok(linked.includes('>the <b>spec</b></a>'), linked);
+  // Links inside backticks and non-https links do not become anchors.
+  const safe = ui.inline('`[x](https://example.org)` [bad](javascript:alert(1)) [http](http://example.org)');
+  assert.ok(!safe.includes('<a '), safe);
+});
+
+test('syntax highlighting covers extended languages and hover token matching', () => {
+  const {doc} = makeEnv();
+  // Python # comments, Rust/Go/TS/sh keywords, asm registers, IR SSA refs, Maglev def/use tagging.
+  assert.ok(ui.highlight('def foo(x): # note', 'py').includes('sc-tok-com'));
+  assert.ok(ui.highlight('fn bar(val: i32)', 'rs').includes('sc-tok-kw'));
+  assert.ok(ui.highlight('mov x0, x1 ; copy', 'asm').includes('data-tok="x0"'));
+  assert.ok(ui.highlight('%res = add i32 %a, %b', 'ir').includes('data-tok="%res"'));
+  assert.ok(ui.highlight('+added', 'diff').includes('sc-ansi-green'));
+  // Maglev node def `20:` and ref `n20` share `data-tok="n20"`; block `b4` tagged `b4`.
+  const defHtml = ui.highlight('  20: Load [n14]', 'maglev');
+  const useHtml = ui.highlight('  - n20 -> Jump b4', 'maglev');
+  assert.ok(defHtml.includes('data-tok="n20"'), defHtml);
+  assert.ok(useHtml.includes('data-tok="n20"'), useHtml);
+  assert.ok(useHtml.includes('data-tok="b4"'), useHtml);
+
+  // CodePane hover token matching highlights occurrences only when >= 2 exist.
+  const pane = ui.CodePane(sampleFigure().panes[1], {document: doc});
+  const inner = pane.querySelector('.sc-code-inner');
+  const code = pane.querySelector('.sc-code');
+  const tokA = doc.createElement('span'); tokA.setAttribute('data-tok', 'n20');
+  const tokB = doc.createElement('span'); tokB.setAttribute('data-tok', 'n20');
+  const tokSolo = doc.createElement('span'); tokSolo.setAttribute('data-tok', 'onlyOnce');
+  inner.append(tokA, tokB, tokSolo);
+
+  code.dispatch('mouseover', {target: tokSolo});
+  assert.ok(!tokSolo.has('sc-tok-match'));
+
+  code.dispatch('mouseover', {target: tokA});
+  assert.ok(tokA.has('sc-tok-match'));
+  assert.ok(tokB.has('sc-tok-match'));
+
+  code.dispatch('mouseleave');
+  assert.ok(!tokA.has('sc-tok-match'));
+  assert.ok(!tokB.has('sc-tok-match'));
+});
+
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {
   const pagePy = fs.readFileSync(path.join(__dirname, '../src/sidecar/page.py'), 'utf8');
   const match = pagePy.match(/UI_JS_FILES\s*=\s*\(([\s\S]*?)\)/);
@@ -631,7 +682,7 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
 
   const rowHtml = root.querySelector('.sc-row .sc-tx').innerHTML;
   assert.ok(!rowHtml.includes('<script>'), rowHtml);
-  assert.ok(rowHtml.includes('&lt;script&gt;'), rowHtml);
+  assert.ok(rowHtml.replace(/<span[^>]*>|<\/span>/g, '').includes('&lt;script&gt;'), rowHtml);
 
   assert.strictEqual(root.querySelector('.sc-role').className, 'sc-role');
   assert.strictEqual(root.querySelector('.sc-row').className, 'sc-row t-ctx');

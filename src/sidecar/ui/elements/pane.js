@@ -79,6 +79,32 @@
       }
     });
     const code = h('div', {class: 'sc-code'}, inner);
+
+    // Highlight every occurrence of the hovered token within this pane when it
+    // appears at least twice (e.g. an SSA ref and its definition, or a variable
+    // across statements).
+    let activeTok = null;
+    let matchedEls = [];
+    function clearTok() {
+      for (const el of matchedEls) el.classList.remove('sc-tok-match');
+      matchedEls = [];
+      activeTok = null;
+    }
+    code.addEventListener('mouseover', e => {
+      const el = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('[data-tok]') : null;
+      const tok = el ? el.dataset.tok : null;
+      if (tok === activeTok) return;
+      clearTok();
+      if (!tok) return;
+      const hits = [...inner.querySelectorAll('[data-tok]')].filter(n => n.dataset.tok === tok);
+      if (hits.length < 2) return;
+      activeTok = tok;
+      matchedEls = hits;
+      for (const n of hits) n.classList.add('sc-tok-match');
+    });
+    code.addEventListener('mouseleave', clearTok);
+
     return h('div', {class: allNew ? 'sc-pane all-new' : 'sc-pane'}, head, code,
              pane.command && h('div', {class: 'sc-cmd', title: pane.command}, pane.command));
   }

@@ -89,6 +89,15 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         else:
             ids[value] = path
 
+    captures = doc.get("captures", {}) if not resolved else {}
+
+    def has_command_capture(pane: dict) -> bool:
+        if pane["kind"] != "capture":
+            return False
+        if resolved:
+            return bool(pane.get("command"))
+        return bool(captures.get(pane["file"], {}).get("command"))
+
     for i, section in enumerate(doc["sections"]):
         claim(section["id"], f"sections[{i}].id")
     blocks = list(walk_blocks(doc))
@@ -96,7 +105,7 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         if block["type"] == "figure":
             claim(block["id"], f"{path}.id")
             figure_has_capture[block["id"]] = any(
-                pane["kind"] == "capture" for pane in block["panes"]
+                has_command_capture(pane) for pane in block["panes"]
             )
 
     def target(value, path) -> bool:
@@ -136,8 +145,8 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
     def unverified(path: str) -> None:
         error(
             path,
-            "verified requires an anchor in a capture pane, or 'see' naming a figure with one",
-            "show the run that backs the claim, or use 'unverified' / 'review'",
+            "verified requires an anchor in a command-backed capture pane, or 'see' naming a figure with one",
+            "show the run that backs the claim (with 'command'), or use 'unverified' / 'review'",
         )
 
     rows = 0
@@ -211,7 +220,7 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                     )
                     bad_pane = True
                 else:
-                    if panes[note_anchor["pane"]]["kind"] == "capture":
+                    if has_command_capture(panes[note_anchor["pane"]]):
                         has_capture_anchor = True
                     if resolved and note_anchor["start"] > note_anchor["end"]:
                         error(where, "start is after end")

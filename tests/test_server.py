@@ -69,6 +69,7 @@ def payload(patchset=1, ttl=None):
         "kind": "capture",
         "lang": "",
         "path": "captures/out.txt",
+        "command": "d8 test.js",
         "segments": [{"start": 1, "end": 1, "rows": [{"n": 1, "t": "ctx", "text": "hello"}]}],
     }
     figure = {
@@ -628,6 +629,10 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(response.status, 422, path)
             details = json.loads(data)["details"]
             self.assertTrue(any(d["path"] == path for d in details), (path, details))
+        # A verified note anchored only to a capture without a command is refused.
+        no_cmd = payload()
+        figure(no_cmd)["panes"][1].pop("command")
+        self.assertEqual(self.create(no_cmd)[0].status, 422)
         self.assertEqual(self.create("{not json")[0].status, 400)
         self.assertEqual(self.create("[" * 100000)[0].status, 400)
         self.assertEqual(self.store.list(), [])

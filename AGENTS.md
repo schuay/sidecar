@@ -66,6 +66,9 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
 
 ## Rules
 
+- Every change must clear a high complexity/payoff bar and preserve or improve
+  the architecture (refactor first when a feature would otherwise bend the
+  design).
 - Standard library only at runtime, in the client and the server. A new
   dependency needs a reason that outweighs installing nothing in the image.
 - The viewer has no dependencies and no build step.

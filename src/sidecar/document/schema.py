@@ -25,7 +25,7 @@ DOC_ID_RE = re.compile(r"^[a-z0-9]{8,24}$")
 ROLES = ("core", "support", "mechanical", "test")
 STATUSES = ("verified", "unverified", "review")
 LEVELS = ("high", "medium", "low")
-LANGS = ("", "cpp", "js", "maglev")
+LANGS = ("", "cpp", "js", "ts", "py", "rs", "go", "sh", "asm", "maglev", "ir", "diff")
 MAX_INT = 10**9 - 1
 # Terminal colors a capture may show, and the weights; see ansi.py.
 ANSI_COLORS = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")

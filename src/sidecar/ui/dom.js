@@ -28,12 +28,44 @@
     return String(s ?? '').replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
   }
 
-  function inline(md) {
-    return esc(md)
-        .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
+  function escAttr(s) {
+    return esc(s).replace(/"/g, '&quot;');
+  }
+
+  function formatPlain(s) {
+    return esc(s)
         .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
         .replace(/\*([^*]+)\*/g, '<i>$1</i>')
         .replace(/\^(\d+)/g, '<sup>$1</sup>');
+  }
+
+  function inlineSegment(s) {
+    let out = '';
+    let last = 0;
+    const re = /\[([^\]\n]+)\]\((https:\/\/[^\s"'<>\\)]+)\)/g;
+    let m;
+    while ((m = re.exec(s))) {
+      out += formatPlain(s.slice(last, m.index));
+      out += `<a class="sc-link" href="${escAttr(m[2])}" target="_blank" rel="noopener noreferrer">${formatPlain(m[1])}</a>`;
+      last = re.lastIndex;
+    }
+    return out + formatPlain(s.slice(last));
+  }
+
+  // Inline markdown: code spans are protected first so *, **, ^, and links
+  // inside backticks are never interpreted.
+  function inline(md) {
+    const text = String(md ?? '');
+    let out = '';
+    let last = 0;
+    const re = /`([^`]+)`/g;
+    let m;
+    while ((m = re.exec(text))) {
+      out += inlineSegment(text.slice(last, m.index));
+      out += `<code>${esc(m[1])}</code>`;
+      last = re.lastIndex;
+    }
+    return out + inlineSegment(text.slice(last));
   }
 
   function pathParts(path) {

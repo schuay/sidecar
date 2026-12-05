@@ -28,12 +28,34 @@ from .schema import has_diff, walk_panes
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 LANG_BY_SUFFIX = {
+    ".c": "cpp",
     ".cc": "cpp",
     ".cpp": "cpp",
+    ".cxx": "cpp",
     ".h": "cpp",
+    ".hh": "cpp",
+    ".hpp": "cpp",
     ".js": "js",
     ".mjs": "js",
+    ".cjs": "js",
+    ".ts": "ts",
+    ".tsx": "ts",
+    ".mts": "ts",
+    ".py": "py",
+    ".rs": "rs",
+    ".go": "go",
+    ".sh": "sh",
+    ".bash": "sh",
+    ".zsh": "sh",
+    ".s": "asm",
+    ".S": "asm",
+    ".asm": "asm",
     ".graph": "maglev",
+    ".ll": "ir",
+    ".ir": "ir",
+    ".mlir": "ir",
+    ".diff": "diff",
+    ".patch": "diff",
 }
 # Soft warning threshold for total rendered lines in a single pane.
 PANE_LINE_BUDGET = 80

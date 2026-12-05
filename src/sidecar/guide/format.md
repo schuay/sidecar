@@ -47,7 +47,8 @@ code in each checkout that pulls the document.
 
 Text fields (`lede`, `parts[].text`, `md`, `notes[].text`) take a small
 markdown subset: `` `code` ``, `**bold**`, `*italic*`, `^2` for superscript,
-and (in `prose`) a blank line for a new paragraph.
+`[label](https://...)` for external https links, and (in `prose`) a blank line
+for a new paragraph.
 
 ## Panes
 
@@ -56,8 +57,8 @@ and (in `prose`) a blank line for a new paragraph.
 | `source` | Relative `path` (no `..`). Reads from git at `rev` or `anchor.commit`, or from disk under `anchor.root` when no commit is set. With a diff, added lines are marked and `"removed": true` also shows removed lines. Optional `rev` overrides the git revision for one pane. |
 | `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. How the file was made is in the document's `captures`. Terminal colors in the file are shown; landmarks match the text without them. |
 
-Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `maglev`;
-default from the file suffix).
+Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `ts`, `py`,
+`rs`, `go`, `sh`, `asm`, `maglev`, `ir`, `diff`; default from the file suffix).
 
 `ranges` is a list of up to 12 `[start, end]` pairs, or `[start]` for a
 single line. Each end is a landmark (matched within a single line; newlines

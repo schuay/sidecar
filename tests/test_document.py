@@ -281,14 +281,19 @@ class ReferenceTest(unittest.TestCase):
             found = problems_at(check_source(doc, base))
             self.assertIn("capture pane", found["sections[0].blocks[0].notes[0].status"].message)
 
-            # Figure note verified anchoring a capture pane (plus a source pane) -> valid.
+            # Figure note verified anchoring a hand-written {} capture (no command) -> error.
             cap_pane = {"kind": "capture", "file": "captures/run.txt", "ranges": [[1, 1]]}
             doc = document("abc")
-            doc["captures"] = {"captures/run.txt": {"command": ["d8", "run.js"]}}
+            doc["captures"] = {"captures/run.txt": {}}
             fig = doc["sections"][0]["blocks"][0]
             fig["panes"].append(cap_pane)
             fig["notes"][0]["status"] = "verified"
             fig["notes"][0]["anchors"].append({"pane": 2, "from": 1})
+            found = problems_at(check_source(doc, base))
+            self.assertIn("capture pane", found["sections[0].blocks[0].notes[0].status"].message)
+
+            # Figure note verified anchoring a command-backed capture pane -> valid.
+            doc["captures"] = {"captures/run.txt": {"command": ["d8", "run.js"]}}
             self.assertEqual(errors(check_source(doc, base)), [])
 
             # Risk verified without `see` -> error.
