@@ -15,6 +15,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, isExternalHttps, PathLabel}) => {
 
   const VALID_ROLES = new Set(['core', 'support', 'mechanical', 'test']);
+  const FOLD_THRESHOLD = 10;
+  const FOLD_VISIBLE = 8;
 
   function ChangeMap(files, context) {
     if (!Array.isArray(files) || !files.length) return null;
@@ -26,8 +28,18 @@
     const scale = Math.sqrt(Math.max(1, ...files.map(f => (f.added || 0) + (f.removed || 0))));
     const width = n => `${(Math.sqrt(n || 0) / scale * 100).toFixed(1)}%`;
 
+    const shouldFold = files.length > FOLD_THRESHOLD;
+    let shownCount = 0;
+    let hiddenCount = 0;
+
     const rows = files.map(f => {
       const role = VALID_ROLES.has(f.role) ? f.role : '';
+      let extra = false;
+      if (shouldFold) {
+        if (role === 'core' || shownCount < FOLD_VISIBLE) shownCount++;
+        else { extra = true; hiddenCount++; }
+      }
+      const extraCls = extra ? ' sc-file-extra' : '';
       const children = [
         h('span', {class: role ? `sc-role ${role}` : 'sc-role'}, h('i'), role),
         PathLabel(f.path, ctx),
@@ -49,26 +61,42 @@
         };
         return h('button', {
           type: 'button',
-          class: 'sc-file sc-file-btn',
+          class: `sc-file sc-file-btn${extraCls}`,
           onclick: () => onOpenLocation(loc),
         }, children);
       }
       if (isExternalHttps(f.link)) {
         return h('a', {
-          class: 'sc-file',
+          class: `sc-file${extraCls}`,
           href: f.link,
           target: '_blank',
           rel: 'noopener noreferrer',
         }, children);
       }
-      return h('div', {class: 'sc-file'}, children);
+      return h('div', {class: `sc-file${extraCls}`}, children);
     });
 
-    return h('div', {class: 'sc-map'},
+    const map = h('div', {class: hiddenCount ? 'sc-map folded' : 'sc-map'},
         h('div', {class: 'sc-map-head'},
             h('b', {}, 'Change map'),
             h('span', {}, `${files.length} files  +${added} −${removed}`)),
         rows);
+
+    if (hiddenCount) {
+      const more = h('button', {
+        type: 'button',
+        class: 'sc-map-more',
+        onclick: () => {
+          const expanded = !map.classList.contains('folded');
+          map.classList.toggle('folded', expanded);
+          more.textContent = expanded
+              ? `Show all ${files.length} files (${hiddenCount} hidden)`
+              : 'Show fewer files';
+        },
+      }, `Show all ${files.length} files (${hiddenCount} hidden)`);
+      map.append(more);
+    }
+    return map;
   }
 
   return {ChangeMap};

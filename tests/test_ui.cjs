@@ -33,7 +33,7 @@ class El {
       add: c => { if (!self.has(c)) self.className = `${self.className} ${c}`.trim(); },
       remove: c => { self.className = self.className.split(/\s+/).filter(x => x !== c).join(' '); },
       contains: c => self.has(c),
-      toggle: (c, on) => (on ? self.classList.add(c) : self.classList.remove(c)),
+      toggle: (c, on) => ((on === undefined ? !self.has(c) : on) ? self.classList.add(c) : self.classList.remove(c)),
     };
   }
   has(c) { return this.className.split(/\s+/).includes(c); }
@@ -420,6 +420,68 @@ test('syntax highlighting covers extended languages and hover token matching', (
   code.dispatch('mouseleave');
   assert.ok(!tokA.has('sc-tok-match'));
   assert.ok(!tokB.has('sc-tok-match'));
+});
+
+test('Phase 2: path shortening, ChangeMap folding, expandable command, overlapping notes, stack links', () => {
+  const {doc} = makeEnv();
+
+  // shortDir collapses middle segments only when >= 3 directory levels deep.
+  assert.strictEqual(ui.shortDir('src/maglev/'), 'src/maglev/');
+  assert.strictEqual(ui.shortDir('src/sidecar/ui/elements/'), 'src/\u2026/elements/');
+
+  // ChangeMap folds when > 10 files, keeping core files visible.
+  const manyFiles = Array.from({length: 12}, (_, i) => ({
+    path: `src/f${i}.cc`, added: 1, removed: 0, role: i === 11 ? 'core' : 'mechanical', note: `n${i}`,
+  }));
+  const map = ui.ChangeMap(manyFiles, {document: doc});
+  assert.ok(map.has('folded'));
+  const fileEls = map.querySelectorAll('.sc-file');
+  assert.ok(!fileEls[11].has('sc-file-extra'), 'core file should stay visible when folded');
+  const moreBtn = map.querySelector('.sc-map-more');
+  assert.ok(moreBtn);
+  moreBtn.dispatch('click');
+  assert.ok(!map.has('folded'));
+
+  // Command footer toggles expanded class on click and copy button stops propagation.
+  const pane = ui.CodePane(sampleFigure().panes[1], {document: doc});
+  const cmd = pane.querySelector('.sc-cmd');
+  cmd.dispatch('click');
+  assert.ok(cmd.has('expanded'));
+  let stopped = false;
+  pane.querySelector('.sc-cmd-copy').dispatch('click', {stopPropagation: () => { stopped = true; }});
+  assert.strictEqual(stopped, true);
+
+  // Overlapping notes on the same line attach multiple badges and allow direct + cycling pin.
+  const overlapFig = sampleFigure();
+  overlapFig.notes.push({
+    text: 'Second note on line 2.',
+    anchors: [{pane: 0, start: 2, end: 2}],
+  });
+  const fig = ui.Figure(overlapFig, {document: doc});
+  const row2 = fig.element.querySelector('.sc-row[data-n="2"]');
+  const badges = row2.querySelectorAll('.sc-badge');
+  assert.strictEqual(badges.length, 2);
+  assert.ok(row2.querySelector('.sc-mk').has('multi'));
+  // Click badge 2 directly -> pins note 1.
+  fig.element.querySelector('.sc-panes').dispatch('click', {target: badges[1]});
+  assert.ok(fig.element.querySelectorAll('.sc-note')[1].has('pinned'));
+  // Click row again -> cycles past last note to unpin, then pins note 0, then note 1.
+  fig.element.querySelector('.sc-panes').dispatch('click', {target: row2});
+  assert.ok(!fig.element.querySelectorAll('.sc-note')[1].has('pinned'));
+  fig.element.querySelector('.sc-panes').dispatch('click', {target: row2});
+  assert.ok(fig.element.querySelectorAll('.sc-note')[0].has('pinned'));
+  fig.element.querySelector('.sc-panes').dispatch('click', {target: row2});
+  assert.ok(fig.element.querySelectorAll('.sc-note')[1].has('pinned'));
+  fig.destroy();
+
+  // Stacked figure draws vertical left-gutter SVG connectors when a note spans panes.
+  const stackFig = sampleFigure();
+  stackFig.layout = 'stack';
+  const sfig = ui.Figure(stackFig, {document: doc});
+  sfig.element.querySelector('.sc-note').dispatch('click');
+  assert.ok(sfig.element.querySelectorAll('svg.sc-links path').length >= 2);
+  assert.strictEqual(sfig.element.querySelectorAll('svg.sc-links circle').length, 2);
+  sfig.destroy();
 });
 
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {

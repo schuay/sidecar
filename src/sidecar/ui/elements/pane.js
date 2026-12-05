@@ -12,7 +12,7 @@
   const api = factory(deps);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else Object.assign(global.SidecarUI, api);
-})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, isExternalHttps, pathParts, highlight}) => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, isExternalHttps, pathParts, shortDir, highlight}) => {
 
   const VALID_ROW_TYPES = new Set(['ctx', 'add', 'del']);
 
@@ -61,7 +61,7 @@
     const head = h('div', {class: 'sc-pane-head'},
         pane.label && h('span', {class: 'sc-label'}, pane.label),
         h('span', {class: 'sc-where', title: pane.path},
-          h('bdi', {dir: 'ltr'}, dir, h('b', {}, base), rangeSuffix)),
+          shortDir(dir), h('b', {}, base), rangeSuffix),
         sourceAction);
 
     const inner = h('div', {class: 'sc-code-inner'});
@@ -105,8 +105,32 @@
     });
     code.addEventListener('mouseleave', clearTok);
 
-    return h('div', {class: allNew ? 'sc-pane all-new' : 'sc-pane'}, head, code,
-             pane.command && h('div', {class: 'sc-cmd', title: pane.command}, pane.command));
+    let cmdBar = null;
+    if (pane.command) {
+      const cmdText = h('span', {class: 'sc-cmd-text', title: pane.command}, pane.command);
+      const copyBtn = h('button', {
+        type: 'button',
+        class: 'sc-cmd-copy',
+        'aria-label': 'Copy command',
+        onclick: e => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          const clip = typeof navigator !== 'undefined' && navigator.clipboard;
+          if (clip && typeof clip.writeText === 'function') {
+            clip.writeText(pane.command).catch(() => {});
+          }
+          copyBtn.textContent = 'Copied';
+          if (typeof setTimeout === 'function') {
+            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
+          }
+        },
+      }, 'Copy');
+      cmdBar = h('div', {
+        class: 'sc-cmd',
+        onclick: () => cmdBar.classList.toggle('expanded', !cmdBar.classList.contains('expanded')),
+      }, cmdText, copyBtn);
+    }
+
+    return h('div', {class: allNew ? 'sc-pane all-new' : 'sc-pane'}, head, code, cmdBar);
   }
 
   return {CodePane};

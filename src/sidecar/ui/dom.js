@@ -74,6 +74,14 @@
     return [text.slice(0, i + 1), text.slice(i + 1)];
   }
 
+  // Collapse middle segments of deep directories (e.g. a/b/c/d/ -> a/…/d/)
+  // so narrow headers keep the filename readable without mid-word clipping.
+  function shortDir(dir) {
+    const parts = String(dir ?? '').split('/').filter(Boolean);
+    if (parts.length <= 2) return dir;
+    return `${parts[0]}/\u2026/${parts[parts.length - 1]}/`;
+  }
+
   function createDom(ownerDoc) {
     function h(tag, attrs, ...children) {
       const el = ownerDoc.createElement(tag);
@@ -126,5 +134,5 @@
     };
   }
 
-  return {isSafeHref, isExternalHttps, esc, inline, pathParts, createDom, createContext};
+  return {isSafeHref, isExternalHttps, esc, inline, pathParts, shortDir, createDom, createContext};
 });

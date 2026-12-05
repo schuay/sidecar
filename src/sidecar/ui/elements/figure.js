@@ -63,21 +63,34 @@
 
     for (let i = 0; i + 1 < boxes.length; i++) {
       const a = boxes[i], b = boxes[i + 1];
-      if (a.pane === b.pane || b.left < a.right) continue;
-      const gap = b.left - a.right;
-      if (b.pane - a.pane === 1) {
-        const mid = a.right + gap / 2;
-        add(`M${a.right},${a.y} C${mid},${a.y} ${mid},${b.y} ${b.left},${b.y}`);
+      if (a.pane === b.pane) continue;
+      if (b.left >= a.right) {
+        const gap = b.left - a.right;
+        if (b.pane - a.pane === 1) {
+          const mid = a.right + gap / 2;
+          add(`M${a.right},${a.y} C${mid},${a.y} ${mid},${b.y} ${b.left},${b.y}`);
+        } else {
+          const g = 15, r = 9;
+          const x1 = a.right + g, x2 = b.left - g;
+          const low = Math.max(a.bottom, b.bottom) + 9;
+          add(`M${a.right},${a.y} H${x1 - r} Q${x1},${a.y} ${x1},${a.y + r} V${low - r} ` +
+              `Q${x1},${low} ${x1 + r},${low} H${x2 - r} Q${x2},${low} ${x2},${low - r} ` +
+              `V${b.y + r} Q${x2},${b.y} ${x2 + r},${b.y} H${b.left}`);
+        }
+        dot(a.right, a.y);
+        dot(b.left, b.y);
       } else {
-        const g = 15, r = 9;
-        const x1 = a.right + g, x2 = b.left - g;
-        const low = Math.max(a.bottom, b.bottom) + 9;
-        add(`M${a.right},${a.y} H${x1 - r} Q${x1},${a.y} ${x1},${a.y + r} V${low - r} ` +
-            `Q${x1},${low} ${x1 + r},${low} H${x2 - r} Q${x2},${low} ${x2},${low - r} ` +
-            `V${b.y + r} Q${x2},${b.y} ${x2 + r},${b.y} H${b.left}`);
+        // Stacked vertically (layout 'stack' or responsive single-column):
+        // route a bracket cleanly along the left gutter.
+        const x = Math.min(a.left, b.left) - 14;
+        const dy = b.y - a.y;
+        const dir = dy >= 0 ? 1 : -1;
+        const r = Math.min(8, Math.abs(dy) / 2);
+        add(`M${a.left},${a.y} H${x + r} Q${x},${a.y} ${x},${a.y + r * dir} ` +
+            `V${b.y - r * dir} Q${x},${b.y} ${x + r},${b.y} H${b.left}`);
+        dot(a.left, a.y);
+        dot(b.left, b.y);
       }
-      dot(a.right, a.y);
-      dot(b.left, b.y);
     }
   }
 
@@ -106,6 +119,7 @@
     const state = {hover: null, pinned: null};
     const notes = Array.isArray(fig.notes) ? fig.notes : [];
     const rowsOf = notes.map(() => []);
+    const rowNotes = new WeakMap();
 
     notes.forEach((note, i) => {
       const color = `var(--sc-n${i % NOTE_COLORS + 1})`;
@@ -118,16 +132,28 @@
           const n = Number(row.dataset.n);
           if (!(n >= anchor.start && n <= anchor.end)) continue;
           group.push(row);
-          if (!row.classList.contains('anch')) {
+          let list = rowNotes.get(row);
+          if (!list) {
+            list = [];
+            rowNotes.set(row, list);
             row.classList.add('anch');
             row.style.setProperty('--sc-c', color);
             row.dataset.note = i;
           }
+          if (!list.includes(i)) {
+            list.push(i);
+            row.dataset.notes = list.join(',');
+          }
         }
-        if (group.length && !group[0].querySelector('.sc-badge')) {
-          const badge = h('span', {class: 'sc-badge'}, i + 1);
-          badge.style.setProperty('--sc-c', color);
-          group[0].querySelector('.sc-mk').append(badge);
+        if (group.length) {
+          const mk = group[0].querySelector('.sc-mk');
+          const already = [...mk.querySelectorAll('.sc-badge')].some(b => Number(b.dataset.note) === i);
+          if (!already) {
+            const badge = h('span', {class: 'sc-badge', 'data-note': i}, i + 1);
+            badge.style.setProperty('--sc-c', color);
+            mk.append(badge);
+            if (mk.querySelectorAll('.sc-badge').length > 1) mk.classList.add('multi');
+          }
         }
         rowsOf[i].push({pane: anchor.pane, rows: group});
       }
@@ -214,16 +240,34 @@
     panes.addEventListener('mouseover', e => {
       // In a stack, notes sit inside the panes container and handle their own hover.
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('.sc-note')) return;
+      const badge = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('.sc-row .sc-badge[data-note]') : null;
+      if (badge) {
+        const i = Number(badge.dataset.note);
+        if (i !== state.hover) { state.hover = i; update(); }
+        return;
+      }
       const row = e.target && typeof e.target.closest === 'function'
           ? e.target.closest('.sc-row.anch') : null;
-      const i = row ? Number(row.dataset.note) : null;
+      const list = row ? rowNotes.get(row) : null;
+      const i = list ? (list.includes(state.pinned) ? state.pinned : list[0]) : null;
       if (i !== state.hover) { state.hover = i; update(); }
     });
     panes.addEventListener('mouseleave', () => { state.hover = null; update(); });
     panes.addEventListener('click', e => {
+      const badge = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('.sc-row .sc-badge[data-note]') : null;
+      if (badge) { pin(Number(badge.dataset.note)); return; }
       const row = e.target && typeof e.target.closest === 'function'
           ? e.target.closest('.sc-row.anch') : null;
-      if (row) pin(Number(row.dataset.note));
+      if (!row) return;
+      const list = rowNotes.get(row);
+      if (!list || !list.length) return;
+      if (list.length === 1) { pin(list[0]); return; }
+      const pos = list.indexOf(state.pinned);
+      if (pos === -1) pin(list[0]);
+      else if (pos + 1 < list.length) pin(list[pos + 1]);
+      else unpin();
     });
     for (const pane of paneEls) {
       pane.querySelector('.sc-code').addEventListener('scroll', () => {
