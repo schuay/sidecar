@@ -18,6 +18,7 @@ from sidecar.document import schema, text
 from sidecar.document.check import BUDGETS, check_repo, check_source, errors
 from sidecar.document.resolve import ResolveError, resolve
 from sidecar.document.schema import RESOLVED, SOURCE, json_schema, validate
+from sidecar.errors import SidecarError
 
 
 def problems_at(problems, severity="error"):
@@ -787,7 +788,7 @@ class ResolveTest(unittest.TestCase):
                 ],
             }
             self.assertIn("sample 42", text.render(resolved_future))
-            with self.assertRaisesRegex(ValueError, "unsupported walkthrough version"):
+            with self.assertRaisesRegex(SidecarError, "unsupported walkthrough version"):
                 text.render({**resolved, "version": 2})
 
     def test_stale_role_entries_warn(self):

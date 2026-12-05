@@ -1,8 +1,8 @@
 # Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
-"""Plain-text rendering of a resolved walkthrough, for reviewing one without
-a browser and as the schema-independence test."""
+"""Plain-text rendering of a resolved walkthrough, for reading one without a
+browser."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def render(
     counts per pane."""
     version = resolved.get("version")
     if version is not None and version != SCHEMA_VERSION:
-        raise ValueError(f"unsupported walkthrough version: {version}")
+        raise SidecarError(f"unsupported walkthrough version: {version}")
     if section and figure:
         raise SidecarError("cannot pass both --section and --figure")
     if summary:
@@ -142,7 +142,7 @@ def _blocks(blocks: list, out: list[str], code: bool, indent: str) -> None:
             out.append("")
             for item in block["items"]:
                 out.append(f"{indent}skim {item['path']}: {item['md']}")
-        # Unknown block types are ignored for forward compatibility (D3).
+        # Unknown block types are skipped: consumers ignore what they do not know.
 
 
 def _figure(block: dict, out: list[str], code: bool, indent: str) -> None:

@@ -254,6 +254,8 @@ class SourceContext:
         return self._edits[path]
 
     def numstat(self) -> list[dict]:
+        """Return changed files with line counts. Unlike `edits`, without -w:
+        a file whose change is whitespace only is still part of the change."""
         if not self.has_diff or not self.commit_sha:
             return []
         repo = self._require_repo("anchor.root")
