@@ -9,22 +9,10 @@ from __future__ import annotations
 import re
 
 from ..errors import SidecarError
-from .schema import SCHEMA_VERSION
+from .schema import SCHEMA_VERSION, walk_blocks
 
 MARKS = {"add": "+", "del": "-", "ctx": " "}
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-
-
-def _find_figure(blocks: list, target_id: str) -> dict | None:
-    for block in blocks:
-        kind = block.get("type")
-        if kind == "figure" and block.get("id") == target_id:
-            return block
-        if kind == "aside":
-            found = _find_figure(block.get("blocks", []), target_id)
-            if found is not None:
-                return found
-    return None
 
 
 def _render_summary(resolved: dict) -> str:
@@ -87,11 +75,10 @@ def render(
             raise SidecarError("cannot combine --summary with --section or --figure")
         return _render_summary(resolved)
     if figure:
-        for sec in resolved["sections"]:
-            found = _find_figure(sec["blocks"], figure)
-            if found is not None:
+        for _, block in walk_blocks(resolved):
+            if block["type"] == "figure" and block["id"] == figure:
                 out: list[str] = []
-                _figure(found, out, code, "")
+                _figure(block, out, code, "")
                 return CONTROL_RE.sub("?", "\n".join(out)) + "\n"
         raise SidecarError(f"no figure with id {figure!r}")
     if section:

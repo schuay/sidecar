@@ -19,7 +19,7 @@ import difflib
 import itertools
 from pathlib import Path
 
-from .resolve import ResolveError, capture_path, diagnose, iter_panes
+from .resolve import ResolveError, capture_path, diagnose
 from .schema import (
     MAX_CAPTURE_BYTES,
     MAX_CAPTURES,
@@ -29,7 +29,10 @@ from .schema import (
     SOURCE,
     STORED,
     Problem,
+    has_diff,
     validate,
+    walk_blocks,
+    walk_panes,
 )
 
 # Verbosity budgets, in characters or counts. Exceeding one is a warning:
@@ -54,23 +57,9 @@ def _at(prefix: str, path: str) -> str:
     return f"{prefix}.{path}" if prefix else path
 
 
-def walk_blocks(doc: dict):
-    """Yield (path, block) for every block, including those in asides."""
-
-    def walk(blocks, path):
-        for i, block in enumerate(blocks):
-            where = f"{path}[{i}]"
-            yield where, block
-            if block["type"] == "aside":
-                yield from walk(block["blocks"], f"{where}.blocks")
-
-    for i, section in enumerate(doc["sections"]):
-        yield from walk(section["blocks"], f"sections[{i}].blocks")
-
-
 def capture_names(doc: dict) -> set[str]:
     """Return the capture files a valid source document references."""
-    return {pane["file"] for _, pane in iter_panes(doc) if pane["kind"] == "capture"}
+    return {pane["file"] for _, pane in walk_panes(doc) if pane["kind"] == "capture"}
 
 
 def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Problem]:
@@ -212,7 +201,7 @@ def check_shape(spec, doc, resolved: bool, prefix: str = "") -> list[Problem]:
 def _check_captures(doc: dict, base: Path) -> list[Problem]:
     problems = []
     names = set()
-    for path, pane in iter_panes(doc):
+    for path, pane in walk_panes(doc):
         if pane["kind"] != "capture":
             continue
         name, where = pane["file"], f"{path}.file"
@@ -265,8 +254,7 @@ def _check_style(doc: dict) -> list[Problem]:
         if text.lstrip().upper().startswith("TODO"):
             warn(path, "placeholder text")
 
-    anchor = doc.get("anchor") or {}
-    has_diff = bool(anchor.get("commit") and (anchor.get("base") or anchor.get("gerrit")))
+    diff = has_diff(doc.get("anchor") or {})
 
     placeholder("title", doc["title"])
     placeholder("lede", doc["lede"])
@@ -284,7 +272,7 @@ def _check_style(doc: dict) -> list[Problem]:
         elif kind == "figure":
             fig_ctx = f"#{block['id']}"
             for i, pane in enumerate(block["panes"]):
-                if pane["kind"] == "source" and pane.get("removed") and not has_diff:
+                if pane["kind"] == "source" and pane.get("removed") and not diff:
                     warn(
                         f"{path}.panes[{i}].removed",
                         "removed has no effect without a diff base",

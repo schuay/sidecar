@@ -317,6 +317,34 @@ STORED = Obj(
 )
 
 
+def has_diff(anchor: dict) -> bool:
+    """Whether an anchor compares two commits, so that lines are marked."""
+    return bool(anchor.get("commit") and (anchor.get("base") or anchor.get("gerrit")))
+
+
+def walk_blocks(doc: dict):
+    """Yield (path, block) for every block of a source or resolved document,
+    including those in asides."""
+
+    def walk(blocks, path):
+        for i, block in enumerate(blocks):
+            where = f"{path}[{i}]"
+            yield where, block
+            if block["type"] == "aside":
+                yield from walk(block["blocks"], f"{where}.blocks")
+
+    for i, section in enumerate(doc["sections"]):
+        yield from walk(section["blocks"], f"sections[{i}].blocks")
+
+
+def walk_panes(doc: dict):
+    """Yield (path, pane) for every pane of a source or resolved document."""
+    for path, block in walk_blocks(doc):
+        if block["type"] == "figure":
+            for j, pane in enumerate(block["panes"]):
+                yield f"{path}.panes[{j}]", pane
+
+
 def _suggest(word: str, options) -> str:
     close = difflib.get_close_matches(word, list(options), n=1)
     return f"did you mean {close[0]!r}?" if close else ""

@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..errors import SidecarError
-from .schema import Problem
+from .schema import Problem, has_diff, walk_panes
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 LANG_BY_SUFFIX = {
@@ -146,7 +146,7 @@ class SourceContext:
         self.commit: str | None = anchor.get("commit")
         self.base: str | None = anchor.get("base")
         self.gerrit: dict | None = anchor.get("gerrit")
-        self.has_diff = bool(self.commit and (self.base or self.gerrit))
+        self.has_diff = has_diff(anchor)
 
         self._git_files: dict[tuple[str, str], list[str]] = {}
         self._local_files: dict[str, list[str]] = {}
@@ -681,26 +681,10 @@ def diagnose(doc: dict, base: Path, repo: str | None = None) -> tuple[dict | Non
     return resolved, resolver.problems
 
 
-def iter_panes(doc: dict):
-    """Yield (path, pane) for every pane in a source document."""
-
-    def walk(blocks, path):
-        for i, block in enumerate(blocks):
-            where = f"{path}[{i}]"
-            if block["type"] == "figure":
-                for j, pane in enumerate(block["panes"]):
-                    yield f"{where}.panes[{j}]", pane
-            elif block["type"] == "aside":
-                yield from walk(block["blocks"], f"{where}.blocks")
-
-    for i, section in enumerate(doc["sections"]):
-        yield from walk(section["blocks"], f"sections[{i}].blocks")
-
-
 def collect_captures(doc: dict, base: Path) -> dict[str, str]:
     """Return the text of every capture file the document references."""
     return {
         pane["file"]: capture_path(base, pane["file"]).read_text(encoding="utf-8")
-        for _, pane in iter_panes(doc)
+        for _, pane in walk_panes(doc)
         if pane["kind"] == "capture"
     }
