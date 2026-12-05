@@ -616,6 +616,7 @@ class ResolveTest(unittest.TestCase):
             "title": "Range diff",
             "lede": "Between before and change.",
             "anchor": {"commit": self.commits["change"], "base": self.commits["before"]},
+            "files": document(self.commits["change"])["files"],
             "sections": [
                 {
                     "id": "s",
@@ -677,6 +678,7 @@ class ResolveTest(unittest.TestCase):
             "title": "Bisect",
             "lede": "Before vs after.",
             "anchor": {"commit": self.commits["change"], "base": self.commits["before"]},
+            "files": document(self.commits["change"])["files"],
             "sections": [
                 {
                     "id": "s",
@@ -797,6 +799,17 @@ class ResolveTest(unittest.TestCase):
             self.assertIn("sample 42", text.render(resolved_future))
             with self.assertRaisesRegex(SidecarError, "unsupported walkthrough version"):
                 text.render({**resolved, "version": 2})
+
+    def test_changed_files_without_role_or_note_warn(self):
+        doc = document(self.commits["change"])
+        del doc["files"]["tail.txt"]
+        doc["files"]["x1.txt"] = {"role": "mechanical"}
+        problems, resolved = self.check(doc)
+        self.assertIsNotNone(resolved)
+        found = problems_at(problems, "warning")
+        self.assertEqual(found["files['tail.txt']"].message, "no role or note")
+        self.assertEqual(found["files['x1.txt']"].message, "no note")
+        self.assertEqual(len(problems), 2)
 
     def test_stale_role_entries_warn(self):
         doc = document(self.commits["change"])

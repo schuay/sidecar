@@ -110,7 +110,15 @@ def document(commit: str, repo: Path | None = None, blocks: list | None = None) 
         "title": "Change things",
         "lede": "What and why.",
         "anchor": anchor,
-        "files": {"src/a.cc": {"role": "core", "note": "The change."}},
+        "files": {
+            "src/a.cc": {"role": "core", "note": "The change."},
+            "test/t.js": {"role": "test", "note": "The test."},
+            "a b#c.txt": {"role": "mechanical", "note": "A path to quote."},
+            "data.bin": {"role": "mechanical", "note": "A binary file."},
+            "src/crlf.txt": {"role": "mechanical", "note": "CRLF line ends."},
+            "tail.txt": {"role": "mechanical", "note": "No final newline."},
+            "x1.txt": {"role": "mechanical", "note": "A short name."},
+        },
         "sections": [{"id": "one", "kicker": "Part 1", "title": "One", "blocks": blocks}],
     }
 

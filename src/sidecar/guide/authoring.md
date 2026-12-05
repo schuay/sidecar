@@ -101,6 +101,9 @@ Do not reduce secondary changes to a list of supporting changes.
   hoisting a check or handling multiple uses), introduce each case with its own
   small example and figure instead of packing all of them into one dense C++
   dump.
+- Give every changed file in `files` a role and a one-line note on what it
+  contributes. The change map at the top of the page is the reader's first
+  overview and the place they return to; the check warns on gaps.
 - Put related code side by side in one figure: the definition and its use,
   before and after, the rule and its test.
 - Notes are short, one claim each, anchored to the lines they explain. A

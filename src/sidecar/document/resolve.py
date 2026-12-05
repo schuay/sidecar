@@ -629,7 +629,15 @@ class _Resolver:
                     self.warn(f"files[{name!r}]", "not part of the change", "check the path")
             files = []
             for stat in stats:
-                entry = {**stat, **roles.get(stat["path"], {})}
+                meta = roles.get(stat["path"], {})
+                missing = [key for key in ("role", "note") if not meta.get(key)]
+                if missing:
+                    self.warn(
+                        f"files[{stat['path']!r}]",
+                        f"no {' or '.join(missing)}",
+                        "say what this file contributes; the change map shows it",
+                    )
+                entry = {**stat, **meta}
                 link = ctx.gerrit_link(stat["path"])
                 if link:
                     entry["link"] = link
