@@ -132,5 +132,5 @@
     return controller;
   }
 
-  return {SUPPORTED_VERSIONS, Walkthrough, render: Walkthrough};
+  return {SUPPORTED_VERSIONS, Walkthrough};
 });

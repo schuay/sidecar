@@ -14,12 +14,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, ChangeMap}) => {
 
   function headerInfo(data) {
-    if (data.anchor && typeof data.anchor === 'object') {
-      const a = data.anchor;
-      const parts = [a.label, a.owner].filter(Boolean);
-      return {component: a.component || null, about: parts.join(' · ')};
-    }
-    return {component: data.component || null, about: data.about || ''};
+    const a = data.anchor && typeof data.anchor === 'object' ? data.anchor : {};
+    return {component: a.component || null, about: [a.label, a.owner].filter(Boolean).join(' · ')};
   }
 
   function PartsGrid(parts, context) {

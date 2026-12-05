@@ -11,34 +11,14 @@
 
   let activeObserver = null;
   let activeController = null;
-
-  function h(tag, attrs, ...children) {
-    const el = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v == null || v === false) continue;
-      if (k === 'class') el.className = v;
-      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-      else if (k === 'href') {
-        if (typeof v === 'string' && /^(https:\/\/|#)/.test(v)) el.setAttribute(k, v);
-      } else {
-        el.setAttribute(k, v);
-      }
-    }
-    for (const c of children.flat()) {
-      if (c != null && c !== false) el.append(c);
-    }
-    return el;
-  }
+  const {h} = SidecarUI.createDom(document);
 
   function contextLink(data) {
-    if (data.anchor && typeof data.anchor === 'object') {
-      return {
-        label: data.anchor.label || null,
-        href: typeof data.anchor.link === 'string' && data.anchor.link.startsWith('https://')
-            ? data.anchor.link : null,
-      };
-    }
-    return {label: null, href: null};
+    const anchor = data.anchor && typeof data.anchor === 'object' ? data.anchor : {};
+    return {
+      label: anchor.label || null,
+      href: SidecarUI.isExternalHttps(anchor.link) ? anchor.link : null,
+    };
   }
 
   function pageTitle(data) {
