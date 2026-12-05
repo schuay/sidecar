@@ -481,6 +481,11 @@ class ServerTest(unittest.TestCase):
             self.assertIsNone(store.by_slug(short["slug"]))
             self.assertIsNotNone(srv)
 
+    def test_sweep_leaves_a_missing_data_directory_alone(self):
+        missing = Path(self.tmp.name) / "typo"
+        self.assertEqual(Store(missing).sweep(), [])
+        self.assertFalse(missing.exists())
+
     def test_changes_are_serialized_across_processes(self):
         # `token` and `gc` run as separate processes beside the server.
         command = [sys.executable, "-m", "sidecar", "token", "add", "other"]

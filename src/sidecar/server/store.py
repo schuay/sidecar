@@ -274,11 +274,11 @@ class Store:
     def sweep(self, now: datetime | None = None) -> list[str]:
         """Delete expired documents and retire their slugs. Returns removed
         document ids."""
+        if not self.docs.is_dir():
+            return []
         ts = now or datetime.now(UTC)
         expired: list[str] = []
         with self._locked():
-            if not self.docs.is_dir():
-                return []
             for path in sorted(self.docs.glob("*/index.json")):
                 entry = _read_json(path, None)
                 if not entry:
