@@ -172,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         problems = check_push(payload)
         if problems:
-            details = [str(p) for p in problems[:MAX_REPORTED_PROBLEMS]]
+            details = [p.as_dict() for p in problems[:MAX_REPORTED_PROBLEMS]]
             self.reply_json(
                 HTTPStatus.UNPROCESSABLE_ENTITY, {"error": "invalid document", "details": details}
             )

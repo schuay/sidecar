@@ -16,7 +16,7 @@ from unittest import mock
 
 from helpers import document, make_repo, write
 
-from sidecar import cli, operations
+from sidecar import cli, client, operations
 from sidecar.client import ClientError
 from sidecar.document.capture import clean
 from sidecar.document.scaffold import guess_role, parse_change_url, split_subject
@@ -458,6 +458,10 @@ class PushTest(unittest.TestCase):
             operations.push(path, self.url, "sidecar_wrong")
         with self.assertRaisesRegex(ClientError, "404 not found"):
             operations.pull(self.url, self.token, "zzzzzzzzzzzz", self.root / "x")
+        # A rejected push arrives as problems, like a failed local check.
+        with self.assertRaisesRegex(CheckFailed, "422 invalid document") as caught:
+            client.post(self.url, self.token, {"source": {}, "resolved": {}})
+        self.assertIn("resolved.version", {p.path for p in caught.exception.problems})
 
     def test_token_stays_on_the_machine_or_on_https(self):
         with self.assertRaisesRegex(ClientError, "over plain http"):

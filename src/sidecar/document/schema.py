@@ -15,6 +15,8 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
+from ..errors import Problem
+
 SCHEMA_VERSION = 1
 
 DOC_ID_RE = re.compile(r"^[a-z0-9]{8,24}$")
@@ -29,31 +31,6 @@ MAX_PANES = 3
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
-
-
-@dataclass(frozen=True)
-class Problem:
-    severity: str  # "error" or "warning"
-    path: str
-    message: str
-    hint: str = ""
-    context: str = ""
-
-    def __str__(self) -> str:
-        body = f"[{self.context}] {self.message}" if self.context else self.message
-        text = f"{self.severity}: {self.path or 'document'}: {body}"
-        return f"{text} ({self.hint})" if self.hint else text
-
-    def as_dict(self) -> dict:
-        out = {
-            "severity": self.severity,
-            "path": self.path,
-            "message": self.message,
-            "hint": self.hint,
-        }
-        if self.context:
-            out["context"] = self.context
-        return out
 
 
 @dataclass(frozen=True)

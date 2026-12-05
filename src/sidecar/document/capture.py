@@ -11,9 +11,9 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from ..errors import SidecarError
+from ..errors import Problem, SidecarError
 from .resolve import split_lines
-from .schema import CAPTURE_DIR, CAPTURE_NAME, MAX_CAPTURE_BYTES, Problem, validate
+from .schema import CAPTURE_DIR, CAPTURE_NAME, MAX_CAPTURE_BYTES, validate
 
 # CSI sequences (colors, cursor movement) and OSC sequences (titles, links).
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")

@@ -22,8 +22,8 @@ from .document import capture as capture_
 from .document import scaffold, text
 from .document.check import check_repo, check_source, check_stored
 from .document.resolve import capture_path, collect_captures
-from .document.schema import DOC_ID_RE, RESOLVED, SCHEMA_VERSION, SOURCE, Problem, json_schema
-from .errors import CheckFailed, DocumentError, SidecarError
+from .document.schema import DOC_ID_RE, RESOLVED, SCHEMA_VERSION, SOURCE, json_schema
+from .errors import CheckFailed, DocumentError, Problem, SidecarError
 
 GUIDE = Path(__file__).resolve().parent / "guide"
 DOCUMENT_NAME = "walkthrough.json"

@@ -596,7 +596,7 @@ class ServerTest(unittest.TestCase):
             response, data = self.create(bad)
             self.assertEqual(response.status, 422, path)
             details = json.loads(data)["details"]
-            self.assertTrue(any(f": {path}:" in d for d in details), (path, details))
+            self.assertTrue(any(d["path"] == path for d in details), (path, details))
         self.assertEqual(self.create("{not json")[0].status, 400)
         self.assertEqual(self.create("[" * 100000)[0].status, 400)
         self.assertEqual(self.store.list(), [])

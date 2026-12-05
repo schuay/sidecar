@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from .errors import SidecarError
+from .errors import CheckFailed, Problem, SidecarError
 
 TIMEOUT_SECONDS = 60
 # Plain http is accepted only where the token cannot leave the machine.
@@ -61,9 +61,14 @@ def _request(method: str, url: str, token: str, body: bytes | None = None) -> di
                 detail = json.loads(e.read())
             except ValueError:
                 detail = {}
-        lines = [f"{method} {url}: {e.code} {detail.get('error', e.reason)}"]
-        lines += [f"  {d}" for d in detail.get("details", [])]
-        raise ClientError("\n".join(lines)) from None
+        if not isinstance(detail, dict):
+            detail = {}
+        message = f"{method} {url}: {e.code} {detail.get('error', e.reason)}"
+        details = detail.get("details")
+        if isinstance(details, list) and details:
+            problems = [Problem.from_dict(d) for d in details if isinstance(d, dict)]
+            raise CheckFailed(problems, message) from None
+        raise ClientError(message) from None
     except urllib.error.URLError as e:
         raise ClientError(f"{method} {url}: {e.reason}") from None
     except (OSError, ValueError) as e:

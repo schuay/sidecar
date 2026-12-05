@@ -21,8 +21,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
-from ..errors import SidecarError
-from .schema import Problem, has_diff, walk_panes
+from ..errors import Problem, SidecarError
+from .schema import has_diff, walk_panes
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 LANG_BY_SUFFIX = {

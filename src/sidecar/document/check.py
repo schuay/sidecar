@@ -19,6 +19,7 @@ import difflib
 import itertools
 from pathlib import Path
 
+from ..errors import Problem
 from .resolve import ResolveError, capture_path, diagnose
 from .schema import (
     MAX_CAPTURE_BYTES,
@@ -28,7 +29,6 @@ from .schema import (
     RESOLVED,
     SOURCE,
     STORED,
-    Problem,
     has_diff,
     validate,
     walk_blocks,
