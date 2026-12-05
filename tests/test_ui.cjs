@@ -356,6 +356,17 @@ test('reusable elements mount standalone without Walkthrough', () => {
   assert.ok(stack.element.has('active'));
   stack.destroy();
 
+  // A captured line's colored runs become classed spans; text stays escaped,
+  // unknown styles get no class, and malformed runs leave the line plain.
+  assert.strictEqual(
+      ui.highlight('a <b> ok', '', [{start: 2, end: 5, style: ['green', 'bold']}]),
+      'a <span class="sc-ansi-green sc-ansi-bold">&lt;b&gt;</span> ok');
+  assert.strictEqual(ui.highlight('ab', '', [{start: 0, end: 1, style: ['x" onclick="y']}]), 'ab');
+  assert.strictEqual(ui.highlight('ab', '', [{start: 1, end: 9, style: ['red']}]), 'ab');
+  assert.strictEqual(
+      ui.highlight('abc', '', [{start: 0, end: 2, style: ['red']}, {start: 1, end: 3, style: ['red']}]),
+      'abc');
+
   // Block dispatcher ignores unknown types
   assert.strictEqual(ui.Block({type: 'unknown_future'}, {document: doc}), null);
 });

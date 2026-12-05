@@ -26,6 +26,7 @@ src/sidecar/
     check.py          checks: source (no repository), repo, push
     landmarks.py      the rule that turns a landmark into a line, and back
     compose.py        panes from line numbers; `pane`
+    ansi.py           terminal colors of captures, as runs over plain text
     resolve.py        references to text, read from git and capture files
     text.py           plain-text rendering for `show`
     scaffold.py       `init`

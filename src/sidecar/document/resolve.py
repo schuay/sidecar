@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..errors import Problem, SidecarError
+from . import ansi
 from .landmarks import NotFound, closest, find, matches
 from .schema import has_diff, walk_panes
 
@@ -341,14 +342,20 @@ def closest_line(lines: list[str], landmark: str, lo: int, hi: int) -> str:
     return closest(((n, lines[n - 1]) for n in range(lo, hi + 1)), landmark)
 
 
+def capture_lines(base: Path, file: str, path: str) -> list[tuple[str, list[dict]]]:
+    """Return the lines of a capture file as text and colored runs."""
+    try:
+        text = capture_path(base, file).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        raise ResolveError("capture file not found", path=f"{path}.file") from None
+    return ansi.split(split_lines(text))
+
+
 def pane_lines(ctx: SourceContext, base: Path, pane: dict, path: str) -> list[str]:
-    """Return the lines of the file a source or capture pane shows."""
+    """Return the text of the lines of the file a source or capture pane
+    shows."""
     if pane["kind"] == "capture":
-        try:
-            text = capture_path(base, pane["file"]).read_text(encoding="utf-8", errors="replace")
-        except FileNotFoundError:
-            raise ResolveError("capture file not found", path=f"{path}.file") from None
-        return split_lines(text)
+        return [text for text, _ in capture_lines(base, pane["file"], path)]
     rev = pane.get("rev") or ctx.commit
     if not rev:
         return ctx.local_file(pane["path"], f"{path}.path")
@@ -502,8 +509,14 @@ class _Resolver:
         pane_rev = pane.get("rev")
         name = pane["path"] if pane["kind"] == "source" else pane["file"]
         pane_ctx = f"#{fig_id}, {name}" if fig_id else name
+        styles: dict[int, list[dict]] = {}
         try:
-            lines = pane_lines(ctx, self.base, pane, path)
+            if pane["kind"] == "capture":
+                styled = capture_lines(self.base, name, path)
+                lines = [text for text, _ in styled]
+                styles = {n: spans for n, (_, spans) in enumerate(styled, 1) if spans}
+            else:
+                lines = pane_lines(ctx, self.base, pane, path)
         except ResolveError as e:
             raise ResolveError(e.detail, e.hint, e.path, pane_ctx) from None
         added, removed = set(), {}
@@ -522,7 +535,10 @@ class _Resolver:
             for n in range(start, end + 1):
                 if pane.get("removed") and n in removed:
                     rows.extend({"t": "del", "text": text} for text in removed[n])
-                rows.append({"n": n, "t": "add" if n in added else "ctx", "text": lines[n - 1]})
+                row = {"n": n, "t": "add" if n in added else "ctx", "text": lines[n - 1]}
+                if n in styles:
+                    row["style"] = styles[n]
+                rows.append(row)
             # Lines removed from the end of the file precede no line; show
             # them after the last one.
             if pane.get("removed") and end == len(lines) and end + 1 in removed:

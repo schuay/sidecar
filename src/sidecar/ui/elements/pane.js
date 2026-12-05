@@ -75,7 +75,7 @@
         inner.append(h('div', {class: `sc-row t-${rowType}`, 'data-n': row.n},
             h('span', {class: 'sc-no'}, row.n ?? '−'),
             h('span', {class: 'sc-mk'}),
-            h('span', {class: 'sc-tx', html: highlight(row.text, pane.lang) || ' '})));
+            h('span', {class: 'sc-tx', html: highlight(row.text, pane.lang, row.style) || ' '})));
       }
     });
     const code = h('div', {class: 'sc-code'}, inner);

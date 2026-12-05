@@ -1,7 +1,8 @@
 // Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
-// Line-oriented syntax highlighters for source code and Maglev graphs.
+// Line-oriented syntax highlighters for source code and Maglev graphs, and
+// terminal colors of captured lines.
 
 (function (global, factory) {
   'use strict';
@@ -77,8 +78,33 @@
     return out;
   }
 
-  function highlight(text, lang) {
+  const STYLES = new Set(['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
+                          'bold', 'dim']);
+
+  // Colored runs ({start, end, style}) over `text`. Runs that overlap, leave
+  // the text, or name no known style show the text uncolored.
+  function colored(text, runs) {
+    let out = '';
+    let pos = 0;
+    for (const run of runs) {
+      const ok = run && Number.isInteger(run.start) && Number.isInteger(run.end) &&
+          pos <= run.start && run.start < run.end && run.end <= text.length &&
+          Array.isArray(run.style);
+      if (!ok) return esc(text);
+      const classes = run.style.filter(s => STYLES.has(s)).map(s => `sc-ansi-${s}`).join(' ');
+      out += esc(text.slice(pos, run.start));
+      const part = esc(text.slice(run.start, run.end));
+      out += classes ? `<span class="${classes}">${part}</span>` : part;
+      pos = run.end;
+    }
+    return out + esc(text.slice(pos));
+  }
+
+  // `style` holds a captured line's colored runs; such a line keeps the
+  // colors its tool printed instead of being highlighted.
+  function highlight(text, lang, style) {
     const value = String(text ?? '');
+    if (Array.isArray(style) && style.length) return colored(value, style);
     return lang === 'maglev' ? highlightGraph(value) : highlightCode(value, lang);
   }
 

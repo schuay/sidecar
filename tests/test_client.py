@@ -318,7 +318,9 @@ class ClientTest(unittest.TestCase):
         status, out, err = run_cli(*argv)
         self.assertEqual(status, 0, err)
         self.assertIn("exited with status 3", err)
-        self.assertEqual((target / "captures/out.txt").read_text(), "red\n~/x\nerr\n")
+        self.assertEqual(
+            (target / "captures/out.txt").read_text(), "\x1b[1;31mred\x1b[0m\n~/x\nerr\n"
+        )
         pane = json.loads(out)
         self.assertEqual(pane, {"kind": "capture", "file": "captures/out.txt", "ranges": [[1, 3]]})
         # The document records how the file was made.
@@ -404,9 +406,13 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(run_cli("check", "x.json", "--", "echo")[0], 2)
 
     def test_clean(self):
-        text = "\x1b[1;31mred\x1b[0m \x1b]0;title\x07/home/u/a /home/u2/b 0x0153abcdef 0x12\r\n"
-        self.assertEqual(clean(text, "/home/u", False), "red ~/a /home/u2/b 0x0153abcdef 0x12\n")
-        self.assertEqual(clean(text, "/home/u", True), "red ~/a /home/u2/b 0x… 0x12\n")
+        # Colors stay; titles, cursor movement and erasing go.
+        text = (
+            "\x1b[1;31mred\x1b[0m \x1b]0;title\x07/home/u/a /home/u2/b 0x0153abcdef 0x12\x1b[K\r\n"
+        )
+        red = "\x1b[1;31mred\x1b[0m"
+        self.assertEqual(clean(text, "/home/u", False), f"{red} ~/a /home/u2/b 0x0153abcdef 0x12\n")
+        self.assertEqual(clean(text, "/home/u", True), f"{red} ~/a /home/u2/b 0x… 0x12\n")
         self.assertEqual(
             clean("cd /home/u; ls /home/u.bak", "/home/u", False), "cd ~; ls /home/u.bak"
         )

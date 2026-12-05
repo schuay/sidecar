@@ -54,7 +54,7 @@ and (in `prose`) a blank line for a new paragraph.
 | `kind` | Fields |
 |---|---|
 | `source` | Relative `path` (no `..`). Reads from git at `rev` or `anchor.commit`, or from disk under `anchor.root` when no commit is set. With a diff, added lines are marked and `"removed": true` also shows removed lines. Optional `rev` overrides the git revision for one pane. |
-| `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. How the file was made is in the document's `captures`. |
+| `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. How the file was made is in the document's `captures`. Terminal colors in the file are shown; landmarks match the text without them. |
 
 Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `maglev`;
 default from the file suffix).

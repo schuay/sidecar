@@ -74,8 +74,10 @@ Do not reduce secondary changes to a list of supporting changes.
 
 ## Evidence
 
-- Capture the filtered `pp show-results` output for every Pinpoint number,
-  so notes citing it can be `verified`.
+- Capture `pp --color=always show-results JOB...` for every Pinpoint number,
+  so notes citing it can be `verified` and the page shows its colors. Capture
+  the whole output and choose the lines with the pane's ranges rather than
+  filtering the command: `grep` does not see text behind color codes.
 - Make "before" captures with a build at the change's parent, not a newer
   main; unrelated commits show up as differences. Pin `rev` to a full
   commit hash.

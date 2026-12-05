@@ -27,6 +27,9 @@ STATUSES = ("verified", "unverified", "review")
 LEVELS = ("high", "medium", "low")
 LANGS = ("", "cpp", "js", "maglev")
 MAX_INT = 10**9 - 1
+# Terminal colors a capture may show, and the weights; see ansi.py.
+ANSI_COLORS = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
+STYLES = (*ANSI_COLORS, "bold", "dim")
 # How a figure places its panes: side by side, or one under another with
 # each pane's notes beside it. Columns run out of width; a stack does not.
 LAYOUTS = ("columns", "stack")
@@ -182,6 +185,10 @@ CAPTURE_ENTRY = Obj({}, {"command": Items(Text(1000), 64, 1), "cwd": Text(300)})
 
 def _pane(resolved: bool) -> Tagged:
     if resolved:
+        # Colored runs of a captured line, as offsets into its text.
+        style = Items(
+            Obj({"start": Int(), "end": Int(), "style": Items(Choice(STYLES), 2, 1)}), 200
+        )
         segment = Obj(
             {
                 "start": Int(),
@@ -190,8 +197,8 @@ def _pane(resolved: bool) -> Tagged:
                     Tagged(
                         "t",
                         {
-                            "ctx": Obj({"n": Int(), "text": Text(2000)}),
-                            "add": Obj({"n": Int(), "text": Text(2000)}),
+                            "ctx": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
+                            "add": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
                             "del": Obj({"text": Text(2000)}),
                         },
                     ),

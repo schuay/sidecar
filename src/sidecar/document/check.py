@@ -179,6 +179,12 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                             "rows do not number the lines from start to end",
                         )
                     numbers.update(found)
+                    for row in segment["rows"]:
+                        if "style" in row and not _runs_fit(row["style"], len(row["text"])):
+                            error(
+                                f"{path}.panes[{i}].segments[{j}]",
+                                f"line {row.get('n')}: colored runs overlap or leave the text",
+                            )
                 shown.append(numbers)
         for i, note in enumerate(block.get("notes", [])):
             note_anchors = note.get("anchors", [])
@@ -221,6 +227,16 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
     if rows > MAX_ROWS:
         error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")
     return problems
+
+
+def _runs_fit(runs: list[dict], length: int) -> bool:
+    """Whether colored runs are ascending, disjoint and within the text."""
+    end = 0
+    for run in runs:
+        if not end <= run["start"] < run["end"] <= length:
+            return False
+        end = run["end"]
+    return True
 
 
 def check_shape(spec, doc, resolved: bool, prefix: str = "") -> list[Problem]:

@@ -557,6 +557,11 @@ class ServerTest(unittest.TestCase):
                 0
             ].update(onload="x"),
             "resolved.sections[0].blocks[1].layout": lambda d: figure(d).update(layout="x"),
+            "resolved.sections[0].blocks[1].panes[1].segments[0].rows[0].style[0].style[0]": lambda d: (
+                figure(d)["panes"][1]["segments"][0]["rows"][0].update(
+                    style=[{"start": 0, "end": 1, "style": ['x" onclick="y']}]
+                )
+            ),
             "resolved.sections[0].blocks[1].notes[0].see": lambda d: figure(d)["notes"][0].update(
                 see='x" onclick="y'
             ),

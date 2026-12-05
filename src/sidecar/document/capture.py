@@ -15,14 +15,16 @@ from .resolve import split_lines
 from .schema import CAPTURE_DIR, CAPTURE_ENTRY, CAPTURE_NAME, MAX_CAPTURE_BYTES, validate
 
 # CSI sequences (colors, cursor movement) and OSC sequences (titles, links).
-ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+# Terminal escapes other than colors: CSI sequences not ending in 'm' (cursor
+# movement, erasing) and OSC sequences (titles, links). Colors stay; see ansi.py.
+ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-ln-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 ADDRESS_RE = re.compile(r"\b0x[0-9a-fA-F]{6,}\b")
 
 
 def clean(text: str, home: str, mask_addresses: bool) -> str:
-    """Remove terminal escapes, and replace the home directory with `~` so
-    that published output does not carry local paths."""
-    text = ANSI_RE.sub("", text).replace("\r\n", "\n")
+    """Remove terminal escapes other than colors, and replace the home
+    directory with `~` so that published output does not carry local paths."""
+    text = ESCAPE_RE.sub("", text).replace("\r\n", "\n")
     if home and home != "/":
         text = re.sub(re.escape(home.rstrip("/")) + r"(?![\w.-])", "~", text)
     if mask_addresses:

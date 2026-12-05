@@ -15,8 +15,8 @@ from pathlib import Path
 
 from helpers import document, make_repo
 
-from sidecar.document import compose, landmarks, schema, text
-from sidecar.document.check import BUDGETS, check_repo, check_source, errors
+from sidecar.document import ansi, compose, landmarks, schema, text
+from sidecar.document.check import BUDGETS, check_repo, check_shape, check_source, errors
 from sidecar.document.resolve import ResolveError, resolve
 from sidecar.document.schema import RESOLVED, SOURCE, json_schema, validate
 from sidecar.errors import SidecarError
@@ -357,6 +357,40 @@ class ReferenceTest(unittest.TestCase):
             note.pop("see")
             note["anchors"] = [{"from": "return 10"}]
             self.assertEqual(errors(check_source(doc, base)), [])
+
+
+class AnsiTest(unittest.TestCase):
+    def test_split(self):
+        lines = [
+            "\x1b[2mbot:\x1b[0m \x1b[1mlinux\x1b[0m",
+            "a\x1b[92mgreen",
+            "kept\x1b[39m plain\x1b[K",
+            "\x1b[1;31mx\x1b[22my\x1b[38;5;200mz\x1b[0m",
+        ]
+        self.assertEqual(
+            ansi.split(lines),
+            [
+                (
+                    "bot: linux",
+                    [
+                        {"start": 0, "end": 4, "style": ["dim"]},
+                        {"start": 5, "end": 10, "style": ["bold"]},
+                    ],
+                ),
+                # Bright colors are the plain ones, and a color carries over
+                # to the next line until reset.
+                ("agreen", [{"start": 1, "end": 6, "style": ["green"]}]),
+                ("kept plain", [{"start": 0, "end": 4, "style": ["green"]}]),
+                # 256 colors are ignored; the color set before stays.
+                (
+                    "xyz",
+                    [
+                        {"start": 0, "end": 1, "style": ["red", "bold"]},
+                        {"start": 1, "end": 3, "style": ["red"]},
+                    ],
+                ),
+            ],
+        )
 
 
 class LandmarkSuggestTest(unittest.TestCase):
@@ -731,6 +765,45 @@ class ResolveTest(unittest.TestCase):
         self.assertIn(
             "capture pane", problems_at(problems)["sections[0].blocks[0].notes[0].status"].message
         )
+
+    def test_colored_capture_resolves_to_text_and_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "captures").mkdir()
+            (work / "captures/pp.txt").write_text(
+                "\x1b[2mbot:\x1b[0m linux\nTotal \x1b[32m+1.2%\x1b[0m\n"
+            )
+            pane = {"kind": "capture", "file": "captures/pp.txt", "ranges": [["Total"]]}
+            notes = [{"text": "Faster.", "status": "verified", "anchors": [{"from": "+1.2%"}]}]
+            doc = {
+                "version": 1,
+                "title": "Results",
+                "lede": "Pinpoint.",
+                "captures": {"captures/pp.txt": {"command": ["pp", "--color=always", "s", "1"]}},
+                "sections": [
+                    {"id": "s", "kicker": "1", "title": "R", "blocks": [self.figure(pane, notes)]}
+                ],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertEqual(problems, [])
+            row = resolved["sections"][0]["blocks"][0]["panes"][0]["segments"][0]["rows"][0]
+            self.assertEqual(row["text"], "Total +1.2%")
+            self.assertEqual(row["style"], [{"start": 6, "end": 11, "style": ["green"]}])
+
+            # Runs that leave the text or overlap are refused in a resolved form.
+            for bad in (
+                [{"start": 6, "end": 99, "style": ["green"]}],
+                [
+                    {"start": 0, "end": 5, "style": ["red"]},
+                    {"start": 3, "end": 6, "style": ["red"]},
+                ],
+            ):
+                row["style"] = bad
+                found = problems_at(check_shape(RESOLVED, resolved, resolved=True))
+                self.assertIn(
+                    "overlap or leave the text",
+                    found["sections[0].blocks[0].panes[0].segments[0]"].message,
+                )
 
     def test_ambiguous_anchor_warns(self):
         pane = {"kind": "source", "path": "src/same.h", "ranges": [[1, 2]]}

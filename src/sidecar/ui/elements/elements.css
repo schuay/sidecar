@@ -153,6 +153,11 @@ svg.sc-links .halo { stroke: var(--sc-bg); stroke-width: 5; }
 .sc-cmd::before { content: "$ "; color: var(--sc-tok-dim); }
 
 .sc-tok-kw { color: var(--sc-tok-kw); } .sc-tok-type { color: var(--sc-tok-type); } .sc-tok-fn { color: var(--sc-tok-fn); }
+.sc-ansi-black { color: var(--sc-ansi-black); } .sc-ansi-red { color: var(--sc-ansi-red); }
+.sc-ansi-green { color: var(--sc-ansi-green); } .sc-ansi-yellow { color: var(--sc-ansi-yellow); }
+.sc-ansi-blue { color: var(--sc-ansi-blue); } .sc-ansi-magenta { color: var(--sc-ansi-magenta); }
+.sc-ansi-cyan { color: var(--sc-ansi-cyan); } .sc-ansi-white { color: var(--sc-ansi-white); }
+.sc-ansi-bold { font-weight: 650; } .sc-ansi-dim { opacity: .6; }
 .sc-tok-str { color: var(--sc-tok-str); } .sc-tok-num { color: var(--sc-tok-num); } .sc-tok-com { color: var(--sc-tok-com); font-style: italic; }
 .sc-tok-const { color: var(--sc-tok-const); } .sc-tok-dim { color: var(--sc-tok-dim); } .sc-tok-ref { color: var(--sc-tok-fn); }
 .sc-tok-phi { color: var(--sc-accent); font-weight: 700; } .sc-tok-op { color: var(--sc-ink); font-weight: 600; }
