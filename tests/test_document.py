@@ -165,7 +165,10 @@ class SchemaTest(unittest.TestCase):
         node = shutil.which("node")
         if node is None:
             self.skipTest("node not found")
-        names = ("ID", "LINK", "GIT_REV", "SOURCE_PATH", "CAPTURE_NAME", "HOST", "GERRIT_PROJECT")
+        names = (
+            *("ID", "LINK", "GIT_REV", "COMMIT_HASH", "SOURCE_PATH", "CAPTURE_NAME"),
+            *("HOST", "GERRIT_PROJECT", "LANDMARK_TEXT"),
+        )
         patterns = {name: getattr(schema, name).regex for name in names}
         samples = [
             *("a", "a-b", "a\n", "HEAD", "HEAD~1", "HEAD\n", "a..b", "-n", "a b", "a:b"),
@@ -173,6 +176,7 @@ class SchemaTest(unittest.TestCase):
             *("captures/x", "captures/.x", "captures", "captures/a/b", "captures/x\n"),
             *("https://x/y", 'https://x"', "http://x", "https://x\n"),
             *("host:8080", "a..b.org", "v8/v8", "v8/../x", ".", ".hidden"),
+            *("^", "^^", "^a", "a\r", "x" * 300, "x" * 301, "^" + "x" * 300, "0123456789" * 4),
         ]
         expected = {
             name: [regex.fullmatch(s) is not None for s in samples]

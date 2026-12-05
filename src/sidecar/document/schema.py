@@ -125,6 +125,9 @@ LINK = Pattern(re.compile("^https://[^\\s\"'<>\\\\]*$"), 600, "an https link")
 GIT_REV = Pattern(
     re.compile(r"^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/^~@{}-]{0,63}$"), 64, "a git revision"
 )
+# Text a line must contain, or with a leading '^' start with: one line, at
+# most 300 characters besides the '^', and not '^' alone.
+LANDMARK_TEXT = Pattern(re.compile(r"^(?!\^$)\^?[^\n\r]{1,300}$"), 301, "text to find")
 # A full SHA-1 or SHA-256 commit hash, as git prints it.
 COMMIT_HASH = Pattern(
     re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$"),
@@ -366,11 +369,12 @@ def validate(spec, value, path: str, problems: list[Problem]) -> None:
             if not isinstance(value, str) or len(value) > limit or not regex.fullmatch(value):
                 fail(f"expected {expected}", hint)
         case Landmark():
-            is_line = type(value) is int and 0 < value <= MAX_INT
-            is_text = isinstance(value, str) and 0 < len(value.removeprefix("^")) <= 300
-            if is_text and ("\n" in value or "\r" in value):
+            if isinstance(value, str) and ("\n" in value or "\r" in value):
                 fail("landmark must not span multiple lines", "match text within a single line")
-            elif not (is_line or is_text):
+            elif not (
+                (type(value) is int and 0 < value <= MAX_INT)
+                or (isinstance(value, str) and LANDMARK_TEXT.regex.fullmatch(value))
+            ):
                 fail("expected a line number or text to find")
         case Items(item, limit, least):
             if not isinstance(value, list):
@@ -447,7 +451,7 @@ def json_schema(spec) -> dict:
             return {
                 "anyOf": [
                     {"type": "integer", "minimum": 1, "maximum": MAX_INT},
-                    {"type": "string", "maxLength": 301, "pattern": "^[^\\n\\r]+$"},
+                    json_schema(LANDMARK_TEXT),
                 ]
             }
         case Items(item, limit, least):
