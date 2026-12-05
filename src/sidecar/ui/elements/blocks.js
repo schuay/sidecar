@@ -20,11 +20,33 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, EvidenceLink, PathLabel, Figure}) => {
 
   const VALID_LEVELS = new Set(['high', 'medium', 'low']);
+  const VALID_TONES = new Set(['good', 'bad', 'neutral']);
   const NOOP = () => {};
 
   function Prose(block, context) {
     const {h, paragraphs} = createContext(context);
     return h('div', {class: 'sc-block sc-prose sc-measure'}, paragraphs(block.md));
+  }
+
+  function MetricsStrip(block, context) {
+    const ctx = createContext(context);
+    const {h, onNavigate, focusTarget} = ctx;
+    return h('div', {class: 'sc-block sc-metrics'}, (block.items || []).map(item => {
+      const tone = VALID_TONES.has(item.tone) ? item.tone : 'neutral';
+      return h('a', {
+        class: `sc-metric tone-${tone}`,
+        href: `#${item.see}`,
+        onclick: e => {
+          if (onNavigate && e && typeof e.preventDefault === 'function') e.preventDefault();
+          if (focusTarget) focusTarget(item.see);
+          else if (onNavigate) onNavigate(item.see);
+        },
+      },
+      h('div', {class: 'sc-metric-label'}, item.label),
+      h('div', {class: 'sc-metric-val'}, item.value),
+      item.detail && h('div', {class: 'sc-metric-detail', html: inline(item.detail)}),
+      h('span', {class: 'sc-metric-see'}, 'evidence \u2192'));
+    }));
   }
 
   function RiskList(block, context) {
@@ -83,6 +105,8 @@
         return {element: Prose(block, ctx), destroy: NOOP};
       case 'figure':
         return Figure(block, ctx);
+      case 'metrics':
+        return {element: MetricsStrip(block, ctx), destroy: NOOP};
       case 'aside':
         return Aside(block, ctx);
       case 'risks':
@@ -95,5 +119,5 @@
     }
   }
 
-  return {Prose, RiskList, SkimList, Aside, Block};
+  return {Prose, MetricsStrip, RiskList, SkimList, Aside, Block};
 });

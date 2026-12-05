@@ -19,11 +19,13 @@ UI_CSS_FILES = (
     "elements/elements.css",
 )
 UI_JS_FILES = (
+    "vendor/dagre.min.js",
     "dom.js",
     "highlight.js",
     "elements/chip.js",
     "elements/path.js",
     "elements/pane.js",
+    "elements/diagram.js",
     "elements/figure.js",
     "elements/change-map.js",
     "elements/hero.js",

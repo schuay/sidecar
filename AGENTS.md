@@ -71,7 +71,9 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
   design).
 - Standard library only at runtime, in the client and the server. A new
   dependency needs a reason that outweighs installing nothing in the image.
-- The viewer has no dependencies and no build step.
+- The viewer has no build step and no runtime package install. Small vendored
+  single-file libraries (under `src/sidecar/ui/vendor/`) are allowed only when
+  they clear the complexity/payoff bar and stay CSP-clean.
 - Displayed code and output is never authored. Documents reference it and
   `resolve.py` reads it. Do not add a block type that carries pasted code.
 - The document shape lives in `document/schema.py` only. Client and server

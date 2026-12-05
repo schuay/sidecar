@@ -39,11 +39,18 @@ def _summary_blocks(blocks: list, out: list[str], indent: str) -> None:
             layout = ", stacked" if block.get("layout") == "stack" else ""
             out.append(f"{indent}figure #{block['id']}{title} ({notes} notes{layout})")
             for i, pane in enumerate(block["panes"]):
+                label = f" [{pane['label']}]" if "label" in pane else ""
+                if pane["kind"] == "diagram":
+                    nodes = len(pane["nodes"])
+                    edges = len(pane.get("edges", []))
+                    out.append(f"{indent}  pane {i}{label}: diagram ({nodes} nodes, {edges} edges)")
+                    continue
                 segments = pane["segments"]
                 spans = ", ".join(f"{s['start']}-{s['end']}" for s in segments)
                 rows = sum(len(s["rows"]) for s in segments)
-                label = f" [{pane['label']}]" if "label" in pane else ""
                 out.append(f"{indent}  pane {i}{label}: {pane['path']}  {spans}  ({rows} lines)")
+        elif kind == "metrics":
+            out.append(f"{indent}metrics ({len(block.get('items', []))} items)")
         elif kind == "aside":
             out.append(f"{indent}aside: {block['title']}")
             _summary_blocks(block.get("blocks", []), out, indent + "  ")
@@ -132,6 +139,13 @@ def _blocks(blocks: list, out: list[str], code: bool, indent: str) -> None:
         elif kind == "figure":
             out.append("")
             _figure(block, out, code, indent)
+        elif kind == "metrics":
+            out.append("")
+            for item in block["items"]:
+                detail = f"  ({item['detail']})" if "detail" in item else ""
+                out.append(
+                    f"{indent}[metric] {item['label']}: {item['value']}{detail}  -> #{item['see']}"
+                )
         elif kind == "risks":
             out.append("")
             for item in block["items"]:
@@ -153,9 +167,22 @@ def _figure(block: dict, out: list[str], code: bool, indent: str) -> None:
         out.append(f"{indent}   {block['caption']}")
     notes = block.get("notes", [])
     for i, pane in enumerate(block["panes"]):
+        label = f" {pane['label']}" if "label" in pane else ""
+        if pane["kind"] == "diagram":
+            out.append(f"{indent}   pane {i}:{label}  diagram")
+            if code:
+                node_badges = _node_badges(notes, i)
+                for node in pane["nodes"]:
+                    badge = node_badges.get(node["id"], "")
+                    sub = f" — {node['sub']}" if "sub" in node else ""
+                    out.append(f"{indent}   {badge:>4} [{node['id']}] {node['label']}{sub}")
+                for edge in pane.get("edges", []):
+                    elabel = f" ({edge['label']})" if "label" in edge else ""
+                    arrow = "-->" if edge.get("style") == "dashed" else "->"
+                    out.append(f"{indent}        {edge['from']} {arrow} {edge['to']}{elabel}")
+            continue
         segments = pane["segments"]
         where = f"{pane['path']}:{segments[0]['start']}-{segments[-1]['end']}"
-        label = f" {pane['label']}" if "label" in pane else ""
         origin = pane.get("rev") or ("captured" if pane["kind"] == "capture" else "local")
         out.append(f"{indent}   pane {i}:{label}  {where}  ({origin})")
         if not code:
@@ -173,7 +200,12 @@ def _figure(block: dict, out: list[str], code: bool, indent: str) -> None:
     for i, note in enumerate(notes, 1):
         status = f" ({note['status']})" if "status" in note else ""
         spans = ", ".join(
-            f"pane {a['pane']}:{a['start']}" + (f"-{a['end']}" if a["end"] != a["start"] else "")
+            (
+                f"pane {a['pane']}:{a['node']}"
+                if "node" in a
+                else f"pane {a['pane']}:{a['start']}"
+                + (f"-{a['end']}" if a["end"] != a["start"] else "")
+            )
             for a in note.get("anchors", [])
         )
         see = f"  -> #{note['see']}" if "see" in note else ""
@@ -185,6 +217,16 @@ def _badges(notes: list, pane: int) -> dict[int, str]:
     badges: dict[int, list[str]] = {}
     for i, note in enumerate(notes, 1):
         for anchor in note.get("anchors", []):
-            if anchor["pane"] == pane:
+            if anchor["pane"] == pane and "start" in anchor:
                 badges.setdefault(anchor["start"], []).append(str(i))
     return {n: "[" + ",".join(numbers) + "]" for n, numbers in badges.items()}
+
+
+def _node_badges(notes: list, pane: int) -> dict[str, str]:
+    """Return the note numbers to show in front of diagram nodes of a pane."""
+    badges: dict[str, list[str]] = {}
+    for i, note in enumerate(notes, 1):
+        for anchor in note.get("anchors", []):
+            if anchor["pane"] == pane and "node" in anchor:
+                badges.setdefault(anchor["node"], []).append(str(i))
+    return {nid: "[" + ",".join(numbers) + "]" for nid, numbers in badges.items()}

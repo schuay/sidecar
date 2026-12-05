@@ -13,12 +13,13 @@
           ...require('../dom.js'),
           ...require('./chip.js'),
           ...require('./pane.js'),
+          ...require('./diagram.js'),
         }
       : global.SidecarUI;
   const api = factory(deps);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else Object.assign(global.SidecarUI, api);
-})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, EvidenceLink, CodePane}) => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, EvidenceLink, CodePane, DiagramPane}) => {
 
   const NOTE_COLORS = 6;
 
@@ -29,7 +30,9 @@
     if (groups.length < 2) return;
     const origin = panes.getBoundingClientRect();
     const boxes = groups.filter(g => g.rows.length).map(g => {
-      const view = paneEls[g.pane].querySelector('.sc-code').getBoundingClientRect();
+      const viewEl = paneEls[g.pane].querySelector('.sc-code') ||
+          paneEls[g.pane].querySelector('.sc-diagram-body') || paneEls[g.pane];
+      const view = viewEl.getBoundingClientRect();
       const pane = paneEls[g.pane].getBoundingClientRect();
       const top = g.rows[0].getBoundingClientRect().top;
       const bottom = g.rows[g.rows.length - 1].getBoundingClientRect().bottom;
@@ -105,7 +108,7 @@
     const state = {hover: null, pinned: null};
     let onLayoutRefresh = () => {};
     const paneCtx = {...ctx, onLayoutChange: () => onLayoutRefresh()};
-    const paneEls = paneList.map(p => CodePane(p, paneCtx));
+    const paneEls = paneList.map(p => (p.kind === 'diagram' ? DiagramPane(p, paneCtx) : CodePane(p, paneCtx)));
     // In a stack, each pane is a step with room for its notes beside it.
     const steps = stacked ? paneEls.map(el => h('div', {class: 'sc-step'}, el)) : [];
     const panes = stacked
@@ -148,29 +151,67 @@
     const rowsOf = notes.map(() => []);
     const rowNotes = new WeakMap();
 
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function attachNoteToTarget(target, i, color) {
+      let list = rowNotes.get(target);
+      if (!list) {
+        list = [];
+        rowNotes.set(target, list);
+        target.classList.add('anch');
+        target.style.setProperty('--sc-c', color);
+        target.dataset.note = i;
+      }
+      if (!list.includes(i)) {
+        list.push(i);
+        target.dataset.notes = list.join(',');
+      }
+    }
+
     notes.forEach((note, i) => {
       const color = `var(--sc-n${i % NOTE_COLORS + 1})`;
       for (const anchor of note.anchors || []) {
-        if (!paneEls[anchor.pane]) continue;
-        const code = paneEls[anchor.pane].querySelector('.sc-code-inner');
+        const paneEl = paneEls[anchor.pane];
+        if (!paneEl) continue;
+        if (anchor.node) {
+          const dnode = [...paneEl.querySelectorAll('.sc-dnode[data-node]')]
+              .find(el => el.dataset.node === anchor.node);
+          const group = dnode ? [dnode] : [];
+          if (dnode) {
+            attachNoteToTarget(dnode, i, color);
+            const existing = [...dnode.querySelectorAll('.sc-dbadge')];
+            if (!existing.some(b => Number(b.dataset.note) === i)) {
+              const rx = Number(dnode.dataset.right || 0) - 6 - existing.length * 19;
+              const ry = Number(dnode.dataset.top || 0) + 2;
+              const bg = ownerDoc.createElementNS(SVG_NS, 'g');
+              bg.setAttribute('class', 'sc-dbadge');
+              bg.setAttribute('data-note', String(i));
+              bg.style.setProperty('--sc-c', color);
+              const circle = ownerDoc.createElementNS(SVG_NS, 'circle');
+              circle.setAttribute('cx', rx.toFixed(1));
+              circle.setAttribute('cy', ry.toFixed(1));
+              circle.setAttribute('r', '8.5');
+              const label = ownerDoc.createElementNS(SVG_NS, 'text');
+              label.setAttribute('x', rx.toFixed(1));
+              label.setAttribute('y', (ry + 3.2).toFixed(1));
+              label.setAttribute('text-anchor', 'middle');
+              label.textContent = String(i + 1);
+              bg.append(circle, label);
+              dnode.append(bg);
+            }
+          }
+          rowsOf[i].push({pane: anchor.pane, rows: group});
+          continue;
+        }
+        const code = paneEl.querySelector('.sc-code-inner');
+        if (!code) continue;
         const group = [];
         // Walk the rows the pane has, not the numbers the anchor spans.
         for (const row of code.querySelectorAll('.sc-row[data-n]')) {
           const n = Number(row.dataset.n);
           if (!(n >= anchor.start && n <= anchor.end)) continue;
           group.push(row);
-          let list = rowNotes.get(row);
-          if (!list) {
-            list = [];
-            rowNotes.set(row, list);
-            row.classList.add('anch');
-            row.style.setProperty('--sc-c', color);
-            row.dataset.note = i;
-          }
-          if (!list.includes(i)) {
-            list.push(i);
-            row.dataset.notes = list.join(',');
-          }
+          attachNoteToTarget(row, i, color);
         }
         if (group.length) {
           const mk = group[0].querySelector('.sc-mk');
@@ -240,10 +281,10 @@
       if (stepLabel) {
         stepLabel.textContent = state.pinned != null ? `${state.pinned + 1} / ${notes.length}` : '';
       }
-      figure.querySelectorAll('.sc-row.on').forEach(r => {
+      for (const r of [...figure.querySelectorAll('.sc-row.on'), ...figure.querySelectorAll('.sc-dnode.on')]) {
         r.classList.remove('on');
         r.style.setProperty('--sc-c', `var(--sc-n${Number(r.dataset.note) % NOTE_COLORS + 1})`);
-      });
+      }
       noteEls.forEach((el, i) => {
         el.classList.toggle('on', i === active);
         el.classList.toggle('pinned', i === state.pinned);
@@ -265,6 +306,7 @@
       for (const group of rowsOf[i]) {
         if (!group.rows.length) continue;
         const code = paneEls[group.pane].querySelector('.sc-code');
+        if (!code) continue;
         const top = group.rows[0].offsetTop;
         const bottom = group.rows[group.rows.length - 1].offsetTop + group.rows[0].offsetHeight;
         if (typeof code.scrollTo === 'function' &&
@@ -310,29 +352,35 @@
       el.addEventListener('mouseleave', () => { state.hover = null; update(); });
       el.addEventListener('click', () => pin(i));
     });
+    function closestAnchorTarget(target) {
+      if (!target || typeof target.closest !== 'function') return null;
+      return target.closest('.sc-row.anch') || target.closest('.sc-dnode.anch');
+    }
+
+    function closestBadge(target) {
+      if (!target || typeof target.closest !== 'function') return null;
+      return target.closest('.sc-row .sc-badge[data-note]') || target.closest('.sc-dbadge[data-note]');
+    }
+
     panes.addEventListener('mouseover', e => {
       // In a stack, notes sit inside the panes container and handle their own hover.
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('.sc-note')) return;
-      const badge = e.target && typeof e.target.closest === 'function'
-          ? e.target.closest('.sc-row .sc-badge[data-note]') : null;
+      const badge = closestBadge(e.target);
       if (badge) {
         const i = Number(badge.dataset.note);
         if (i !== state.hover) { state.hover = i; update(); }
         return;
       }
-      const row = e.target && typeof e.target.closest === 'function'
-          ? e.target.closest('.sc-row.anch') : null;
+      const row = closestAnchorTarget(e.target);
       const list = row ? rowNotes.get(row) : null;
       const i = list ? (list.includes(state.pinned) ? state.pinned : list[0]) : null;
       if (i !== state.hover) { state.hover = i; update(); }
     });
     panes.addEventListener('mouseleave', () => { state.hover = null; update(); });
     panes.addEventListener('click', e => {
-      const badge = e.target && typeof e.target.closest === 'function'
-          ? e.target.closest('.sc-row .sc-badge[data-note]') : null;
+      const badge = closestBadge(e.target);
       if (badge) { pin(Number(badge.dataset.note)); return; }
-      const row = e.target && typeof e.target.closest === 'function'
-          ? e.target.closest('.sc-row.anch') : null;
+      const row = closestAnchorTarget(e.target);
       if (!row) return;
       const list = rowNotes.get(row);
       if (!list || !list.length) return;
@@ -343,9 +391,12 @@
       else unpin();
     });
     for (const pane of paneEls) {
-      pane.querySelector('.sc-code').addEventListener('scroll', () => {
-        if (current() != null) update();
-      }, {passive: true});
+      const scroller = pane.querySelector('.sc-code') || pane.querySelector('.sc-diagram-body');
+      if (scroller) {
+        scroller.addEventListener('scroll', () => {
+          if (current() != null) update();
+        }, {passive: true});
+      }
     }
 
     const cleanups = [];

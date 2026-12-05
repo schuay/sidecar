@@ -42,6 +42,7 @@ code in each checkout that pulls the document.
 | `prose` | `md` |
 | `figure` | `id`, `panes`, optional `title`, `caption`, `notes`, `layout`, `compare`. `layout` is `columns` (default: panes side by side, 1 to 3, notes below) or `stack` (panes one under another, 1 to 8, each note beside the first pane it anchors). `compare: true` on a 2-pane figure marks line-level before/after diffs across the two panes. |
 | `aside` | `title`, `blocks`. Collapsed by default; cannot nest. |
+| `metrics` | `items`: `label`, `value`, `see` (figure id with a command-backed capture), optional `detail`, `tone` (`good`, `bad`, `neutral`), `match` (exact capture substring if different from `value`) |
 | `risks` | `items`: `level` (`high`, `medium`, `low`), `title`, `md`, optional `status` and `see` (an id) |
 | `skim` | `items`: `path`, `md` |
 
@@ -56,6 +57,7 @@ for a new paragraph.
 |---|---|
 | `source` | Relative `path` (no `..`). Reads from git at `rev` or `anchor.commit`, or from disk under `anchor.root` when no commit is set. With a diff, added lines are marked and `"removed": true` also shows removed lines. Optional `rev` overrides the git revision for one pane. |
 | `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. How the file was made is in the document's `captures`. Terminal colors in the file are shown; landmarks match the text without them. |
+| `diagram` | `nodes` (1 to 16: `id`, `label`, optional `sub`, `tone`, `group`), optional `edges` (up to 24: `from`, `to`, optional `label`, `style`), optional `direction` (`TB` or `LR`) and `label`. Notes anchor diagram nodes with `{pane, node}` (or `{node}` when unique). |
 
 Both take `ranges` and optional `label` and `lang` (`cpp`, `js`, `ts`, `py`,
 `rs`, `go`, `sh`, `asm`, `maglev`, `ir`, `diff`; default from the file suffix).

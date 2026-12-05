@@ -180,7 +180,7 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(sorted(exported["required"]), ["lede", "sections", "title", "version"])
         block = exported["properties"]["sections"]["items"]["properties"]["blocks"]["items"]
         kinds = [variant["properties"]["type"]["const"] for variant in block["oneOf"]]
-        self.assertEqual(sorted(kinds), ["aside", "figure", "prose", "risks", "skim"])
+        self.assertEqual(sorted(kinds), ["aside", "figure", "metrics", "prose", "risks", "skim"])
 
     def test_patterns_mean_the_same_in_ecmascript(self):
         # The JSON Schema export hands these regexes to ECMAScript validators.
@@ -907,6 +907,102 @@ class ResolveTest(unittest.TestCase):
             self.assertEqual([r["n"] for r in small_seg["gap_before"]], [3, 4, 5, 6])
             big_seg = resolved["sections"][0]["blocks"][0]["panes"][1]["segments"][1]
             self.assertNotIn("gap_before", big_seg)
+
+    def test_diagram_pane_and_verified_metrics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "captures").mkdir()
+            (work / "captures/pp.txt").write_text("sha256: \x1b[32m+2.4%\x1b[0m (p < 0.001)\n")
+            doc = {
+                "version": 1,
+                "title": "Diagram and metrics",
+                "lede": "Proof.",
+                "captures": {"captures/pp.txt": {"command": ["pp", "show-results", "1"]}},
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "Model",
+                        "blocks": [
+                            {
+                                "type": "metrics",
+                                "items": [
+                                    {
+                                        "label": "sha256",
+                                        "value": "+2.4%",
+                                        "tone": "good",
+                                        "detail": "Pinpoint",
+                                        "see": "fig-d",
+                                    }
+                                ],
+                            },
+                            {
+                                "type": "figure",
+                                "id": "fig-d",
+                                "panes": [
+                                    {
+                                        "kind": "diagram",
+                                        "label": "CFG",
+                                        "nodes": [
+                                            {"id": "b1", "label": "Entry"},
+                                            {"id": "b2", "label": "Double", "group": "Diamond"},
+                                            {"id": "b3", "label": "Uint32", "group": "Diamond"},
+                                            {
+                                                "id": "b4",
+                                                "label": "Merge",
+                                                "sub": "Float64 + Int32 Phi",
+                                            },
+                                        ],
+                                        "edges": [
+                                            {"from": "b1", "to": "b2"},
+                                            {"from": "b1", "to": "b3"},
+                                            {"from": "b2", "to": "b4", "label": "checked"},
+                                            {"from": "b3", "to": "b4", "style": "dashed"},
+                                        ],
+                                    },
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/pp.txt",
+                                        "ranges": [[1, 1]],
+                                    },
+                                ],
+                                "notes": [
+                                    {
+                                        "text": "Merge phi.",
+                                        "status": "verified",
+                                        "anchors": [{"node": "b4"}, {"pane": 1, "from": "+2.4%"}],
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertEqual(problems, [])
+            self.assertEqual(
+                resolved["sections"][0]["blocks"][1]["notes"][0]["anchors"][0],
+                {"pane": 0, "node": "b4"},
+            )
+            rendered = text.render(resolved)
+            self.assertIn("[metric] sha256: +2.4%", rendered)
+            self.assertIn("b2 -> b4 (checked)", rendered)
+            self.assertIn("diagram (4 nodes, 4 edges)", text.render(resolved, summary=True))
+
+            # Hallucinated metric value not in the capture fails resolution.
+            fake = copy.deepcopy(doc)
+            fake["sections"][0]["blocks"][0]["items"][0]["value"] = "+99.9%"
+            problems, bad = check_repo(fake, work)
+            self.assertIsNone(bad)
+            self.assertIn("not found in any command-backed capture", problems[0].message)
+
+            # Unknown edge endpoint or unknown node anchor fails source check.
+            bad_edge = copy.deepcopy(doc)
+            bad_edge["sections"][0]["blocks"][1]["panes"][0]["edges"].append(
+                {"from": "b1", "to": "missing"}
+            )
+            found = problems_at(check_source(bad_edge, work))
+            self.assertIn("sections[0].blocks[1].panes[0].edges[4].to", found)
 
     def test_ambiguous_anchor_warns(self):
         pane = {"kind": "source", "path": "src/same.h", "ranges": [[1, 2]]}

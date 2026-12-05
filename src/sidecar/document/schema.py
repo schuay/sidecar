@@ -25,6 +25,12 @@ DOC_ID_RE = re.compile(r"^[a-z0-9]{8,24}$")
 ROLES = ("core", "support", "mechanical", "test")
 STATUSES = ("verified", "unverified", "review")
 LEVELS = ("high", "medium", "low")
+METRIC_TONES = ("good", "bad", "neutral")
+DIAGRAM_DIRECTIONS = ("TB", "LR")
+DIAGRAM_TONES = ("default", "accent", "good", "warn", "muted")
+DIAGRAM_EDGE_STYLES = ("solid", "dashed")
+MAX_DIAGRAM_NODES = 16
+MAX_DIAGRAM_EDGES = 24
 LANGS = ("", "cpp", "js", "ts", "py", "rs", "go", "sh", "asm", "maglev", "ir", "diff")
 MAX_INT = 10**9 - 1
 # Terminal colors a capture may show, and the weights; see ansi.py.
@@ -133,6 +139,11 @@ class Tagged:
 ID = Pattern(
     re.compile(r"^[a-z][a-z0-9-]{0,63}$"), 64, "an id of lowercase letters, digits and dashes"
 )
+NODE_ID = Pattern(
+    re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$"),
+    32,
+    "a node id of letters, digits, '_' and '-'",
+)
 LINK = Pattern(re.compile("^https://[^\\s\"'<>\\\\]*$"), 600, "an https link")
 # Passed to git: no leading '-' (an option), no whitespace or ':', no '..'
 # (a range).
@@ -184,7 +195,27 @@ GERRIT_PROJECT = Pattern(
 CAPTURE_ENTRY = Obj({}, {"command": Items(Text(1000), 64, 1), "cwd": Text(300)})
 
 
+def _diagram_pane() -> Obj:
+    node = Obj(
+        {"id": NODE_ID, "label": Text(80)},
+        {"sub": Text(120), "tone": Choice(DIAGRAM_TONES), "group": Text(40)},
+    )
+    edge = Obj(
+        {"from": NODE_ID, "to": NODE_ID},
+        {"label": Text(60), "style": Choice(DIAGRAM_EDGE_STYLES)},
+    )
+    return Obj(
+        {"nodes": Items(node, MAX_DIAGRAM_NODES, 1)},
+        {
+            "label": Text(60),
+            "direction": Choice(DIAGRAM_DIRECTIONS),
+            "edges": Items(edge, MAX_DIAGRAM_EDGES),
+        },
+    )
+
+
 def _pane(resolved: bool) -> Tagged:
+    diagram = _diagram_pane()
     if resolved:
         # Colored runs of a captured line, as offsets into its text.
         style = Items(
@@ -216,6 +247,7 @@ def _pane(resolved: bool) -> Tagged:
             {
                 "source": Obj(body, {**optional, "link": LINK, "rev": Text(20)}),
                 "capture": Obj(body, optional),
+                "diagram": diagram,
             },
         )
     ranges = Items(Items(Landmark(), 2, 1), MAX_RANGES, 1)
@@ -228,20 +260,24 @@ def _pane(resolved: bool) -> Tagged:
                 {**shared, "removed": Bool(), "rev": GIT_REV},
             ),
             "capture": Obj({"file": CAPTURE_NAME, "ranges": ranges}, shared),
+            "diagram": diagram,
         },
     )
 
 
 def _blocks(resolved: bool, nested: bool = False) -> Items:
     anchor = (
-        Obj({"pane": Int(), "start": Int(), "end": Int()})
+        Obj({"pane": Int()}, {"start": Int(), "end": Int(), "node": NODE_ID})
         if resolved
-        else Obj({"from": Landmark()}, {"pane": Int(), "to": Landmark()})
+        else Obj({}, {"pane": Int(), "from": Landmark(), "to": Landmark(), "node": NODE_ID})
     )
     note = Obj(
         {"text": Text(1000)},
         {"status": Choice(STATUSES), "anchors": Items(anchor, 8), "see": ID},
     )
+    metric_optional = {"detail": Text(160), "tone": Choice(METRIC_TONES)}
+    if not resolved:
+        metric_optional["match"] = Text(120)
     variants = {
         "prose": Obj({"md": Text(5000)}),
         "figure": Obj(
@@ -253,6 +289,15 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
                 "compare": Bool(),
                 "notes": Items(note, 12),
             },
+        ),
+        "metrics": Obj(
+            {
+                "items": Items(
+                    Obj({"label": Text(80), "value": Text(40), "see": ID}, metric_optional),
+                    8,
+                    1,
+                )
+            }
         ),
         "risks": Obj(
             {

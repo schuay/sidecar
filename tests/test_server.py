@@ -566,6 +566,26 @@ class ServerTest(unittest.TestCase):
             "resolved.sections[0].blocks[1].panes[0].segments[0].gap_before": lambda d: figure(d)[
                 "panes"
             ][0]["segments"][0].update(gap_before=[{"n": 1, "t": "ctx", "text": "x"}]),
+            "resolved.sections[0].blocks[1].notes[0].anchors[1]": lambda d: figure(d)["notes"][0][
+                "anchors"
+            ][1].update(node="b1"),
+            "resolved.sections[0].blocks[2].items[0].see": lambda d: d["resolved"]["sections"][0][
+                "blocks"
+            ].append(
+                {
+                    "type": "metrics",
+                    "items": [{"label": "x", "value": "1%", "see": "fig-b"}],
+                }
+            ),
+            "resolved.sections[0].blocks[1].panes[2].edges[0].to": lambda d: figure(d)[
+                "panes"
+            ].append(
+                {
+                    "kind": "diagram",
+                    "nodes": [{"id": "a", "label": "A"}],
+                    "edges": [{"from": "a", "to": "missing"}],
+                }
+            ),
             "resolved.sections[0].blocks[1].panes[1].segments[0].rows[0].style[0].style[0]": lambda d: (
                 figure(d)["panes"][1]["segments"][0]["rows"][0].update(
                     style=[{"start": 0, "end": 1, "style": ['x" onclick="y']}]

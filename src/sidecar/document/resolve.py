@@ -445,6 +445,8 @@ def _pane_of(panes: list[dict], landmark, path: str, fig_id: str) -> int:
     `landmark` names."""
     hits = []
     for i, pane in enumerate(panes):
+        if pane["kind"] == "diagram":
+            continue
         try:
             find(_shown(pane), landmark, 0)
         except NotFound:
@@ -463,6 +465,31 @@ def _pane_of(panes: list[dict], landmark, path: str, fig_id: str) -> int:
             f"{landmark!r} is found in panes {', '.join(map(str, hits))}",
             "set 'pane' to say which",
             f"{path}.from",
+            context,
+        )
+    return hits[0]
+
+
+def _diagram_pane_of(panes: list[dict], node_id: str, path: str, fig_id: str) -> int:
+    """Return the index of the one diagram pane among `panes` containing `node_id`."""
+    hits = [
+        i
+        for i, pane in enumerate(panes)
+        if pane["kind"] == "diagram" and any(n["id"] == node_id for n in pane["nodes"])
+    ]
+    context = f"#{fig_id}" if fig_id else ""
+    if not hits:
+        raise ResolveError(
+            f"node {node_id!r} not found in any diagram pane",
+            "check the node id, or set 'pane'",
+            f"{path}.node",
+            context,
+        )
+    if len(hits) > 1:
+        raise ResolveError(
+            f"node {node_id!r} is found in diagram panes {', '.join(map(str, hits))}",
+            "set 'pane' to say which",
+            f"{path}.node",
             context,
         )
     return hits[0]
@@ -499,6 +526,10 @@ class _Resolver:
         self.collect = collect
         self.problems: list[Problem] = []
         self.captures: dict = {}
+        # Command-backed capture text shown by each resolved figure id, used to
+        # verify metric values against real captured output.
+        self._figure_captures: dict[str, list[str]] = {}
+        self._pending_metrics: list[tuple[str, dict]] = []
 
     def fail(self, error: ResolveError) -> None:
         if not self.collect:
@@ -555,6 +586,13 @@ class _Resolver:
         return resolved
 
     def pane(self, pane: dict, path: str, fig_id: str = "") -> dict:
+        if pane["kind"] == "diagram":
+            return {
+                "kind": "diagram",
+                "nodes": [dict(n) for n in pane["nodes"]],
+                **({k: pane[k] for k in ("label", "direction") if k in pane}),
+                **({"edges": [dict(e) for e in pane["edges"]]} if "edges" in pane else {}),
+            }
         ctx = self.ctx
         pane_rev = pane.get("rev")
         name = pane["path"] if pane["kind"] == "source" else pane["file"]
@@ -698,6 +736,48 @@ class _Resolver:
             for j, spec in enumerate(note.get("anchors", [])):
                 where = f"{path}.notes[{i}].anchors[{j}]"
                 anchor = spec
+                if "node" in spec:
+                    if "pane" not in spec:
+                        if None in panes:
+                            continue
+                        try:
+                            anchor = {
+                                **spec,
+                                "pane": _diagram_pane_of(panes, spec["node"], where, fig_id),
+                            }
+                        except ResolveError as e:
+                            self.fail(e)
+                            continue
+                    index = anchor["pane"]
+                    if not 0 <= index < len(panes):
+                        self.fail(
+                            ResolveError(
+                                f"no pane {index}",
+                                path=f"{where}.pane",
+                                context=f"#{fig_id}" if fig_id else "",
+                            )
+                        )
+                    elif panes[index] is not None:
+                        target_pane = panes[index]
+                        if target_pane["kind"] != "diagram":
+                            self.fail(
+                                ResolveError(
+                                    "node anchors apply only to diagram panes",
+                                    path=f"{where}.node",
+                                    context=f"#{fig_id}" if fig_id else "",
+                                )
+                            )
+                        elif not any(n["id"] == anchor["node"] for n in target_pane["nodes"]):
+                            self.fail(
+                                ResolveError(
+                                    f"unknown node {anchor['node']!r} in pane {index}",
+                                    path=f"{where}.node",
+                                    context=f"#{fig_id}" if fig_id else "",
+                                )
+                            )
+                        else:
+                            anchors.append({"pane": index, "node": anchor["node"]})
+                    continue
                 if "pane" not in spec:
                     if None in panes:
                         # A pane failed and was reported; the anchor may be in it.
@@ -726,11 +806,25 @@ class _Resolver:
             return None
         if block.get("compare") and len(panes) == 2:
             _mark_compare(panes[0], panes[1])
+        if fig_id:
+            cap_texts = [
+                "\n".join(row["text"] for s in p["segments"] for row in s["rows"])
+                for p in panes
+                if p["kind"] == "capture" and p.get("command")
+            ]
+            if cap_texts:
+                self._figure_captures[fig_id] = cap_texts
         return {**block, "panes": panes, "notes": notes}
 
     def block(self, block: dict, path: str) -> dict | None:
         if block["type"] == "figure":
             return self.figure(block, path)
+        if block["type"] == "metrics":
+            items = []
+            for i, item in enumerate(block["items"]):
+                self._pending_metrics.append((f"{path}.items[{i}]", item))
+                items.append({k: v for k, v in item.items() if k != "match"})
+            return {"type": "metrics", "items": items}
         if block["type"] == "aside":
             return {
                 **block,
@@ -779,6 +873,18 @@ class _Resolver:
             }
             for i, section in enumerate(doc["sections"])
         ]
+        for where, item in self._pending_metrics:
+            needle = item.get("match") or item["value"]
+            texts = self._figure_captures.get(item["see"], [])
+            if not any(needle in text for text in texts):
+                field = "match" if "match" in item else "value"
+                self.fail(
+                    ResolveError(
+                        f"{needle!r} not found in any command-backed capture of #{item['see']}",
+                        "set 'match' to exact text in the capture, or verify the value",
+                        f"{where}.{field}",
+                    )
+                )
         result = {
             "version": doc["version"],
             "title": doc["title"],

@@ -534,6 +534,67 @@ test('Phase 3: keyboard stepping, deep-link note focus, and expandable context g
   ctrl.destroy();
 });
 
+test('Phase 4: DiagramPane with Dagre layout, diagram-to-code connectors, and MetricsStrip', () => {
+  const {doc} = makeEnv();
+  const navigated = [];
+
+  // DiagramPane standalone renders nodes, edges, and groups cleanly.
+  const diagramPane = {
+    kind: 'diagram',
+    label: 'CFG',
+    nodes: [
+      {id: 'b1', label: 'Entry'},
+      {id: 'b2', label: 'Fast path', sub: 'Uint32', tone: 'good', group: 'Diamond'},
+      {id: 'b3', label: 'Merge', tone: 'accent'},
+    ],
+    edges: [
+      {from: 'b1', to: 'b2', label: 'uint32'},
+      {from: 'b2', to: 'b3', style: 'dashed'},
+    ],
+  };
+  const dp = ui.DiagramPane(diagramPane, {document: doc});
+  assert.strictEqual(dp.querySelectorAll('.sc-dnode').length, 3);
+  assert.strictEqual(dp.querySelectorAll('.sc-dedge').length, 2);
+  assert.strictEqual(dp.querySelectorAll('.sc-dgroup').length, 1);
+
+  // Figure with DiagramPane + CodePane anchors both node and code line with connector.
+  const mixedFig = {
+    type: 'figure',
+    id: 'fig-mix',
+    panes: [diagramPane, sampleFigure().panes[1]],
+    notes: [
+      {
+        text: 'Diagram node linked to graph line.',
+        anchors: [{pane: 0, node: 'b2'}, {pane: 1, start: 1, end: 1}],
+      },
+    ],
+  };
+  const fig = ui.Figure(mixedFig, {document: doc});
+  const dnode = fig.element.querySelector('.sc-dnode[data-node="b2"]');
+  assert.ok(dnode && dnode.has('anch'));
+  assert.strictEqual(dnode.querySelectorAll('.sc-dbadge').length, 1);
+  // Clicking the diagram node pins the note and lights up both node and code row.
+  fig.element.querySelector('.sc-panes').dispatch('click', {target: dnode});
+  assert.ok(dnode.has('on'));
+  assert.ok(fig.element.querySelector('.sc-row[data-n="1"]').has('on'));
+  assert.ok(fig.element.querySelectorAll('svg.sc-links path').length >= 2);
+  fig.destroy();
+
+  // MetricsStrip renders tone classes safely and navigates to see figure.
+  const metrics = ui.MetricsStrip({
+    items: [
+      {label: 'JetStream2', value: '+2.4%', tone: 'good', detail: 'sha256', see: 'fig-mix'},
+      {label: 'Bad tone', value: '0%', tone: 'good x" onclick="y', see: 'fig-mix'},
+    ],
+  }, {document: doc, onNavigate: id => navigated.push(id)});
+  const cards = metrics.querySelectorAll('.sc-metric');
+  assert.strictEqual(cards.length, 2);
+  assert.ok(cards[0].has('tone-good'));
+  assert.ok(cards[1].has('tone-neutral'));
+  cards[0].dispatch('click', {preventDefault() {}});
+  assert.deepStrictEqual(navigated, ['fig-mix']);
+});
+
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {
   const pagePy = fs.readFileSync(path.join(__dirname, '../src/sidecar/page.py'), 'utf8');
   const match = pagePy.match(/UI_JS_FILES\s*=\s*\(([\s\S]*?)\)/);

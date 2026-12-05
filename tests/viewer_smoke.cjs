@@ -130,13 +130,13 @@ for (const figure of figures) {
   const notes = figure.querySelectorAll('.sc-note');
   notes.forEach((note, i) => {
     note.dispatch('mouseenter');
-    const lit = figure.querySelectorAll('.sc-row.on').length;
+    const lit = figure.querySelectorAll('.sc-row.on').length + figure.querySelectorAll('.sc-dnode.on').length;
     if (!lit || !note.has('on') || !figure.has('active')) {
-      console.log(`FAIL ${figure.id} note ${i + 1}: hover lit ${lit} rows`);
+      console.log(`FAIL ${figure.id} note ${i + 1}: hover lit ${lit} targets`);
       failures++;
     }
     note.dispatch('mouseleave');
-    if (figure.querySelectorAll('.sc-row.on').length || figure.has('active')) {
+    if (figure.querySelectorAll('.sc-row.on').length || figure.querySelectorAll('.sc-dnode.on').length || figure.has('active')) {
       console.log(`FAIL ${figure.id} note ${i + 1}: highlight not cleared`);
       failures++;
     }
