@@ -96,6 +96,24 @@ def cmd_capture(args) -> int:
     return 0
 
 
+def cmd_pane(args) -> int:
+    pane = operations.pane(
+        args.document,
+        args.file,
+        args.lines,
+        capture=args.capture,
+        rev=args.rev,
+        label=args.label,
+        figure=args.figure,
+        repo=args.repo,
+    )
+    if args.figure:
+        print(f"added the pane to #{args.figure}", file=sys.stderr)
+    else:
+        print(json.dumps(pane, ensure_ascii=False))
+    return 0
+
+
 def cmd_resolve(args) -> int:
     resolved, warnings = operations.resolve(args.document, args.repo)
     _print_problems(warnings, sys.stderr)
@@ -343,6 +361,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="replace hex addresses of 6+ digits with 0x…, for output that differs per run",
     )
     p.set_defaults(run=cmd_capture)
+
+    p = sub.add_parser(
+        "pane",
+        help="build a pane for given lines, with landmarks chosen for you: pane DOC FILE 820-830,935",
+    )
+    document(p)
+    p.add_argument("file", help="source path, or with --capture a file under captures/")
+    p.add_argument("lines", help="line spans in file order, e.g. 820-830,935")
+    p.add_argument("--capture", action="store_true", help="FILE is a capture file")
+    p.add_argument("--rev", help="read the source at this git revision instead of anchor.commit")
+    p.add_argument("--label", help="pane label")
+    p.add_argument("--figure", help="append the pane to this figure instead of printing it")
+    repo(p)
+    p.set_defaults(run=cmd_pane)
 
     p = sub.add_parser("resolve", help="print or write the resolved JSON interchange document")
     document(p)

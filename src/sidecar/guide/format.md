@@ -72,17 +72,18 @@ are not allowed):
 
 Ranges are searched in file order: each starts after the previous one ends,
 and its end is searched from its start line, so `["text", "text"]` is one
-line. If a range's `start` matches more than one line, the first is used and
-the check warns; name an earlier line first to make it unique.
+line. If a range's `start` is a text that matches more than one line, the
+first is used and the check warns; name an earlier line first to make it
+unique. A list does not warn: it already says which occurrence it means.
 
 ## Notes
 
 `text`, an optional `status`, and `anchors`: a list of `{pane, from, to}`.
 `pane` is an index into the figure's panes; `from` and `to` are single-line
 landmarks searched among the lines the pane shows (`to` is optional, searched
-from `from`'s line inclusive). If `from` matches several lines, the first is
-used and the check warns; if an explicit `to` differs from `from` yet matches
-the same line, the check warns.
+from `from`'s line inclusive). If `from` is a text that matches several
+lines, the first is used and the check warns; if an explicit `to` differs
+from `from` yet matches the same line, the check warns.
 
 `status` says how far a claim can be trusted:
 

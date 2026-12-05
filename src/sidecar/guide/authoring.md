@@ -15,8 +15,11 @@ space.
 2. Read the code. Decide what the reader must understand, and in which order.
 3. Produce examples with `sidecar capture NAME --dir DIR -- COMMAND...`. It
    stores the output and prints a pane to paste into a figure.
-4. Write the document. After each edit run `sidecar check DIR/walkthrough.json`;
-   it needs no repository and takes milliseconds.
+4. Write the document. For code, `sidecar pane DIR/walkthrough.json PATH
+   820-830,935 --figure ID` adds a pane showing those lines to a figure, with
+   landmarks chosen for you (`--capture` for a capture file). After each edit
+   run `sidecar check DIR/walkthrough.json`; it needs no repository and takes
+   milliseconds.
 5. `sidecar check DIR/walkthrough.json --resolve --strict` resolves every
    landmark using `anchor.root` (pass `--repo` only to override). Fix all
    errors and treat warnings as review comments.

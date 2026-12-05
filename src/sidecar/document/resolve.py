@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ..errors import Problem, SidecarError
-from .landmarks import NotFound, closest, describe, find, matches
+from .landmarks import NotFound, closest, find, matches
 from .schema import has_diff, walk_panes
 
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
@@ -340,20 +340,41 @@ def closest_line(lines: list[str], landmark: str, lo: int, hi: int) -> str:
     return closest(((n, lines[n - 1]) for n in range(lo, hi + 1)), landmark)
 
 
+def pane_lines(ctx: SourceContext, base: Path, pane: dict, path: str) -> list[str]:
+    """Return the lines of the file a source or capture pane shows."""
+    if pane["kind"] == "capture":
+        try:
+            text = capture_path(base, pane["file"]).read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            raise ResolveError("capture file not found", path=f"{path}.file") from None
+        return split_lines(text)
+    rev = pane.get("rev") or ctx.commit
+    if not rev:
+        return ctx.local_file(pane["path"], f"{path}.path")
+    try:
+        return ctx.git_file(pane["path"], rev, f"{path}.rev" if "rev" in pane else f"{path}.path")
+    except ResolveError as e:
+        raise ResolveError(e.detail, e.hint or "check the path", e.path or f"{path}.path") from None
+
+
 def _numbered(lines: list[str]) -> list[tuple[int, str]]:
     return list(enumerate(lines, 1))
 
 
-def _ambiguous(landmark, found) -> tuple[str, str]:
-    """The message and hint for a landmark whose last step matches several
-    lines."""
+def _ambiguous_text(landmark, found) -> bool:
+    """Whether a single text names one of several lines it matches. A list
+    states which occurrence it means, and a line number is exact."""
+    return isinstance(landmark, str) and len(found.candidates) > 1
+
+
+def _ambiguous(landmark: str, found) -> tuple[str, str]:
+    """The message and hint for a text that matches several lines."""
     shown = ", ".join(map(str, found.candidates[:5]))
     if len(found.candidates) > 5:
         shown += "..."
-    last = landmark[-1] if isinstance(landmark, list) else landmark
     return (
-        f"{describe(landmark)} matches lines {shown}; using {found.line}",
-        f"make it name one line, e.g. by naming an earlier line first: [<earlier>, {last!r}]",
+        f"{landmark!r} matches lines {shown}; using {found.line}",
+        f"make it name one line, e.g. by naming an earlier line first: [<earlier>, {landmark!r}]",
     )
 
 
@@ -399,7 +420,7 @@ class _Resolver:
                 where,
                 context,
             ) from None
-        if warn_ambiguous and len(found.candidates) > 1:
+        if warn_ambiguous and _ambiguous_text(landmark, found):
             self.warn(path, *_ambiguous(landmark, found), context)
         return found.line
 
@@ -426,43 +447,18 @@ class _Resolver:
         pane_rev = pane.get("rev")
         name = pane["path"] if pane["kind"] == "source" else pane["file"]
         pane_ctx = f"#{fig_id}, {name}" if fig_id else name
-        if pane["kind"] == "source":
-            target_rev = pane_rev or ctx.commit
-            if target_rev:
-                try:
-                    lines = ctx.git_file(
-                        name, target_rev, f"{path}.rev" if pane_rev else f"{path}.path"
-                    )
-                except ResolveError as e:
-                    where = e.path or f"{path}.path"
-                    hint = e.hint or "check the path"
-                    raise ResolveError(e.detail, hint, where, pane_ctx) from None
-                # Only mark diff lines for the anchor's commit, not another
-                # revision shown for comparison.
-                at_commit = pane_rev is None or (
-                    ctx.resolve_commit(pane_rev, f"{path}.rev") == ctx.commit_sha
-                )
-                if ctx.has_diff and at_commit:
-                    added, removed = ctx.edits(name)
-                else:
-                    added, removed = set(), {}
-            else:
-                try:
-                    lines = ctx.local_file(name, f"{path}.path")
-                except ResolveError as e:
-                    raise ResolveError(
-                        e.detail, e.hint, e.path or f"{path}.path", pane_ctx
-                    ) from None
-                added, removed = set(), {}
-        else:
-            try:
-                text = capture_path(self.base, name).read_text(encoding="utf-8", errors="replace")
-            except FileNotFoundError:
-                raise ResolveError(
-                    "capture file not found", path=f"{path}.file", context=pane_ctx
-                ) from None
-            lines = split_lines(text)
-            added, removed = set(), {}
+        try:
+            lines = pane_lines(ctx, self.base, pane, path)
+        except ResolveError as e:
+            raise ResolveError(e.detail, e.hint, e.path, pane_ctx) from None
+        added, removed = set(), {}
+        # Only mark diff lines for the anchor's commit, not another revision
+        # shown for comparison.
+        at_commit = pane_rev is None or (
+            ctx.resolve_commit(pane_rev, f"{path}.rev") == ctx.commit_sha
+        )
+        if pane["kind"] == "source" and ctx.has_diff and at_commit:
+            added, removed = ctx.edits(name)
 
         segments = []
         total_rows = 0
@@ -533,7 +529,7 @@ class _Resolver:
                 raise ResolveError(
                     f"{e.needle!r} not found in the pane", hint, where + step, pane_ctx
                 ) from None
-            if len(found.candidates) > 1 and where.endswith(".from"):
+            if where.endswith(".from") and _ambiguous_text(landmark, found):
                 self.warn(where, *_ambiguous(landmark, found), pane_ctx)
             return found.line
 

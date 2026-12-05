@@ -71,13 +71,6 @@ def find(numbered: Numbered, landmark, after: int) -> Found:
     return Found(hits[0], tuple(hits))
 
 
-def describe(landmark) -> str:
-    """Quote a landmark for a message."""
-    if isinstance(landmark, list):
-        return " then ".join(repr(step) for step in landmark)
-    return repr(landmark)
-
-
 def closest(candidates, needle: str) -> str:
     """Return a hint naming the (number, text) candidate that most resembles
     a text that was not found."""
@@ -95,3 +88,58 @@ def closest(candidates, needle: str) -> str:
     if best is None:
         return ""
     return f"closest is line {best}: {best_text.strip()[:100]!r}"
+
+
+def suggest(numbered: Numbered, line: int, after: int):
+    """Return a landmark that `find` resolves to `line` when searching from
+    `after`: the line's own text if that is its first match, else that text
+    behind the text of an earlier line, else the text repeated, else the
+    line number. A single text is chosen only if it matches no other line
+    from `after` on, so that the resolver does not warn about it."""
+    texts = dict(numbered)
+    own = _text(texts.get(line, ""))
+    if not own:
+        return line
+
+    def names(landmark) -> bool:
+        try:
+            return find(numbered, landmark, after).line == line
+        except NotFound:
+            return False
+
+    try:
+        first = find(numbered, own, after)
+    except NotFound:
+        first = None
+    if first and first.line == line and len(first.candidates) == 1:
+        return own
+    # The nearest earlier line whose text first matches between the previous
+    # occurrence of `own` and `line` (exclusive), unique texts first.
+    earlier = [n for n, text in numbered if after <= n < line and matches(text, own)]
+    floor = earlier[-1] if earlier else after - 1
+    fallback = None
+    for n in range(line - 1, floor, -1):
+        text = _text(texts.get(n, ""))
+        if not text or not names([text, own]):
+            continue
+        if len(find(numbered, text, after).candidates) == 1:
+            return [text, own]
+        fallback = fallback or [text, own]
+    if fallback:
+        return fallback
+    repeated = [own] * (len(earlier) + 1)
+    if earlier and len(repeated) <= MAX_STEPS and names(repeated):
+        return repeated
+    return line
+
+
+# The most texts a landmark list may hold; schema.py enforces it.
+MAX_STEPS = 8
+# The longest text a landmark may hold; schema.py enforces it.
+MAX_TEXT = 300
+
+
+def _text(line: str) -> str:
+    """The text a landmark for `line` uses: the line without surrounding
+    whitespace, cut to the length a landmark may have."""
+    return line.strip()[:MAX_TEXT]

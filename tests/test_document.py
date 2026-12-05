@@ -14,7 +14,7 @@ from pathlib import Path
 
 from helpers import document, make_repo
 
-from sidecar.document import schema, text
+from sidecar.document import compose, landmarks, schema, text
 from sidecar.document.check import BUDGETS, check_repo, check_source, errors
 from sidecar.document.resolve import ResolveError, resolve
 from sidecar.document.schema import RESOLVED, SOURCE, json_schema, validate
@@ -318,6 +318,55 @@ class ReferenceTest(unittest.TestCase):
             )
             doc["sections"][0]["blocks"][1]["items"][0]["see"] = "fig-ev"
             self.assertEqual(errors(check_source(doc, base)), [])
+
+
+class LandmarkSuggestTest(unittest.TestCase):
+    LINES = (
+        "int a() {",
+        "  return 1;",
+        "}",
+        "",
+        "int b() {",
+        "  if (x) {",
+        "    return 1;",
+        "  }",
+        "}",
+        "#define X",
+        "#define X",
+        "  ^caret",
+        "}",
+    )
+
+    def test_every_line_from_every_start(self):
+        numbered = list(enumerate(self.LINES, 1))
+        for after in range(1, len(self.LINES) + 1):
+            for line in range(after, len(self.LINES) + 1):
+                landmark = landmarks.suggest(numbered, line, after)
+                found = landmarks.find(numbered, landmark, after)
+                self.assertEqual(found.line, line, (after, line, landmark))
+                problems = []
+                validate(schema.Landmark(), landmark, "", problems)
+                self.assertEqual(problems, [], landmark)
+                if isinstance(landmark, str):
+                    # A single text is chosen only when it names no other line.
+                    self.assertEqual(found.candidates, (line,), landmark)
+
+    def test_prefers_readable_landmarks(self):
+        numbered = list(enumerate(self.LINES, 1))
+        self.assertEqual(landmarks.suggest(numbered, 5, 1), "int b() {")
+        self.assertEqual(landmarks.suggest(numbered, 9, 6), ["}", "}"])
+        # The first match, but `}` also closes line 13 and nothing earlier is
+        # in the search window: only the line number is exact.
+        self.assertEqual(landmarks.suggest(numbered, 3, 3), 3)
+        self.assertEqual(landmarks.suggest(numbered, 11, 1), ["#define X", "#define X"])
+        # A blank line has no text to find.
+        self.assertEqual(landmarks.suggest(numbered, 4, 1), 4)
+
+    def test_parse_lines(self):
+        self.assertEqual(compose.parse_lines("3-5, 9,11-11"), [(3, 5), (9, 9), (11, 11)])
+        for bad in ("5-3", "3-5,4", "x", "0", "1-2,"):
+            with self.assertRaises(SidecarError, msg=bad):
+                compose.parse_lines(bad)
 
 
 class StyleTest(unittest.TestCase):

@@ -19,6 +19,7 @@ from helpers import document, make_repo, write
 from sidecar import cli, client, operations
 from sidecar.client import ClientError
 from sidecar.document.capture import clean
+from sidecar.document.check import check_repo
 from sidecar.document.scaffold import guess_role, parse_change_url, split_subject
 from sidecar.errors import CheckFailed, SidecarError
 from sidecar.server.app import make_server
@@ -266,6 +267,26 @@ class ClientTest(unittest.TestCase):
             operations.build(path, self.root / "broken/out.html")
         self.assertEqual(len(caught.exception.problems), 1)
         self.assertFalse((self.root / "broken/out.html").exists())
+
+    def test_pane_command(self):
+        path = write(self.root / "pane", document(self.commits["change"], self.repo))
+        status, out, err = run_cli("pane", str(path), "src/a.cc", "1,5-8")
+        self.assertEqual(status, 0, err)
+        pane = json.loads(out)
+        self.assertEqual(pane["ranges"], [["int  a() {"], ["int b() {", "}"]])
+
+        # Into a figure: the document gains the pane and still resolves to
+        # exactly the lines asked for.
+        status, _, err = run_cli("pane", str(path), "src/a.cc", "2-3", "--figure", "fig-a")
+        self.assertEqual(status, 0, err)
+        problems, resolved = check_repo(json.loads(path.read_text()), path.parent)
+        self.assertEqual(problems, [])
+        segment = resolved["sections"][0]["blocks"][0]["panes"][2]["segments"][0]
+        self.assertEqual((segment["start"], segment["end"]), (2, 3))
+
+        self.assertEqual(run_cli("pane", str(path), "src/a.cc", "1", "--figure", "nope")[0], 1)
+        self.assertEqual(run_cli("pane", str(path), "src/a.cc", "3,1")[0], 1)
+        self.assertEqual(run_cli("pane", str(path), "src/a.cc", "99")[0], 1)
 
     def test_capture(self):
         target = self.root / "capture"

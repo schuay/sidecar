@@ -19,9 +19,15 @@ from urllib.parse import urlsplit
 from . import client, config, page
 from .client import ClientError
 from .document import capture as capture_
-from .document import scaffold, text
+from .document import compose, scaffold, text
 from .document.check import check_repo, check_source, check_stored
-from .document.resolve import capture_path, collect_captures
+from .document.resolve import (
+    ResolveError,
+    SourceContext,
+    capture_path,
+    collect_captures,
+    pane_lines,
+)
 from .document.schema import DOC_ID_RE, RESOLVED, SCHEMA_VERSION, SOURCE, json_schema
 from .errors import CheckFailed, DocumentError, Problem, SidecarError
 
@@ -137,9 +143,51 @@ def init(
     if target.exists() and not force:
         raise SidecarError(f"{target} exists", "pass --force to replace it")
     doc = scaffold.scaffold(repo, commit, coordinates, base=base, snapshot=snapshot, root=root)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    save(target, doc)
     return target
+
+
+def save(path: Path, doc: dict) -> None:
+    """Write a document the way `init` lays it out."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def pane(
+    path: Path,
+    file: str,
+    lines: str,
+    *,
+    capture: bool = False,
+    rev: str | None = None,
+    label: str | None = None,
+    figure: str | None = None,
+    repo: str | None = None,
+) -> dict:
+    """Build a pane that shows `lines` (e.g. '820-830,935') of `file`, a
+    source path or, with `capture`, a capture file. Its landmarks are text
+    wherever text names the line. With `figure`, the pane is also appended
+    to that figure in the document."""
+    doc, base = load(path)
+    spec: dict = {"kind": "capture", "file": file} if capture else {"kind": "source", "path": file}
+    if rev:
+        spec["rev"] = rev
+    try:
+        context = SourceContext(doc.get("anchor", {}), base, repo)
+        text_lines = pane_lines(context, base, spec, "pane")
+    except ResolveError as e:
+        raise SidecarError(e.detail, e.hint) from None
+    result = {**spec, "ranges": compose.ranges_for(text_lines, compose.parse_lines(lines))}
+    if label:
+        result["label"] = label
+    if figure:
+        compose.add_pane(doc, figure, result)
+        problems = check_source(doc, base)
+        if any(p.severity == "error" for p in problems):
+            raise CheckFailed(problems)
+        save(path, doc)
+    return result
 
 
 def capture(directory: Path, name: str, argv: list[str], **options) -> dict:

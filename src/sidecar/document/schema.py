@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass, field
 
 from ..errors import Problem
+from .landmarks import MAX_STEPS as MAX_LANDMARK_STEPS
+from .landmarks import MAX_TEXT as MAX_LANDMARK_TEXT
 
 SCHEMA_VERSION = 1
 
@@ -28,10 +30,10 @@ LEVELS = ("high", "medium", "low")
 LANGS = ("", "cpp", "js", "maglev")
 MAX_INT = 10**9 - 1
 MAX_PANES = 3
+MAX_RANGES = 12
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
-MAX_LANDMARK_STEPS = 8
 
 
 @dataclass(frozen=True)
@@ -129,7 +131,11 @@ GIT_REV = Pattern(
 )
 # Text a line must contain, or with a leading '^' start with: one line, at
 # most 300 characters besides the '^', and not '^' alone.
-LANDMARK_TEXT = Pattern(re.compile(r"^(?!\^$)\^?[^\n\r]{1,300}$"), 301, "text to find")
+LANDMARK_TEXT = Pattern(
+    re.compile(rf"^(?!\^$)\^?[^\n\r]{{1,{MAX_LANDMARK_TEXT}}}$"),
+    MAX_LANDMARK_TEXT + 1,
+    "text to find",
+)
 # A full SHA-1 or SHA-256 commit hash, as git prints it.
 COMMIT_HASH = Pattern(
     re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$"),
@@ -191,7 +197,7 @@ def _pane(resolved: bool) -> Tagged:
                 "capture": Obj(body, optional),
             },
         )
-    ranges = Items(Items(Landmark(), 2, 1), 12, 1)
+    ranges = Items(Items(Landmark(), 2, 1), MAX_RANGES, 1)
     shared = {"label": Text(60), "lang": Choice(LANGS)}
     return Tagged(
         "kind",
