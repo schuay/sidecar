@@ -108,7 +108,19 @@
     const state = {hover: null, pinned: null};
     let onLayoutRefresh = () => {};
     const paneCtx = {...ctx, onLayoutChange: () => onLayoutRefresh()};
-    const paneEls = paneList.map(p => (p.kind === 'diagram' ? DiagramPane(p, paneCtx) : CodePane(p, paneCtx)));
+    const paneEls = paneList.map((p, paneIdx) => (
+        p.kind === 'diagram'
+            ? DiagramPane(p, {
+                ...paneCtx,
+                onSelectFrame: frameIdx => {
+                  const pinned = state.pinned;
+                  if (pinned != null &&
+                      rowsOf[pinned].some(g => g.pane === paneIdx && g.frame != null && g.frame !== frameIdx)) {
+                    unpin();
+                  }
+                },
+              })
+            : CodePane(p, paneCtx)));
     // In a stack, each pane is a step with room for its notes beside it.
     const steps = stacked ? paneEls.map(el => h('div', {class: 'sc-step'}, el)) : [];
     const panes = stacked
@@ -181,7 +193,14 @@
         const paneEl = paneEls[anchor.pane];
         if (!paneEl) continue;
         if (anchor.node) {
-          const dnode = [...paneEl.querySelectorAll('.sc-dnode[data-node]')]
+          let searchRoot = paneEl;
+          let frameIdx = null;
+          if (Number.isInteger(anchor.frame)) {
+            frameIdx = anchor.frame;
+            searchRoot = [...paneEl.querySelectorAll('.sc-dframe[data-frame]')]
+                .find(el => Number(el.dataset.frame) === frameIdx) || paneEl;
+          }
+          const dnode = [...searchRoot.querySelectorAll('.sc-dnode[data-node]')]
               .find(el => el.dataset.node === anchor.node);
           const group = dnode ? [dnode] : [];
           if (dnode) {
@@ -207,7 +226,7 @@
               dnode.append(bg);
             }
           }
-          rowsOf[i].push({pane: anchor.pane, rows: group});
+          rowsOf[i].push({pane: anchor.pane, frame: frameIdx, rows: group});
           continue;
         }
         const code = paneEl.querySelector('.sc-code-inner');
@@ -281,14 +300,22 @@
         el.classList.toggle('on', i === active);
         el.classList.toggle('pinned', i === state.pinned);
       });
+      const framedShown = new Set();
       if (active != null) {
         for (const group of rowsOf[active]) {
+          if (group.frame != null && paneEls[group.pane] && typeof paneEls[group.pane]._setFrame === 'function') {
+            paneEls[group.pane]._setFrame(group.frame);
+            framedShown.add(group.pane);
+          }
           for (const row of group.rows) {
             row.classList.add('on');
             row.style.setProperty('--sc-c', `var(--sc-n${active % NOTE_COLORS + 1})`);
           }
         }
       }
+      paneEls.forEach((el, pIdx) => {
+        if (!framedShown.has(pIdx) && typeof el._resetFrame === 'function') el._resetFrame();
+      });
       drawLinks(ownerDoc, svg, panes, paneEls, active == null ? [] : rowsOf[active],
                 `var(--sc-n${(active ?? 0) % NOTE_COLORS + 1})`);
     }

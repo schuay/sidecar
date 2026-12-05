@@ -1435,6 +1435,94 @@ class ResolveTest(unittest.TestCase):
             # Supported prose list with nested bold + code + italic produces zero warnings.
             self.assertFalse(any(p.path == "sections[0].blocks[2].md" for p in problems))
 
+    def test_framed_diagram_pane_resolution_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            doc = {
+                "version": 1,
+                "title": "Stepped diagram",
+                "lede": "Mutations.",
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "Steps",
+                        "blocks": [
+                            {
+                                "type": "figure",
+                                "id": "fig-steps",
+                                "panes": [
+                                    {
+                                        "kind": "diagram",
+                                        "label": "Heap",
+                                        "frames": [
+                                            {
+                                                "label": "Before",
+                                                "nodes": [
+                                                    {"id": "a", "label": "A"},
+                                                    {"id": "b", "label": "B"},
+                                                ],
+                                                "edges": [{"from": "a", "to": "b"}],
+                                            },
+                                            {
+                                                "label": "After",
+                                                "nodes": [
+                                                    {"id": "b", "label": "B (root)"},
+                                                    {"id": "c", "label": "C"},
+                                                ],
+                                                "edges": [{"from": "b", "to": "c"}],
+                                            },
+                                        ],
+                                    }
+                                ],
+                                "notes": [
+                                    {
+                                        "text": "Initial.",
+                                        "anchors": [{"pane": 0, "frame": 0, "node": "a"}],
+                                    },
+                                    {
+                                        "text": "Mutated.",
+                                        "anchors": [{"frame": 1, "node": "c"}],
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertEqual(problems, [])
+            self.assertEqual(
+                resolved["sections"][0]["blocks"][0]["notes"][1]["anchors"][0],
+                {"pane": 0, "frame": 1, "node": "c"},
+            )
+            rendered = text.render(resolved)
+            self.assertIn("-- frame 0: Before", rendered)
+            self.assertIn("-- frame 1: After", rendered)
+            self.assertIn("pane 0[1]:c", rendered)
+            self.assertIn("diagram (2 frames)", text.render(resolved, summary=True))
+
+            # Reject mixing nodes and frames, out-of-range frame, and unknown node in frame.
+            bad_mix = copy.deepcopy(doc)
+            bad_mix["sections"][0]["blocks"][0]["panes"][0]["nodes"] = [{"id": "x", "label": "X"}]
+            self.assertIn(
+                "sections[0].blocks[0].panes[0]", problems_at(check_source(bad_mix, work))
+            )
+
+            bad_frame = copy.deepcopy(doc)
+            bad_frame["sections"][0]["blocks"][0]["notes"][0]["anchors"][0]["frame"] = 5
+            self.assertIn(
+                "sections[0].blocks[0].notes[0].anchors[0].frame",
+                problems_at(check_source(bad_frame, work)),
+            )
+
+            bad_node = copy.deepcopy(doc)
+            bad_node["sections"][0]["blocks"][0]["notes"][0]["anchors"][0]["node"] = "c"
+            self.assertIn(
+                "sections[0].blocks[0].notes[0].anchors[0].node",
+                problems_at(check_source(bad_node, work)),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

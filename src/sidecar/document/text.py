@@ -41,9 +41,16 @@ def _summary_blocks(blocks: list, out: list[str], indent: str) -> None:
             for i, pane in enumerate(block["panes"]):
                 label = f" [{pane['label']}]" if "label" in pane else ""
                 if pane["kind"] == "diagram":
-                    nodes = len(pane["nodes"])
-                    edges = len(pane.get("edges", []))
-                    out.append(f"{indent}  pane {i}{label}: diagram ({nodes} nodes, {edges} edges)")
+                    if "frames" in pane:
+                        out.append(
+                            f"{indent}  pane {i}{label}: diagram ({len(pane['frames'])} frames)"
+                        )
+                    else:
+                        nodes = len(pane["nodes"])
+                        edges = len(pane.get("edges", []))
+                        out.append(
+                            f"{indent}  pane {i}{label}: diagram ({nodes} nodes, {edges} edges)"
+                        )
                     continue
                 segments = pane["segments"]
                 spans = ", ".join(f"{s['start']}-{s['end']}" for s in segments)
@@ -169,17 +176,28 @@ def _figure(block: dict, out: list[str], code: bool, indent: str) -> None:
     for i, pane in enumerate(block["panes"]):
         label = f" {pane['label']}" if "label" in pane else ""
         if pane["kind"] == "diagram":
-            out.append(f"{indent}   pane {i}:{label}  diagram")
+            frames = pane.get("frames")
+            suffix = f"diagram ({len(frames)} frames)" if frames else "diagram"
+            out.append(f"{indent}   pane {i}:{label}  {suffix}")
             if code:
-                node_badges = _node_badges(notes, i)
-                for node in pane["nodes"]:
-                    badge = node_badges.get(node["id"], "")
-                    sub = f" — {node['sub']}" if "sub" in node else ""
-                    out.append(f"{indent}   {badge:>4} [{node['id']}] {node['label']}{sub}")
-                for edge in pane.get("edges", []):
-                    elabel = f" ({edge['label']})" if "label" in edge else ""
-                    arrow = "-->" if edge.get("style") == "dashed" else "->"
-                    out.append(f"{indent}        {edge['from']} {arrow} {edge['to']}{elabel}")
+                graph_list = (
+                    [(fidx, frame) for fidx, frame in enumerate(frames)]
+                    if frames
+                    else [(None, pane)]
+                )
+                for fidx, graph in graph_list:
+                    if fidx is not None:
+                        flabel = f": {graph['label']}" if "label" in graph else ""
+                        out.append(f"{indent}   -- frame {fidx}{flabel}")
+                    node_badges = _node_badges(notes, i, fidx)
+                    for node in graph["nodes"]:
+                        badge = node_badges.get(node["id"], "")
+                        sub = f" — {node['sub']}" if "sub" in node else ""
+                        out.append(f"{indent}   {badge:>4} [{node['id']}] {node['label']}{sub}")
+                    for edge in graph.get("edges", []):
+                        elabel = f" ({edge['label']})" if "label" in edge else ""
+                        arrow = "-->" if edge.get("style") == "dashed" else "->"
+                        out.append(f"{indent}        {edge['from']} {arrow} {edge['to']}{elabel}")
             continue
         segments = pane["segments"]
         where = f"{pane['path']}:{segments[0]['start']}-{segments[-1]['end']}"
@@ -201,7 +219,11 @@ def _figure(block: dict, out: list[str], code: bool, indent: str) -> None:
         status = f" ({note['status']})" if "status" in note else ""
         spans = ", ".join(
             (
-                f"pane {a['pane']}:{a['node']}"
+                (
+                    f"pane {a['pane']}[{a['frame']}]:{a['node']}"
+                    if "frame" in a
+                    else f"pane {a['pane']}:{a['node']}"
+                )
                 if "node" in a
                 else f"pane {a['pane']}:{a['start']}"
                 + (f"-{a['end']}" if a["end"] != a["start"] else "")
@@ -222,11 +244,11 @@ def _badges(notes: list, pane: int) -> dict[int, str]:
     return {n: "[" + ",".join(numbers) + "]" for n, numbers in badges.items()}
 
 
-def _node_badges(notes: list, pane: int) -> dict[str, str]:
+def _node_badges(notes: list, pane: int, frame: int | None = None) -> dict[str, str]:
     """Return the note numbers to show in front of diagram nodes of a pane."""
     badges: dict[str, list[str]] = {}
     for i, note in enumerate(notes, 1):
         for anchor in note.get("anchors", []):
-            if anchor["pane"] == pane and "node" in anchor:
+            if anchor["pane"] == pane and "node" in anchor and anchor.get("frame") == frame:
                 badges.setdefault(anchor["node"], []).append(str(i))
     return {nid: "[" + ",".join(numbers) + "]" for nid, numbers in badges.items()}

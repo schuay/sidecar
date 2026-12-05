@@ -45,6 +45,12 @@ add clarity for this specific walkthrough — and **skip the ones that do not**:
   - Use `direction: "TB"` for compact trees/diamonds (<=4 ranks deep).
   - Use `direction: "LR"` with `"layout": "stack"` for wider pipelines/chains
     so nodes stay full-size without vertical clipping.
+  - **Stepped `frames` for state mutations**: When a figure walks through 2–6
+    steps that mutate a data structure or graph (e.g. heap sifts, IR rewrites,
+    before/after CFG transforms), use `"frames": [{"label": "...", "nodes": [...], "edges": [...]}, ...]`
+    instead of static `nodes`/`edges`, and anchor each note with
+    `{"pane": 0, "frame": k, "node": "..."}`. Clicking notes or stepping with
+    `j`/`k` swaps the diagram to that step's exact state with zero layout jump.
   - Skip diagrams when linear code already tells the story clearly.
 - **Subsystem glossary `aside`**: When the change uses subsystem-specific IR,
   notation, or invariants unfamiliar to a general reader, place a single

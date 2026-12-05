@@ -470,18 +470,31 @@ def _pane_of(panes: list[dict], landmark, path: str, fig_id: str) -> int:
     return hits[0]
 
 
-def _diagram_pane_of(panes: list[dict], node_id: str, path: str, fig_id: str) -> int:
+def _diagram_has_node(pane: dict, node_id: str, frame: int | None) -> bool:
+    if "frames" in pane:
+        fidx = 0 if frame is None else frame
+        if not 0 <= fidx < len(pane["frames"]):
+            return False
+        return any(n["id"] == node_id for n in pane["frames"][fidx]["nodes"])
+    if frame is not None:
+        return False
+    return any(n["id"] == node_id for n in pane["nodes"])
+
+
+def _diagram_pane_of(
+    panes: list[dict], node_id: str, frame: int | None, path: str, fig_id: str
+) -> int:
     """Return the index of the one diagram pane among `panes` containing `node_id`."""
     hits = [
         i
         for i, pane in enumerate(panes)
-        if pane["kind"] == "diagram" and any(n["id"] == node_id for n in pane["nodes"])
+        if pane["kind"] == "diagram" and _diagram_has_node(pane, node_id, frame)
     ]
     context = f"#{fig_id}" if fig_id else ""
     if not hits:
         raise ResolveError(
             f"node {node_id!r} not found in any diagram pane",
-            "check the node id, or set 'pane'",
+            "check the node id (and frame), or set 'pane'",
             f"{path}.node",
             context,
         )
@@ -587,12 +600,26 @@ class _Resolver:
 
     def pane(self, pane: dict, path: str, fig_id: str = "") -> dict:
         if pane["kind"] == "diagram":
-            return {
+            out: dict = {
                 "kind": "diagram",
-                "nodes": [dict(n) for n in pane["nodes"]],
-                **({k: pane[k] for k in ("label", "direction") if k in pane}),
-                **({"edges": [dict(e) for e in pane["edges"]]} if "edges" in pane else {}),
+                **{k: pane[k] for k in ("label", "direction") if k in pane},
             }
+            if "frames" in pane:
+                out["frames"] = [
+                    {
+                        "nodes": [dict(n) for n in frame["nodes"]],
+                        **{k: frame[k] for k in ("label", "direction") if k in frame},
+                        **(
+                            {"edges": [dict(e) for e in frame["edges"]]} if "edges" in frame else {}
+                        ),
+                    }
+                    for frame in pane["frames"]
+                ]
+            else:
+                out["nodes"] = [dict(n) for n in pane["nodes"]]
+                if "edges" in pane:
+                    out["edges"] = [dict(e) for e in pane["edges"]]
+            return out
         ctx = self.ctx
         pane_rev = pane.get("rev")
         name = pane["path"] if pane["kind"] == "source" else pane["file"]
@@ -737,13 +764,16 @@ class _Resolver:
                 where = f"{path}.notes[{i}].anchors[{j}]"
                 anchor = spec
                 if "node" in spec:
+                    frame_spec = spec.get("frame")
                     if "pane" not in spec:
                         if None in panes:
                             continue
                         try:
                             anchor = {
                                 **spec,
-                                "pane": _diagram_pane_of(panes, spec["node"], where, fig_id),
+                                "pane": _diagram_pane_of(
+                                    panes, spec["node"], frame_spec, where, fig_id
+                                ),
                             }
                         except ResolveError as e:
                             self.fail(e)
@@ -764,6 +794,39 @@ class _Resolver:
                                 ResolveError(
                                     "node anchors apply only to diagram panes",
                                     path=f"{where}.node",
+                                    context=f"#{fig_id}" if fig_id else "",
+                                )
+                            )
+                        elif "frames" in target_pane:
+                            fidx = 0 if frame_spec is None else frame_spec
+                            if not 0 <= fidx < len(target_pane["frames"]):
+                                self.fail(
+                                    ResolveError(
+                                        f"no frame {fidx} in pane {index}",
+                                        path=f"{where}.frame",
+                                        context=f"#{fig_id}" if fig_id else "",
+                                    )
+                                )
+                            elif not any(
+                                n["id"] == anchor["node"]
+                                for n in target_pane["frames"][fidx]["nodes"]
+                            ):
+                                self.fail(
+                                    ResolveError(
+                                        f"unknown node {anchor['node']!r} in pane {index} frame {fidx}",
+                                        path=f"{where}.node",
+                                        context=f"#{fig_id}" if fig_id else "",
+                                    )
+                                )
+                            else:
+                                anchors.append(
+                                    {"pane": index, "frame": fidx, "node": anchor["node"]}
+                                )
+                        elif frame_spec is not None:
+                            self.fail(
+                                ResolveError(
+                                    f"pane {index} is not a framed diagram",
+                                    path=f"{where}.frame",
                                     context=f"#{fig_id}" if fig_id else "",
                                 )
                             )

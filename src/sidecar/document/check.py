@@ -200,26 +200,53 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                 f"{len(panes)} panes; a {layout} figure takes at most {max_panes(block)}",
                 "split the figure, or set its layout to 'stack'" if layout == "columns" else "",
             )
-        # Validate diagram panes (unique node ids and valid edges).
-        diagram_nodes: list[set[str]] = []
+        # Validate diagram panes (either single nodes/edges or stepped frames).
+        # Each entry is either None (non-diagram), a set of node ids (static),
+        # or a list of node-id sets (one per frame).
+        diagram_nodes: list[set[str] | list[set[str]] | None] = []
         for i, pane in enumerate(panes):
             if pane["kind"] != "diagram":
+                diagram_nodes.append(None)
+                continue
+            has_nodes = "nodes" in pane
+            has_frames = "frames" in pane
+            if has_nodes == has_frames:
+                error(
+                    f"{path}.panes[{i}]",
+                    "diagram must define either 'nodes' or 'frames'",
+                    "use 'nodes' for a static diagram or 'frames' (2-6) for a stepped diagram",
+                )
                 diagram_nodes.append(set())
                 continue
-            seen_nodes: set[str] = set()
-            for j, node in enumerate(pane["nodes"]):
-                nid = node["id"]
-                if nid in seen_nodes:
-                    error(f"{path}.panes[{i}].nodes[{j}].id", f"duplicate node id {nid!r}")
-                seen_nodes.add(nid)
-            for j, edge in enumerate(pane.get("edges", [])):
-                for end in ("from", "to"):
-                    if edge[end] not in seen_nodes:
-                        error(
-                            f"{path}.panes[{i}].edges[{j}].{end}",
-                            f"unknown node {edge[end]!r}",
-                        )
-            diagram_nodes.append(seen_nodes)
+            if has_frames and "edges" in pane:
+                error(
+                    f"{path}.panes[{i}].edges",
+                    "top-level 'edges' cannot be combined with 'frames'",
+                    "put 'edges' inside each frame",
+                )
+
+            def check_graph(graph: dict, gpath: str) -> set[str]:
+                seen_nodes: set[str] = set()
+                for j, node in enumerate(graph["nodes"]):
+                    nid = node["id"]
+                    if nid in seen_nodes:
+                        error(f"{gpath}.nodes[{j}].id", f"duplicate node id {nid!r}")
+                    seen_nodes.add(nid)
+                for j, edge in enumerate(graph.get("edges", [])):
+                    for end in ("from", "to"):
+                        if edge[end] not in seen_nodes:
+                            error(f"{gpath}.edges[{j}].{end}", f"unknown node {edge[end]!r}")
+                return seen_nodes
+
+            if has_frames:
+                diagram_nodes.append(
+                    [
+                        check_graph(frame, f"{path}.panes[{i}].frames[{f}]")
+                        for f, frame in enumerate(pane["frames"])
+                    ]
+                )
+            else:
+                diagram_nodes.append(check_graph(pane, f"{path}.panes[{i}]"))
         # The line numbers each resolved pane shows. A segment's numbered rows
         # must be exactly its lines, so that the viewer can trust the numbers.
         shown: list[set[int]] = []
@@ -293,6 +320,10 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
             for j, note_anchor in enumerate(note_anchors):
                 where = f"{path}.notes[{i}].anchors[{j}]"
                 is_node = "node" in note_anchor
+                has_frame = "frame" in note_anchor
+                if has_frame and not is_node:
+                    error(f"{where}.frame", "frame applies only to diagram node anchors")
+                    continue
                 if resolved:
                     has_span = "start" in note_anchor and "end" in note_anchor
                     if is_node == has_span or (
@@ -322,11 +353,30 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                     if is_node:
                         if target_pane["kind"] != "diagram":
                             error(f"{where}.node", "node anchors apply only to diagram panes")
-                        elif note_anchor["node"] not in diagram_nodes[pidx]:
-                            error(
-                                f"{where}.node",
-                                f"unknown node {note_anchor['node']!r} in pane {pidx}",
-                            )
+                        else:
+                            dnodes = diagram_nodes[pidx]
+                            if isinstance(dnodes, list):
+                                fidx = note_anchor.get("frame", 0)
+                                if not 0 <= fidx < len(dnodes):
+                                    error(
+                                        f"{where}.frame",
+                                        f"no frame {fidx}; pane {pidx} has {len(dnodes)} frames",
+                                    )
+                                elif note_anchor["node"] not in dnodes[fidx]:
+                                    error(
+                                        f"{where}.node",
+                                        f"unknown node {note_anchor['node']!r} in pane {pidx} frame {fidx}",
+                                    )
+                            elif has_frame:
+                                error(
+                                    f"{where}.frame",
+                                    f"pane {pidx} is not a framed diagram",
+                                )
+                            elif dnodes is not None and note_anchor["node"] not in dnodes:
+                                error(
+                                    f"{where}.node",
+                                    f"unknown node {note_anchor['node']!r} in pane {pidx}",
+                                )
                     elif target_pane["kind"] == "diagram":
                         error(where, "line anchors cannot target a diagram pane; use 'node'")
                     else:
@@ -509,15 +559,28 @@ def _check_style(doc: dict) -> list[Problem]:
                         "set anchor.base or anchor.gerrit, or drop removed",
                         f"{fig_ctx}, {pane['path']}",
                     )
-                elif pane["kind"] == "diagram" and pane.get("direction", "TB") == "TB":
-                    depth = _diagram_depth(pane)
-                    if depth >= 5:
-                        warn(
-                            f"{path}.panes[{i}].direction",
-                            f"TB diagram is {depth} ranks tall and may scroll vertically",
-                            "use direction 'LR' (with layout 'stack' if paired) or trim nodes",
-                            fig_ctx,
-                        )
+                elif pane["kind"] == "diagram":
+                    default_dir = pane.get("direction", "TB")
+                    if "frames" in pane:
+                        for f, frame in enumerate(pane["frames"]):
+                            if frame.get("direction", default_dir) == "TB":
+                                depth = _diagram_depth(frame)
+                                if depth >= 5:
+                                    warn(
+                                        f"{path}.panes[{i}].frames[{f}].direction",
+                                        f"TB diagram frame {f} is {depth} ranks tall and may scroll vertically",
+                                        "use direction 'LR' (with layout 'stack' if paired) or trim nodes",
+                                        fig_ctx,
+                                    )
+                    elif default_dir == "TB":
+                        depth = _diagram_depth(pane)
+                        if depth >= 5:
+                            warn(
+                                f"{path}.panes[{i}].direction",
+                                f"TB diagram is {depth} ranks tall and may scroll vertically",
+                                "use direction 'LR' (with layout 'stack' if paired) or trim nodes",
+                                fig_ctx,
+                            )
             notes = block.get("notes", [])
             if len(notes) > BUDGETS["notes per figure"]:
                 warn(

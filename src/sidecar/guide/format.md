@@ -59,7 +59,7 @@ Fenced code blocks, headings (`#`), and tables are not rendered (and warned by
 |---|---|
 | `source` | Relative `path` (no `..`). Reads from git at `rev` or `anchor.commit`, or from disk under `anchor.root` when no commit is set. With a diff, added lines are marked and `"removed": true` also shows removed lines. Optional `rev` overrides the git revision for one pane. |
 | `capture` | `file`: `captures/<name>`, next to the document; no part of the name may start with `.`. How the file was made is in the document's `captures`. Terminal colors in the file are shown; landmarks match the text without them. |
-| `diagram` | `nodes` (1 to 16: `id`, `label`, optional `sub`, `tone`, `group`), optional `edges` (up to 24: `from`, `to`, optional `label`, `style`), optional `direction` (`TB` or `LR`) and `label`. Notes anchor diagram nodes with `{pane, node}` (or `{node}` when unique). |
+| `diagram` | Either static `nodes` (1 to 16: `id`, `label`, optional `sub`, `tone`, `group`) + optional `edges` (up to 24: `from`, `to`, optional `label`, `style`), **or** stepped `frames` (2 to 6 frames, each `{nodes, edges?, label?, direction?}`), plus optional `direction` (`TB` or `LR`) and `label`. Notes anchor diagram nodes with `{pane, node}` (or `{pane, frame, node}` on framed diagrams; `frame` defaults to `0`, and `pane` may be omitted when unique). |
 
 `source` and `capture` panes take `ranges` and optional `label` and `lang`
 (`cpp`, `js`, `ts`, `py`, `rs`, `go`, `sh`, `asm`, `maglev`, `ir`, `diff`;

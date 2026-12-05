@@ -587,6 +587,19 @@ class ServerTest(unittest.TestCase):
                     "edges": [{"from": "a", "to": "missing"}],
                 }
             ),
+            "resolved.sections[0].blocks[1].panes[2]": lambda d: figure(d)["panes"].append(
+                {
+                    "kind": "diagram",
+                    "nodes": [{"id": "a", "label": "A"}],
+                    "frames": [
+                        {"nodes": [{"id": "a", "label": "A"}]},
+                        {"nodes": [{"id": "b", "label": "B"}]},
+                    ],
+                }
+            ),
+            "resolved.sections[0].blocks[1].notes[0].anchors[1].frame": lambda d: figure(d)[
+                "notes"
+            ][0]["anchors"][1].update(frame=0),
             "resolved.sections[0].blocks[1].panes[1].segments[0].rows[0].style[0].style[0]": lambda d: (
                 figure(d)["panes"][1]["segments"][0]["rows"][0].update(
                     style=[{"start": 0, "end": 1, "style": ['x" onclick="y']}]

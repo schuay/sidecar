@@ -31,6 +31,7 @@ DIAGRAM_TONES = ("default", "accent", "good", "warn", "muted")
 DIAGRAM_EDGE_STYLES = ("solid", "dashed")
 MAX_DIAGRAM_NODES = 16
 MAX_DIAGRAM_EDGES = 24
+MAX_DIAGRAM_FRAMES = 6
 LANGS = ("", "cpp", "js", "ts", "py", "rs", "go", "sh", "asm", "maglev", "ir", "diff")
 MAX_INT = 10**9 - 1
 # Terminal colors a capture may show, and the weights; see ansi.py.
@@ -204,12 +205,22 @@ def _diagram_pane() -> Obj:
         {"from": NODE_ID, "to": NODE_ID},
         {"label": Text(60), "style": Choice(DIAGRAM_EDGE_STYLES)},
     )
-    return Obj(
+    frame = Obj(
         {"nodes": Items(node, MAX_DIAGRAM_NODES, 1)},
+        {
+            "label": Text(40),
+            "direction": Choice(DIAGRAM_DIRECTIONS),
+            "edges": Items(edge, MAX_DIAGRAM_EDGES),
+        },
+    )
+    return Obj(
+        {},
         {
             "label": Text(60),
             "direction": Choice(DIAGRAM_DIRECTIONS),
+            "nodes": Items(node, MAX_DIAGRAM_NODES, 1),
             "edges": Items(edge, MAX_DIAGRAM_EDGES),
+            "frames": Items(frame, MAX_DIAGRAM_FRAMES, 2),
         },
     )
 
@@ -267,9 +278,12 @@ def _pane(resolved: bool) -> Tagged:
 
 def _blocks(resolved: bool, nested: bool = False) -> Items:
     anchor = (
-        Obj({"pane": Int()}, {"start": Int(), "end": Int(), "node": NODE_ID})
+        Obj({"pane": Int()}, {"start": Int(), "end": Int(), "node": NODE_ID, "frame": Int()})
         if resolved
-        else Obj({}, {"pane": Int(), "from": Landmark(), "to": Landmark(), "node": NODE_ID})
+        else Obj(
+            {},
+            {"pane": Int(), "from": Landmark(), "to": Landmark(), "node": NODE_ID, "frame": Int()},
+        )
     )
     note = Obj(
         {"text": Text(1000)},

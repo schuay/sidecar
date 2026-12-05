@@ -54,12 +54,10 @@
     return {width, height};
   }
 
-  function DiagramPane(pane, context) {
-    const ctx = createContext(context);
-    const {h, document: ownerDoc} = ctx;
-    const nodes = Array.isArray(pane.nodes) ? pane.nodes : [];
-    const edges = Array.isArray(pane.edges) ? pane.edges : [];
-    const dir = VALID_DIRS.has(pane.direction) ? pane.direction : 'TB';
+  function buildGraphSvg(graph, defaultDir, ariaLabel, ownerDoc) {
+    const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+    const edges = Array.isArray(graph.edges) ? graph.edges : [];
+    const dir = VALID_DIRS.has(graph.direction) ? graph.direction : defaultDir;
     const hasGroups = nodes.some(n => n.group);
 
     const g = new dagre.graphlib.Graph({compound: hasGroups, multigraph: true});
@@ -107,7 +105,7 @@
       width,
       height,
       role: 'img',
-      'aria-label': pane.label || 'Diagram',
+      'aria-label': ariaLabel || 'Diagram',
     });
 
     const defs = svgEl(ownerDoc, 'defs');
@@ -205,14 +203,70 @@
       }
       svg.append(ng);
     }
+    return svg;
+  }
+
+  function DiagramPane(pane, context) {
+    const ctx = createContext(context);
+    const {h, document: ownerDoc} = ctx;
+    const defaultDir = VALID_DIRS.has(pane.direction) ? pane.direction : 'TB';
+    const frames = Array.isArray(pane.frames) && pane.frames.length ? pane.frames : null;
 
     const head = h('div', {class: 'sc-pane-head'},
         pane.label && h('span', {class: 'sc-label'}, pane.label),
         h('span', {class: 'sc-where'}, pane.label ? '' : 'Diagram'),
-        h('span', {class: 'sc-src'}, 'diagram'));
+        h('span', {class: 'sc-src'}, frames ? `${frames.length} steps` : 'diagram'));
 
-    const body = h('div', {class: 'sc-diagram-body'}, svg);
-    return h('div', {class: 'sc-pane sc-diagram-pane'}, head, body);
+    if (!frames) {
+      const svg = buildGraphSvg(pane, defaultDir, pane.label || 'Diagram', ownerDoc);
+      const body = h('div', {class: 'sc-diagram-body'}, svg);
+      return h('div', {class: 'sc-pane sc-diagram-pane'}, head, body);
+    }
+
+    const frameEls = frames.map((frame, i) => {
+      const label = frame.label ? `${pane.label || 'Diagram'} — ${frame.label}` : `${pane.label || 'Diagram'} (step ${i + 1})`;
+      const svg = buildGraphSvg(frame, defaultDir, label, ownerDoc);
+      return h('div', {class: i === 0 ? 'sc-dframe on' : 'sc-dframe', 'data-frame': i}, svg);
+    });
+    const tabBtns = [];
+    let current = 0;
+    let manual = 0;
+
+    function setFrame(idx, isManual = false) {
+      if (!Number.isInteger(idx) || idx < 0 || idx >= frameEls.length) return;
+      if (isManual) manual = idx;
+      if (idx === current) return;
+      current = idx;
+      frameEls.forEach((el, i) => el.classList.toggle('on', i === idx));
+      tabBtns.forEach((btn, i) => {
+        btn.classList.toggle('on', i === idx);
+        btn.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
+      });
+    }
+
+    const tabs = h('div', {class: 'sc-dsteps', role: 'group', 'aria-label': 'Diagram steps'},
+        frames.map((frame, i) => {
+          const text = frame.label ? `${i + 1}. ${frame.label}` : `Step ${i + 1}`;
+          const btn = h('button', {
+            type: 'button',
+            class: i === 0 ? 'sc-dstep on' : 'sc-dstep',
+            'data-frame': i,
+            'aria-pressed': i === 0 ? 'true' : 'false',
+            onclick: () => {
+              setFrame(i, true);
+              if (typeof context?.onSelectFrame === 'function') context.onSelectFrame(i);
+              if (ctx.onLayoutChange) ctx.onLayoutChange();
+            },
+          }, text);
+          tabBtns.push(btn);
+          return btn;
+        }));
+
+    const body = h('div', {class: 'sc-diagram-body framed'}, frameEls);
+    const el = h('div', {class: 'sc-pane sc-diagram-pane'}, head, tabs, body);
+    el._setFrame = idx => setFrame(idx, false);
+    el._resetFrame = () => setFrame(manual, false);
+    return el;
   }
 
   return {DiagramPane};

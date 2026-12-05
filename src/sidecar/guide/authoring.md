@@ -88,7 +88,10 @@ Use each element only where it makes the change clearer:
   and anchor notes to both (`{pane, node}` and `{pane, from}`) so connectors
   link concept to code. Keep to <=8–10 nodes: `direction: "TB"` for <=4-rank
   diamonds/trees, `direction: "LR"` with `layout: "stack"` for wider
-  pipelines or chains so nodes stay legible without scrolling. Skip when
+  pipelines or chains so nodes stay legible without scrolling. When a figure
+  traces 2–6 mutations of a data structure or graph (e.g. heap sifts, IR
+  rewrites), use `frames: [{label, nodes, edges}, ...]` with
+  `{pane, frame, node}` anchors so each note shows its own state. Skip when
   linear code already reads clearly.
 - **Subsystem glossary `aside`**: For readers outside the subsystem, put
   plain-English definitions (and optionally a small 3–5 node pipeline

@@ -971,6 +971,55 @@ test('section and figure headings render copyable # anchor buttons', () => {
   ctrl.destroy();
 });
 
+test('framed DiagramPane switches frames with notes and step buttons', () => {
+  const {doc} = makeEnv();
+  const fig = ui.Figure({
+    id: 'fig-framed',
+    title: 'Heap steps',
+    panes: [
+      {
+        kind: 'diagram',
+        label: 'Heap',
+        frames: [
+          {
+            label: 'Initial',
+            nodes: [{id: 'r1', label: 'r10'}, {id: 'r2', label: 'r40'}],
+            edges: [{from: 'r1', to: 'r2'}],
+          },
+          {
+            label: 'After erase',
+            nodes: [{id: 'r1', label: 'r10'}, {id: 'r3', label: 'r35'}],
+            edges: [{from: 'r1', to: 'r3'}],
+          },
+        ],
+      },
+    ],
+    notes: [
+      {text: 'Step one', anchors: [{pane: 0, frame: 0, node: 'r2'}]},
+      {text: 'Step two', anchors: [{pane: 0, frame: 1, node: 'r3'}]},
+    ],
+  }, {document: doc});
+
+  const frames = fig.element.querySelectorAll('.sc-dframe');
+  const tabs = fig.element.querySelectorAll('.sc-dstep');
+  const notes = fig.element.querySelectorAll('.sc-note');
+  assert.strictEqual(frames.length, 2);
+  assert.strictEqual(tabs.length, 2);
+  assert.ok(frames[0].has('on') && !frames[1].has('on'));
+
+  // Clicking note 2 switches the diagram to frame 1 and highlights r3.
+  notes[1].dispatch('click');
+  assert.ok(!frames[0].has('on') && frames[1].has('on'));
+  assert.ok(tabs[1].has('on'));
+
+  // Clicking step tab 1 manually unpins note 2 and switches back to frame 0.
+  tabs[0].dispatch('click');
+  assert.ok(frames[0].has('on') && !frames[1].has('on'));
+  assert.ok(!notes[1].has('pinned'));
+
+  fig.destroy();
+});
+
 let passed = 0;
 let failed = 0;
 for (const {name, fn} of tests) {
