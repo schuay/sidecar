@@ -89,9 +89,13 @@ protecting it:
 - Slugs are 12 random letters (about 56 bits), assigned on creation.
 - Nothing lists or links pages. `/` is a 404, the served HTML is the same
   for every slug, and the document list needs a token.
-- Slugs stay out of the server log (it records request targets only for API
-  and static routes), out of `Referer` headers (`Referrer-Policy:
-  no-referrer`) and out of search engines (noindex, `robots.txt`).
+- Slugs stay out of the server log, out of `Referer` headers
+  (`Referrer-Policy: no-referrer`) and out of search engines (noindex,
+  `robots.txt`). The log records a request target only if it is a static
+  file or an API route whose id is not a live slug: a slug has the form of
+  an id and may be sent in place of one.
+- Files in the data directory are created 0600; revisions and the index
+  hold the slug.
 - Unpublishing or expiry sweeps retire an address. Retired slugs are not
   recorded; at 56 bits, drawing one again is negligible.
 
@@ -111,6 +115,12 @@ The server has no repository, so it cannot check that the resolved form
 matches the source: a page shows what its pusher resolved.
 The content security policy forbids inline script and style and third-party
 loads. The server sets no cookies and accepts no form posts.
+
+A request body that is not read closes the connection, so that it cannot be
+taken for the next request when a proxy reuses the connection. Pushes need
+`Content-Length`; `Transfer-Encoding` is refused. Errors for malformed
+requests and unknown methods carry the same headers as other replies and
+quote nothing from the request.
 
 Capture files are named `captures/<name>`, with no part starting with `.`,
 and a push may carry only the ones its document references. `pull` writes

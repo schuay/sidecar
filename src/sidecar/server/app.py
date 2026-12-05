@@ -55,8 +55,8 @@ SECURITY_HEADERS = {
 }
 DOC_API_RE = re.compile(r"^/api/docs/([^/]+)$")
 PAGE_RE = re.compile(r"^/([a-z]+)(\.json)?$")
+STATIC_PREFIX = "/static/"
 LOGGED_PATHS = {"/healthz", "/robots.txt", "/api/docs"}
-LOGGED_PREFIXES = ("/api/docs/", "/static/")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -71,8 +71,18 @@ class Handler(BaseHTTPRequestHandler):
     hostname: str | None
     # Whether to tell browsers to insist on https for this host.
     hsts: bool
+    # Whether the current request has a body that has not been read.
+    body_pending = False
 
     # --- Plumbing ----------------------------------------------------------
+
+    def parse_request(self) -> bool:
+        ok = super().parse_request()
+        self.body_pending = ok and (
+            "Transfer-Encoding" in self.headers
+            or self.headers.get("Content-Length", "0").strip() != "0"
+        )
+        return ok
 
     def reply(
         self,
@@ -83,6 +93,9 @@ class Handler(BaseHTTPRequestHandler):
     ) -> None:
         if isinstance(body, str):
             body = body.encode()
+        # An unread body would be parsed as the next request on the connection.
+        if self.body_pending:
+            self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -91,6 +104,8 @@ class Handler(BaseHTTPRequestHandler):
             fixed["Strict-Transport-Security"] = "max-age=31536000"
         for name, value in {**fixed, **(headers or {})}.items():
             self.send_header(name, value)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -106,12 +121,30 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self.reply_json(status, {"error": message})
 
-    # A slug grants access to its page, so request targets are logged only for
-    # routes that cannot hold one. Both hooks also run for malformed requests,
-    # before `path` and `command` are set.
+    def send_error(self, code, message=None, explain=None) -> None:
+        """Report an error the standard handler found, such as a malformed
+        request line or an unknown method. The standard page has none of the
+        fixed headers and quotes the request."""
+        self.log_error("code %d, message %s", code, message)
+        self.close_connection = True
+        self.reply(code, f"{HTTPStatus(code).phrase}\n")
+
+    def loggable(self, target: str) -> bool:
+        """Whether a request target cannot hold a slug. A slug grants access
+        to its page, and it has the form of a document id, so it may be sent
+        in place of one."""
+        if target in LOGGED_PATHS:
+            return True
+        if target.startswith(STATIC_PREFIX):
+            return target[len(STATIC_PREFIX) :] in STATIC
+        m = DOC_API_RE.match(target)
+        return m is not None and valid_doc_id(m.group(1)) and self.store.by_slug(m.group(1)) is None
+
+    # Both hooks also run for malformed requests, before `path` and `command`
+    # are set.
     def log_request(self, code="-", size="-") -> None:
         target = urlsplit(getattr(self, "path", None) or "").path
-        if not (target in LOGGED_PATHS or target.startswith(LOGGED_PREFIXES)):
+        if not self.loggable(target):
             target = "<page>"
         self.log_message('"%s %s" %s', getattr(self, "command", None) or "-", target, code)
 
@@ -158,6 +191,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def read_push_payload(self) -> dict | None:
         try:
+            # Chunked bodies are not decoded, and a proxy that sees both
+            # framings may not agree on where the body ends.
+            if "Transfer-Encoding" in self.headers:
+                raise ValueError
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
             self.refuse(HTTPStatus.LENGTH_REQUIRED, "Content-Length required")
@@ -165,8 +202,10 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 <= length <= MAX_PUSH_BYTES:
             self.refuse(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "body too large")
             return None
+        body = self.rfile.read(length)
+        self.body_pending = False
         try:
-            payload = json.loads(self.rfile.read(length))
+            payload = json.loads(body)
         except (ValueError, RecursionError):
             self.reply_json(HTTPStatus.BAD_REQUEST, {"error": "invalid JSON"})
             return None
@@ -193,8 +232,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.get_api(path, query)
         if path == "/robots.txt":
             return self.reply(HTTPStatus.OK, "User-agent: *\nDisallow: /\n")
-        if path.startswith("/static/"):
-            name = path[len("/static/") :]
+        if path.startswith(STATIC_PREFIX):
+            name = path[len(STATIC_PREFIX) :]
             if name not in STATIC:
                 return self.not_found()
             content_type, load = STATIC[name]

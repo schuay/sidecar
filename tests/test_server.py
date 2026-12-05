@@ -387,6 +387,71 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(conn.getresponse().status, 403)
         conn.close()
 
+    def exchange(self, request: bytes) -> bytes:
+        """Send raw bytes and return everything the server answers until it
+        closes the connection or stops sending."""
+        with socket.create_connection(("127.0.0.1", self.server.server_port), 5) as s:
+            s.settimeout(1)
+            s.sendall(request)
+            data = b""
+            with contextlib.suppress(TimeoutError):
+                while chunk := s.recv(65536):
+                    data += chunk
+            return data
+
+    def test_an_unread_body_is_not_the_next_request(self):
+        doc_id = json.loads(self.create()[1])["id"]
+        smuggled = b"GET /robots.txt HTTP/1.1\r\nHost: x\r\n\r\n"
+        auth = f"Authorization: Bearer {self.write}\r\n".encode()
+        for request_line, extra in (
+            (b"GET /healthz", b""),
+            (b"GET /missing", b""),
+            (b"POST /missing", b""),
+            (b"GET /api/docs", auth),
+            (f"DELETE /api/docs/{doc_id}".encode(), auth),
+            (b"PATCH /missing", b""),
+        ):
+            length = f"Content-Length: {len(smuggled)}\r\n".encode()
+            head = request_line + b" HTTP/1.1\r\nHost: x\r\n" + extra
+            for framing in (length, b"Transfer-Encoding: chunked\r\n"):
+                data = self.exchange(head + framing + b"\r\n" + smuggled)
+                self.assertEqual(data.count(b"HTTP/1.1 "), 1, (request_line, framing))
+                self.assertNotIn(b"Disallow", data)
+                self.assertIn(b"\r\nConnection: close\r\n", data)
+
+    def test_connections_are_kept_when_nothing_is_left_unread(self):
+        get = b"GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"
+        empty = b"GET /healthz HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n"
+        data = self.exchange(get + empty + get)
+        self.assertEqual(data.count(b"HTTP/1.1 200"), 3)
+        self.assertNotIn(b"Connection: close", data)
+        # A push reads its body, so the connection serves the next request.
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+        headers = {"Authorization": f"Bearer {self.write}"}
+        conn.request("POST", "/api/docs", body=json.dumps(payload()), headers=headers)
+        response = conn.getresponse()
+        response.read()
+        self.assertEqual(response.status, 201)
+        self.assertIsNone(response.getheader("Connection"))
+        conn.request("GET", "/healthz")
+        self.assertEqual(conn.getresponse().status, 200)
+        conn.close()
+
+    def test_a_push_with_two_framings_is_refused(self):
+        body = json.dumps(payload()).encode()
+        head = (
+            f"POST /api/docs HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {self.write}\r\n"
+            f"Content-Length: {len(body)}\r\nTransfer-Encoding: chunked\r\n\r\n"
+        ).encode()
+        data = self.exchange(head + body)
+        self.assertTrue(data.startswith(b"HTTP/1.1 411 "), data[:40])
+        self.assertEqual(self.store.list(), [])
+
+    def test_a_refusal_announces_the_close(self):
+        response, _ = self.request("GET", "/api/docs")
+        self.assertEqual(response.status, 401)
+        self.assertEqual(response.getheader("Connection"), "close")
+
     def test_slugs_stay_out_of_the_log(self):
         created = json.loads(self.create()[1])
         slug, doc_id = created["slug"], created["id"]
@@ -406,8 +471,14 @@ class ServerTest(unittest.TestCase):
                 raw(f"GET /{slug} extra HTTP/1.1"),
                 raw(f"GET /{slug} HTTP/x"),
                 raw(f"GET /api/docs/{doc_id} HTTP/1.1"),
+                # A slug has the form of an id and may be sent in place of one.
+                raw(f"GET /api/docs/{slug} HTTP/1.1"),
+                raw(f"DELETE /api/docs/{slug}/ HTTP/1.1"),
+                raw(f"GET /static/{slug} HTTP/1.1"),
             ]
-        self.assertEqual(statuses, ["200", "200", "200", "200", "400", "400", "401"])
+        self.assertEqual(
+            statuses, ["200", "200", "200", "200", "400", "400", "401", "401", "401", "404"]
+        )
         self.assertNotIn(slug, log.getvalue())
         self.assertNotIn("Traceback", log.getvalue())
         self.assertEqual(log.getvalue().count('"GET <page>" 200'), 4)
@@ -750,6 +821,25 @@ class ServerTest(unittest.TestCase):
             self.assertIn("max-age", response.getheader("Strict-Transport-Security"))
             self.assertIsNone(response.getheader("Set-Cookie"))
 
+    def test_standard_errors_carry_the_headers_and_echo_nothing(self):
+        for request in (
+            b"PATCH /x HTTP/1.1\r\nHost: x\r\n\r\n",
+            b"<zzz> /x HTTP/1.1\r\nHost: x\r\n\r\n",
+            b"GET /<zzz> extra HTTP/1.1\r\nHost: x\r\n\r\n",
+            b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\nHost: x\r\n\r\n",
+        ):
+            data = self.exchange(request)
+            head, _, body = data.partition(b"\r\n\r\n")
+            self.assertRegex(head, rb"^HTTP/1.1 (400|414|501) [A-Za-z -]+\r\n", request[:20])
+            self.assertIn(b"Content-Security-Policy: default-src 'none'", head)
+            self.assertIn(b"X-Content-Type-Options: nosniff", head)
+            self.assertIn(b"Strict-Transport-Security: max-age", head)
+            self.assertIn(b"Content-Type: text/plain", head)
+            self.assertIn(b"Connection: close", head)
+            self.assertNotIn(b"zzz", data)
+            self.assertNotIn(b"PATCH", data)
+            self.assertNotIn(b"<", body)
+
     def test_host_check(self):
         server = self.start(hostname="Sidecar.test")
         created = json.loads(self.create()[1])
@@ -776,12 +866,20 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.status(method, f"/{slug}"), 501, method)
             self.assertEqual(self.status(method, f"/api/docs/{doc_id}", token=self.write), 501)
 
-    def test_secret_files_are_private(self):
-        self.create()
+    def test_stored_files_are_private(self):
+        # Revisions and the index hold the slug, like slugs.json.
+        doc_id = json.loads(self.create()[1])["id"]
+        self.update(doc_id)
         self.store.ensure_local_token()
-        for name in ("slugs.json", "tokens.json", "local.token"):
-            mode = (Path(self.tmp.name) / name).stat().st_mode & 0o777
-            self.assertEqual(mode, 0o600, name)
+        root = Path(self.tmp.name)
+        names = {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
+        expected = {"slugs.json", "tokens.json", "local.token", ".lock"}
+        expected |= {
+            f"docs/{doc_id}/{name}" for name in ("000001.json", "000002.json", "index.json")
+        }
+        self.assertEqual(names, expected)
+        for name in names - {".lock"}:
+            self.assertEqual((root / name).stat().st_mode & 0o777, 0o600, name)
 
     def test_public_revisions_and_legacy_fallback(self):
         created = json.loads(self.create(payload(patchset=1))[1])

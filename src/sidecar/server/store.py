@@ -15,10 +15,12 @@ Layout under the data directory:
 
     docs/<id>/000001.json     one file per revision
     docs/<id>/index.json      latest revision, owner, expires_at, title
-    slugs.json                0600, page slug -> doc id
-    tokens.json               0600, token name -> sha256, scope, created
-    local.token               0600, optional auto-managed local write token
+    slugs.json                page slug -> doc id
+    tokens.json               token name -> sha256, scope, created
+    local.token               optional auto-managed local write token
     .lock                     held while changing any of the above
+
+All but the lock hold a slug or a token and are created 0600.
 """
 
 from __future__ import annotations
@@ -70,17 +72,17 @@ def _read_json(path: Path, default):
         return default
 
 
-def _write_text_atomic(path: Path, text: str, private: bool = False) -> None:
+def _write_text_atomic(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600 if private else 0o644)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(tmp, path)
 
 
-def _write_json(path: Path, value, private: bool = False) -> None:
-    _write_text_atomic(path, json.dumps(value, ensure_ascii=False), private=private)
+def _write_json(path: Path, value) -> None:
+    _write_text_atomic(path, json.dumps(value, ensure_ascii=False))
 
 
 class Store:
@@ -237,7 +239,7 @@ class Store:
             # never publishes a dangling slug.
             meta = self._write_revision(doc_id, slug, 1, payload, pushed_by, ts, expires_at)
             slugs[slug] = doc_id
-            _write_json(self.root / "slugs.json", slugs, private=True)
+            _write_json(self.root / "slugs.json", slugs)
             return meta
 
     def update(
@@ -345,7 +347,7 @@ class Store:
         slugs = _read_json(self.root / "slugs.json", {})
         kept = {s: target for s, target in slugs.items() if target not in doc_ids}
         if len(kept) != len(slugs):
-            _write_json(self.root / "slugs.json", kept, private=True)
+            _write_json(self.root / "slugs.json", kept)
 
     def list(self) -> list[dict]:
         if not self.docs.is_dir():
@@ -383,7 +385,7 @@ class Store:
                 "scope": scope,
                 "created": datetime.now(UTC).isoformat(timespec="seconds"),
             }
-            _write_json(self.root / "tokens.json", tokens, private=True)
+            _write_json(self.root / "tokens.json", tokens)
             return token
 
     def ensure_local_token(self) -> tuple[str, Path]:
@@ -403,8 +405,8 @@ class Store:
                 "scope": "write",
                 "created": datetime.now(UTC).isoformat(timespec="seconds"),
             }
-            _write_json(self.root / "tokens.json", tokens, private=True)
-            _write_text_atomic(token_path, token + "\n", private=True)
+            _write_json(self.root / "tokens.json", tokens)
+            _write_text_atomic(token_path, token + "\n")
             return token, token_path
 
     def revoke_token(self, name: str) -> bool:
@@ -412,7 +414,7 @@ class Store:
             tokens = _read_json(self.root / "tokens.json", {})
             if tokens.pop(name, None) is None:
                 return False
-            _write_json(self.root / "tokens.json", tokens, private=True)
+            _write_json(self.root / "tokens.json", tokens)
             return True
 
     def tokens(self) -> dict:
