@@ -937,6 +937,40 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
   ctrl.destroy();
 });
 
+test('section and figure headings render copyable # anchor buttons', () => {
+  const {doc} = makeEnv();
+  const root = doc.createElement('div');
+  const nav = [];
+  const copied = [];
+  const ctrl = ui.Walkthrough(sampleGerritDoc(), root, {
+    onNavigate: id => nav.push(id),
+    getTargetUrl: id => {
+      const u = `https://sidecar.example/slug#${id}`;
+      copied.push(u);
+      return u;
+    },
+  });
+
+  const secBtn = root.querySelector('.sc-section').querySelector('.sc-head-link');
+  assert.ok(secBtn, 'section heading should have a # button');
+  assert.strictEqual(secBtn.attrs.title, 'Copy link to #sec-1');
+  secBtn.dispatch('click', {stopPropagation() {}});
+  assert.strictEqual(secBtn.textContent, '\u2713');
+
+  const figBtn = root.querySelector('.sc-fig-head').querySelector('.sc-head-link');
+  assert.ok(figBtn, 'figure title should have a # button');
+  assert.strictEqual(figBtn.attrs.title, 'Copy link to #fig-1');
+  figBtn.dispatch('click', {stopPropagation() {}});
+  assert.strictEqual(figBtn.textContent, '\u2713');
+
+  assert.deepStrictEqual(nav, ['sec-1', 'fig-1']);
+  assert.deepStrictEqual(copied, [
+    'https://sidecar.example/slug#sec-1',
+    'https://sidecar.example/slug#fig-1',
+  ]);
+  ctrl.destroy();
+});
+
 let passed = 0;
 let failed = 0;
 for (const {name, fn} of tests) {

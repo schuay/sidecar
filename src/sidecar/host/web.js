@@ -146,9 +146,18 @@
     }
   }
 
+  function targetUrl(id) {
+    if (typeof location === 'undefined' || !location.href) return `#${id}`;
+    return `${location.href.split('#')[0]}#${id}`;
+  }
+
   function noteUrl(figId, index) {
-    if (typeof location === 'undefined' || !location.href) return `#${figId}.${index + 1}`;
-    return `${location.href.split('#')[0]}#${figId}.${index + 1}`;
+    return targetUrl(`${figId}.${index + 1}`);
+  }
+
+  function syncTargetHash(id) {
+    if (!id || typeof history === 'undefined' || typeof history.replaceState !== 'function') return;
+    try { history.replaceState(null, '', `#${id}`); } catch {}
   }
 
   function syncNoteHash(figId, index) {
@@ -167,12 +176,21 @@
 
   function applyHashTarget() {
     if (!activeController || typeof location === 'undefined' || !location.hash) return;
-    const m = /^#([a-z][a-z0-9-]*)\.([1-9][0-9]*)$/.exec(location.hash);
-    if (!m) return;
-    const [, figId, num] = m;
-    const el = document.getElementById(figId);
-    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({block: 'start'});
-    activeController.focusTarget(figId, Number(num) - 1);
+    const noteMatch = /^#([a-z][a-z0-9-]*)\.([1-9][0-9]*)$/.exec(location.hash);
+    if (noteMatch) {
+      const [, figId, num] = noteMatch;
+      activeController.focusTarget(figId, Number(num) - 1);
+      const el = document.getElementById(figId);
+      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({block: 'start'});
+      return;
+    }
+    const idMatch = /^#([a-z][a-z0-9-]*)$/.exec(location.hash);
+    if (idMatch) {
+      const targetId = idMatch[1];
+      activeController.focusTarget(targetId);
+      const el = document.getElementById(targetId);
+      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({block: 'start'});
+    }
   }
 
   function mount(data, meta) {
@@ -184,7 +202,9 @@
     }
     try {
       activeController = SidecarUI.Walkthrough(data, root, {
+        onNavigate: syncTargetHash,
         onPinNote: syncNoteHash,
+        getTargetUrl: targetUrl,
         getNoteUrl: noteUrl,
       });
     } catch (err) {

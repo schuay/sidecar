@@ -155,7 +155,30 @@
       return out;
     }
 
-    return {h, paragraphs};
+    function copyAnchorButton({className, title, ariaLabel, getUrl, onCopy}) {
+      const btn = h('button', {
+        type: 'button',
+        class: className,
+        title,
+        'aria-label': ariaLabel,
+        onclick: e => {
+          if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+          if (onCopy) onCopy();
+          const url = getUrl();
+          const clip = typeof navigator !== 'undefined' && navigator.clipboard;
+          if (clip && typeof clip.writeText === 'function') {
+            clip.writeText(url).catch(() => {});
+          }
+          btn.textContent = '\u2713';
+          if (typeof setTimeout === 'function') {
+            setTimeout(() => { btn.textContent = '#'; }, 1200);
+          }
+        },
+      }, '#');
+      return btn;
+    }
+
+    return {h, paragraphs, copyAnchorButton};
   }
 
   // Normalizes optional render context passed to UI elements so every element
@@ -170,10 +193,12 @@
       document: ownerDoc,
       h: dom.h,
       paragraphs: dom.paragraphs,
+      copyAnchorButton: dom.copyAnchorButton,
       onOpenLocation: typeof opts.onOpenLocation === 'function' ? opts.onOpenLocation : null,
       onNavigate: typeof opts.onNavigate === 'function' ? opts.onNavigate : null,
       onPinNote: typeof opts.onPinNote === 'function' ? opts.onPinNote : null,
       getNoteUrl: typeof opts.getNoteUrl === 'function' ? opts.getNoteUrl : null,
+      getTargetUrl: typeof opts.getTargetUrl === 'function' ? opts.getTargetUrl : null,
       onLayoutChange: typeof opts.onLayoutChange === 'function' ? opts.onLayoutChange : null,
       focusTarget: typeof opts.focusTarget === 'function' ? opts.focusTarget : null,
       registerTarget: typeof opts.registerTarget === 'function' ? opts.registerTarget : null,

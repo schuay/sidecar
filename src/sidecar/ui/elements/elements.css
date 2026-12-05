@@ -105,6 +105,18 @@
 /* Sections & Prose */
 .sc-section { margin-top: 112px; }
 .sc-section h2 { font: 600 clamp(26px, 2.6vw, 34px)/1.15 var(--sc-serif); letter-spacing: -.012em; margin: 14px 0 22px; }
+.sc-head-link {
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-left: 8px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px;
+  background: none; cursor: pointer; opacity: 0; vertical-align: middle;
+  font: 600 13px/1 var(--sc-mono); color: var(--sc-muted);
+  transition: opacity .15s, color .15s, background-color .15s;
+}
+.sc-fig-head .sc-head-link { width: 19px; height: 19px; margin-left: 6px; font-size: 11px; }
+.sc-section h2:hover .sc-head-link,
+.sc-fig-head:hover .sc-head-link,
+.sc-head-link:focus-visible { opacity: 1; }
+.sc-head-link:hover { color: var(--sc-accent); background: color-mix(in srgb, var(--sc-accent) 10%, transparent); }
 .sc-prose p { margin: 0 0 14px; color: var(--sc-ink-2); font-size: 16.5px; overflow-wrap: anywhere; }
 .sc-prose p:last-child { margin-bottom: 0; }
 .sc-prose ul, .sc-prose ol { margin: 0 0 14px; padding-left: 24px; color: var(--sc-ink-2); font-size: 16.5px; }

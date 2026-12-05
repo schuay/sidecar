@@ -54,6 +54,7 @@
     const onNavigate = typeof options.onNavigate === 'function' ? options.onNavigate : null;
     const onPinNote = typeof options.onPinNote === 'function' ? options.onPinNote : null;
     const getNoteUrl = typeof options.getNoteUrl === 'function' ? options.getNoteUrl : null;
+    const getTargetUrl = typeof options.getTargetUrl === 'function' ? options.getTargetUrl : null;
     let destroyed = false;
 
     function unpinOthers(exceptId) {
@@ -88,8 +89,9 @@
           unpinOthers(id);
           fig.selectNote(noteIndex);
         }
+      } else if (onNavigate) {
+        onNavigate(id);
       }
-      if (onNavigate) onNavigate(id);
       return true;
     }
 
@@ -99,6 +101,7 @@
       onNavigate,
       onPinNote: handlePinNote,
       getNoteUrl,
+      getTargetUrl,
       focusTarget,
       registerTarget: (id, el) => targets.set(id, el),
       registerFigure: fig => figures.push(fig),
@@ -113,9 +116,16 @@
           .map(b => Block(b, ctx))
           .filter(Boolean)
           .map(r => r.element);
+      const secLink = s.id ? ctx.copyAnchorButton({
+        className: 'sc-head-link',
+        title: `Copy link to #${s.id}`,
+        ariaLabel: `Copy link to section ${s.title || s.id}`,
+        getUrl: () => (getTargetUrl ? getTargetUrl(s.id) : `#${s.id}`),
+        onCopy: () => { if (onNavigate) onNavigate(s.id); },
+      }) : null;
       const el = ctx.h('section', {class: 'sc-section', id: s.id},
           ctx.h('div', {class: 'sc-kicker'}, s.kicker),
-          ctx.h('h2', {}, s.title),
+          ctx.h('h2', {}, s.title, secLink),
           blockEls);
       if (s.id) targets.set(s.id, el);
       sections.push({id: s.id, kicker: s.kicker, title: s.title, element: el});

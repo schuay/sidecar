@@ -139,9 +139,16 @@
           h('span', {class: 'sc-step-hint'}, 'j/k'));
     }
 
+    const figLink = (fig.id && fig.title) ? ctx.copyAnchorButton({
+      className: 'sc-head-link',
+      title: `Copy link to #${fig.id}`,
+      ariaLabel: `Copy link to figure ${fig.title}`,
+      getUrl: () => (ctx.getTargetUrl ? ctx.getTargetUrl(fig.id) : `#${fig.id}`),
+      onCopy: () => { if (ctx.onNavigate) ctx.onNavigate(fig.id); },
+    }) : null;
     const head = (fig.title || fig.caption || stepHud)
         ? h('div', {class: 'sc-fig-head'},
-            fig.title && h('h4', {}, fig.title),
+            fig.title && h('h4', {}, fig.title, figLink),
             fig.caption && h('span', {class: 'sc-cap'}, fig.caption),
             stepHud)
         : null;
@@ -225,28 +232,13 @@
         }
         rowsOf[i].push({pane: anchor.pane, rows: group});
       }
-      let linkBtn = null;
-      if (fig.id) {
-        linkBtn = h('button', {
-          type: 'button',
-          class: 'sc-note-link',
-          title: 'Copy link to note',
-          'aria-label': `Copy link to note ${i + 1}`,
-          onclick: e => {
-            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            selectNote(i);
-            const url = ctx.getNoteUrl ? ctx.getNoteUrl(fig.id, i) : `#${fig.id}.${i + 1}`;
-            const clip = typeof navigator !== 'undefined' && navigator.clipboard;
-            if (clip && typeof clip.writeText === 'function') {
-              clip.writeText(url).catch(() => {});
-            }
-            linkBtn.textContent = '\u2713';
-            if (typeof setTimeout === 'function') {
-              setTimeout(() => { linkBtn.textContent = '#'; }, 1200);
-            }
-          },
-        }, '#');
-      }
+      const linkBtn = fig.id ? ctx.copyAnchorButton({
+        className: 'sc-note-link',
+        title: `Copy link to #${fig.id}.${i + 1}`,
+        ariaLabel: `Copy link to note ${i + 1}`,
+        getUrl: () => (ctx.getNoteUrl ? ctx.getNoteUrl(fig.id, i) : `#${fig.id}.${i + 1}`),
+        onCopy: () => selectNote(i),
+      }) : null;
       const el = h('div', {class: 'sc-note', 'data-i': i},
           h('span', {class: 'sc-badge'}, i + 1),
           h('p', {html: inline(note.text)}, ' ', StatusChip(note.status, ctx),
