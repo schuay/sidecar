@@ -20,7 +20,7 @@ a { color: inherit; }
 
 /* Rail */
 .rail {
-  position: sticky; top: 0; align-self: start; height: 100vh;
+  position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
   padding: 50px 22px 26px 26px;
   display: flex; flex-direction: column; gap: 24px;
   border-right: 1px solid var(--sc-line);

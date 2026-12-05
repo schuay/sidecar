@@ -84,6 +84,7 @@
       onclick: () => {
         const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
         document.documentElement.dataset.theme = next;
+        try { localStorage.setItem('sidecar.theme', next); } catch {}
       },
     }, 'Theme');
 
@@ -239,9 +240,13 @@
     mount(body.resolved, body.meta);
   }
 
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem('sidecar.theme'); } catch {}
   document.documentElement.dataset.theme =
-      typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
-          ? 'dark' : 'light';
+      (savedTheme === 'dark' || savedTheme === 'light')
+          ? savedTheme
+          : (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark' : 'light');
 
   setupRailToggle();
 
