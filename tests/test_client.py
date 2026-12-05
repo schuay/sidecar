@@ -382,6 +382,9 @@ class PushTest(unittest.TestCase):
         self.assertEqual((pulled / "captures/out.txt").read_text(), "one\ntwo\n")
         again = json.loads((pulled / "walkthrough.json").read_text())
         self.assertEqual(again, {**doc, "anchor": stored["source"]["anchor"]})
+        with self.assertRaisesRegex(SidecarError, "exists"):
+            operations.pull(self.url, self.token, doc_id, pulled)
+        operations.pull(self.url, self.token, doc_id, pulled, force=True)
         # The pulled copy builds to the same page as the original.
         first, second = self.root / "1.html", self.root / "2.html"
         operations.build(path, first)

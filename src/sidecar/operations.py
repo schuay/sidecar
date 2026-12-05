@@ -133,7 +133,8 @@ def init(
     `change_url`; entries in `gerrit` override them."""
     coordinates = scaffold.parse_change_url(change_url) if change_url else {}
     coordinates.update({k: v for k, v in (gerrit or {}).items() if v is not None})
-    target = Path(directory) / DOCUMENT_NAME
+    directory = Path(directory)
+    target = directory / DOCUMENT_NAME
     if target.exists() and not force:
         raise SidecarError(f"{target} exists", "pass --force to replace it")
     doc = scaffold.scaffold(repo, commit, coordinates, base=base, snapshot=snapshot, root=root)
@@ -235,9 +236,20 @@ def push(
     return client.put(server, token, valid_id(doc_id), payload), warnings
 
 
-def pull(server: str, token: str, doc_id: str, directory: Path, rev: int | None = None) -> dict:
+def pull(
+    server: str,
+    token: str,
+    doc_id: str,
+    directory: Path,
+    rev: int | None = None,
+    force: bool = False,
+) -> dict:
     """Fetch a stored document and its captures into `directory`. Returns
     the revision's metadata."""
+    directory = Path(directory)
+    target = directory / DOCUMENT_NAME
+    if target.exists() and not force:
+        raise SidecarError(f"{target} exists", "pass --force to replace it")
     stored = client.get(server, token, valid_id(doc_id), rev)
     # The server checks pushes the same way, but these files land on this
     # machine, so the client does not rely on that.
@@ -246,13 +258,12 @@ def pull(server: str, token: str, doc_id: str, directory: Path, rev: int | None 
         raise ClientError(
             "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))
         )
-    directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     for name, content in stored["captures"].items():
-        target = capture_path(directory, name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-    (directory / DOCUMENT_NAME).write_text(
+        capture = capture_path(directory, name)
+        capture.parent.mkdir(parents=True, exist_ok=True)
+        capture.write_text(content, encoding="utf-8")
+    target.write_text(
         json.dumps(stored["source"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     return stored["meta"]

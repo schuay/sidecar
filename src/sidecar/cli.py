@@ -156,7 +156,7 @@ def cmd_push(args) -> int:
 
 def cmd_pull(args) -> int:
     server, token = operations.connection(args.server)
-    meta = operations.pull(server, token, args.id, args.directory, args.rev)
+    meta = operations.pull(server, token, args.id, args.directory, args.rev, args.force)
     print(f"wrote {args.directory / operations.DOCUMENT_NAME} (rev {meta['rev']})")
     return 0
 
@@ -384,6 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("directory", type=Path)
     server(p)
     p.add_argument("--rev", type=int)
+    p.add_argument("--force", action="store_true", help="replace an existing document")
     p.set_defaults(run=cmd_pull)
 
     p = sub.add_parser("list", help="list stored documents and their page addresses")
