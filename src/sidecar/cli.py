@@ -152,6 +152,20 @@ def cmd_build(args) -> int:
     return 0
 
 
+def cmd_plugin(args) -> int:
+    target = operations.install_plugin(args.dir)
+    print(f"installed {target}")
+    print("enable or restart the walkthrough plugin in Antigravity")
+    return 0
+
+
+def cmd_open(args) -> int:
+    link, warnings = operations.open_page(args.document, args.repo)
+    _print_problems(warnings, sys.stderr)
+    print(link)
+    return 0
+
+
 def cmd_watch(args) -> int:
     if args.host not in client.LOOPBACK:
         raise SidecarError("watch binds to loopback only", "use 127.0.0.1, localhost or ::1")
@@ -499,6 +513,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--host", default="127.0.0.1", help="loopback bind address (default: 127.0.0.1)")
     p.add_argument("--port", type=int, default=8080)
     p.set_defaults(run=cmd_watch)
+
+    p = sub.add_parser("plugin", help="install or update the Antigravity plugin that shows pages")
+    p.add_argument("--dir", type=Path, help="plugin folder (default: Antigravity's)")
+    p.set_defaults(run=cmd_plugin)
+
+    p = sub.add_parser(
+        "open", help="resolve for the Antigravity plugin and print the link that opens the page"
+    )
+    document(p)
+    repo(p)
+    p.set_defaults(run=cmd_open)
 
     p = sub.add_parser("schema", help="print the document's JSON Schema")
     p.add_argument("--resolved", action="store_true", help="the resolved form instead")

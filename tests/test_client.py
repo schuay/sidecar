@@ -8,6 +8,7 @@ import http.server
 import io
 import json
 import os
+import re
 import tempfile
 import threading
 import unittest
@@ -16,14 +17,15 @@ from unittest import mock
 
 from helpers import document, make_repo, write
 
-from sidecar import cli, client, config, operations
+from sidecar import cli, client, config, operations, page
 from sidecar.client import ClientError
 from sidecar.document.capture import clean
 from sidecar.document.check import check_repo
 from sidecar.document.resolve import shell_line
 from sidecar.document.scaffold import guess_role, parse_change_url, split_subject
+from sidecar.document.schema import DOC_ID_RE
 from sidecar.errors import CheckFailed, SidecarError
-from sidecar.server.app import make_server
+from sidecar.server.app import SECURITY_HEADERS, make_server
 from sidecar.server.store import Store
 
 URL = "https://review.example.org/c/v8/v8/+/123/2"
@@ -276,6 +278,50 @@ class ClientTest(unittest.TestCase):
             operations.build(path, self.root / "broken/out.html")
         self.assertEqual(len(caught.exception.problems), 1)
         self.assertFalse((self.root / "broken/out.html").exists())
+
+    def test_plugin_install_and_open(self):
+        data, target = self.root / "xdg", self.root / "plugins/walkthrough"
+        pages, sidecar = data / "sidecar/pages", target / "sidecars/viewer"
+        path = write(self.root / "open", document(self.commits["change"], self.repo))
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(data)}):
+            status, out, err = run_cli("plugin", "--dir", str(target))
+            self.assertEqual(status, 0, err)
+            self.assertIn(str(target), out)
+            status, link, err = run_cli("open", str(path))
+            self.assertEqual(status, 0, err)
+            self.assertEqual(run_cli("open", str(path))[1], link)
+
+        self.assertEqual(json.loads((target / "plugin.json").read_text())["name"], "walkthrough")
+        manifest = json.loads((sidecar / "sidecar.json").read_text())
+        self.assertEqual(manifest["args"], ["main.mjs", str(pages)])
+        self.assertEqual(manifest["sandbox"], {"read_only_paths": [str(pages)]})
+        static = {f.name: f.read_text() for f in (sidecar / "static").iterdir()}
+        self.assertEqual(static, page.plugin_files())
+        served = set(re.findall(r'(?:src|href)="/static/([^"]+)"', static["index.html"]))
+        self.assertEqual(served | {"index.html"}, set(static))
+        # The page is framed by the host; otherwise the server's policy holds.
+        policy = SECURITY_HEADERS["Content-Security-Policy"].removesuffix(
+            "; frame-ancestors 'none'"
+        )
+        backend = (sidecar / "main.mjs").read_text()
+        self.assertIn(policy, backend.replace('" +\n      "', ""))
+
+        doc_id = link.strip().removeprefix("sidecar://walkthrough/viewer/?doc=")
+        self.assertRegex(doc_id, DOC_ID_RE)
+        self.assertEqual([f.name for f in pages.iterdir()], [f"{doc_id}.json"])
+        self.assertEqual(
+            json.loads((pages / f"{doc_id}.json").read_text()), operations.resolve(path)[0]
+        )
+        self.assertEqual(pages.stat().st_mode & 0o777, 0o700)
+
+    def test_open_refuses_a_broken_document(self):
+        doc = document(self.commits["change"], self.repo)
+        doc["sections"][0]["blocks"][0]["panes"][0]["ranges"][0][0] = "int z()"
+        path = write(self.root / "open-broken", doc)
+        data = self.root / "xdg-broken"
+        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(data)}):
+            self.assertEqual(run_cli("open", str(path))[0], 1)
+        self.assertFalse(data.exists())
 
     def test_pane_command(self):
         path = write(self.root / "pane", document(self.commits["change"], self.repo))

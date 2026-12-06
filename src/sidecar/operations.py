@@ -10,9 +10,11 @@ returned as warnings."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -56,6 +58,7 @@ from .document.schema import (
 from .errors import CheckFailed, DocumentError, Problem, SidecarError
 
 GUIDE = Path(__file__).resolve().parent / "guide"
+PLUGIN = Path(__file__).resolve().parent / "antigravity"
 DOCUMENT_NAME = "walkthrough.json"
 DURATION_RE = re.compile(r"^([1-9][0-9]*)([smhd]?)$")
 DURATION_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -132,6 +135,44 @@ def build(path: Path, output: Path, repo: str | None = None) -> list[Problem]:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page.standalone(resolved), encoding="utf-8")
     return warnings
+
+
+def install_plugin(directory: Path | None = None) -> Path:
+    """Write the Antigravity plugin: its manifests and backend, the viewer
+    files it serves, and the pages folder it reads. Returns the plugin
+    folder. Installing again updates it."""
+    target = Path(directory) if directory else config.plugin_dir()
+    sidecar = target / "sidecars" / config.PLUGIN_SIDECAR
+    pages = config.pages_dir()
+    (sidecar / "static").mkdir(parents=True, exist_ok=True)
+    pages.mkdir(parents=True, exist_ok=True, mode=0o700)
+    shutil.copyfile(PLUGIN / "plugin.json", target / "plugin.json")
+    shutil.copyfile(PLUGIN / "main.mjs", sidecar / "main.mjs")
+    # The backend learns the pages folder here, and a sandboxed one may read
+    # nothing else outside the plugin.
+    manifest = json.loads((PLUGIN / "sidecar.json").read_text(encoding="utf-8"))
+    manifest["args"].append(str(pages))
+    manifest["sandbox"] = {"read_only_paths": [str(pages)]}
+    (sidecar / "sidecar.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    for name, body in page.plugin_files().items():
+        (sidecar / "static" / name).write_text(body, encoding="utf-8")
+    return target
+
+
+def open_page(path: Path, repo: str | None = None) -> tuple[str, list[Problem]]:
+    """Resolve a document into the pages folder. Returns the link that opens
+    it in the Antigravity plugin, and warnings. The link depends only on
+    where the document is, so opening it again updates the open page."""
+    _, _, resolved, warnings = prepare(path, repo)
+    doc_id = hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest()[:16]
+    pages = config.pages_dir()
+    pages.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Replaced in one step: the plugin may read at any time.
+    partial = pages / f"{doc_id}.partial"
+    partial.write_text(json.dumps(resolved, ensure_ascii=False), encoding="utf-8")
+    partial.replace(pages / f"{doc_id}.json")
+    link = f"sidecar://{config.PLUGIN_NAME}/{config.PLUGIN_SIDECAR}/?doc={doc_id}"
+    return link, warnings
 
 
 def show(

@@ -1,8 +1,9 @@
 # Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
-"""Settings that clients and the command line share: server data directory,
-local token path, defaults, and the client's `sidecar.toml` profile config."""
+"""Settings that more than one side needs: server data directory, local
+token path, defaults, the client's `sidecar.toml` profile config, and the
+Antigravity plugin's names and folders."""
 
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ LOCAL_DEFAULT_TTL_SECONDS = 24 * 3600
 DEFAULT_SWEEP_INTERVAL_SECONDS = 60.0
 CONFIG_FILENAME = "sidecar.toml"
 PROFILE_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
+PLUGIN_NAME = "walkthrough"
+PLUGIN_SIDECAR = "viewer"
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,22 @@ class ClientConfig:
     servers: dict[str, ServerProfile] = field(default_factory=dict)
 
 
+def _user_data() -> Path:
+    xdg = os.environ.get("XDG_DATA_HOME")
+    return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "sidecar"
+
+
+def pages_dir() -> Path:
+    """Return the folder `sidecar open` writes resolved documents to and the
+    Antigravity plugin serves them from."""
+    return _user_data() / "pages"
+
+
+def plugin_dir() -> Path:
+    """Return where Antigravity looks for the plugin."""
+    return Path.home() / ".gemini" / "config" / "plugins" / PLUGIN_NAME
+
+
 def data_dir(local: bool = False) -> Path:
     """Return the server data directory: `$SIDECAR_DATA`, else `./data`, or
     a per-user directory for the local server."""
@@ -42,9 +61,7 @@ def data_dir(local: bool = False) -> Path:
         return Path(env)
     if not local:
         return Path("data")
-    xdg = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-    return base / "sidecar" / "local"
+    return _user_data() / "local"
 
 
 def config_path() -> Path:
