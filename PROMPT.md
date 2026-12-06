@@ -11,8 +11,8 @@ Every element must earn its space. Never fabricate code, measurements, or claims
 
 ## 1. Learn the exact format first
 
-Run `sidecar guide` once before writing JSON. It prints the full CLI workflow,
-authoring rules, and exact document schema (`sidecar schema` prints JSON Schema).
+Run `sidecar guide --brief` for the compact schema, enums, and budgets cheatsheet
+(or `sidecar guide` for the full authoring guide, `sidecar schema` for JSON Schema).
 Do not guess field names or syntax.
 
 ## 2. Investigate & capture before writing
@@ -37,14 +37,15 @@ add clarity for this specific walkthrough — and **skip the ones that do not**:
   appear verbatim in a command-backed capture figure (`see`). Skip if numbers
   are unverified or there are no quantitative results.
 - **`diagram` pane** (`kind: "diagram"`): Use when the reader needs a mental
-  model *before* reading dense IR, assembly, or C++ — pipelines, CFG diamonds,
-  state machines, shift chains, dispatch trees. Pair the diagram with the
+  model *before* reading dense IR, assembly, or code — boundaries, pipelines,
+  CFG diamonds, state machines, dispatch trees. Pair the diagram with the
   corresponding code/repro in the same figure and anchor notes to both
   (`{pane: 0, node: "..."}` + `{pane: 1, from: "..."}`) so connectors trace
   concept to code. Keep to <=8–10 nodes:
-  - Use `direction: "TB"` for compact trees/diamonds (<=4 ranks deep).
-  - Use `direction: "LR"` with `"layout": "stack"` for wider pipelines/chains
-    so nodes stay full-size without vertical clipping.
+  - **Prefer vertical `direction: "TB"`** (<=5 ranks deep) — it stays legible
+    without horizontal scrolling and pairs naturally side-by-side (`columns`)
+    with code. Condense long chains into 3–5 stages rather than stretching
+    horizontally; use `direction: "LR"` only for compact 2–3 rank flows.
   - **Stepped `frames` for state mutations**: When a figure walks through 2–6
     steps that mutate a data structure or graph (e.g. heap sifts, IR rewrites,
     before/after CFG transforms), use `"frames": [{"label": "...", "nodes": [...], "edges": [...]}, ...]`
@@ -52,6 +53,11 @@ add clarity for this specific walkthrough — and **skip the ones that do not**:
     `{"pane": 0, "frame": k, "node": "..."}`. Clicking notes or stepping with
     `j`/`k` swaps the diagram to that step's exact state with zero layout jump.
   - Skip diagrams when linear code already tells the story clearly.
+- **`table` block** (`type: "table"`): Use for compact structured comparisons —
+  allowed vs forbidden traffic, config options, status-code matrices, before/after
+  behaviors — with `columns` (2–8), `rows` (`{cells, tone?, see?}`), and optional
+  `title`, `caption`, and `see`. Row `tone` (`good`, `bad`, `warn`, `muted`)
+  highlights outcomes; `see` links straight to the backing figure.
 - **Subsystem glossary `aside`**: When the change uses subsystem-specific IR,
   notation, or invariants unfamiliar to a general reader, place a single
   collapsed `aside` ("Terms used on this page") before the first figure that

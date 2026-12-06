@@ -172,7 +172,7 @@ def cmd_schema(args) -> int:
 
 
 def cmd_guide(args) -> int:
-    sys.stdout.write(operations.guide())
+    sys.stdout.write(operations.guide(brief=args.brief))
     return 0
 
 
@@ -505,6 +505,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=cmd_schema)
 
     p = sub.add_parser("guide", help="print how to write a walkthrough, and the format")
+    p.add_argument(
+        "--brief", action="store_true", help="compact schema, enums, and budgets cheatsheet"
+    )
     p.set_defaults(run=cmd_guide)
 
     p = sub.add_parser("push", help="check, resolve and store on the server")

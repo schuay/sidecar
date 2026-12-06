@@ -85,16 +85,19 @@ Use each element only where it makes the change clearer:
   that appear verbatim in a command-backed capture (`see`). Skip for
   unverified estimates.
 - **`diagram` pane**: Use when a reader benefits from a mental model
-  (pipeline, CFG diamond, state machine, shift chain, dispatch tree) before
-  reading dense IR, asm, or C++. Pair it with the corresponding code/example
+  (boundaries, pipelines, CFG diamonds, state machines, dispatch trees) before
+  reading dense IR, asm, or code. Pair it with the corresponding code/example
   and anchor notes to both (`{pane, node}` and `{pane, from}`) so connectors
-  link concept to code. Keep to <=8–10 nodes: `direction: "TB"` for <=4-rank
-  diamonds/trees, `direction: "LR"` with `layout: "stack"` for wider
-  pipelines or chains so nodes stay legible without scrolling. When a figure
-  traces 2–6 mutations of a data structure or graph (e.g. heap sifts, IR
-  rewrites), use `frames: [{label, nodes, edges}, ...]` with
+  link concept to code. Keep to <=8–10 nodes: prefer vertical `direction: "TB"`
+  (<=5 ranks), condensing long chains into 3–5 stages and pairing side-by-side
+  (`columns`) with code; use `direction: "LR"` only for compact 2–3 rank flows.
+  When a figure traces 2–6 mutations of a data structure or graph (e.g. heap
+  sifts, IR rewrites), use `frames: [{label, nodes, edges}, ...]` with
   `{pane, frame, node}` anchors so each note shows its own state. Skip when
   linear code already reads clearly.
+- **`table` block**: Use for compact structured comparisons (allowed vs
+  forbidden behavior, config keys, status codes) with `columns`, `rows`
+  (`{cells, tone?, see?}`), and optional `title`, `caption`, and `see`.
 - **Subsystem glossary `aside`**: For readers outside the subsystem, put
   plain-English definitions (and optionally a small 3–5 node pipeline
   `diagram`) in a collapsed `aside` before the first figure that uses them,

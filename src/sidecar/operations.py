@@ -20,7 +20,7 @@ from . import client, config, page
 from .client import ClientError
 from .document import capture as capture_
 from .document import compose, scaffold, text
-from .document.check import check_repo, check_source, check_stored
+from .document.check import BUDGETS, check_repo, check_source, check_stored
 from .document.resolve import (
     ResolveError,
     SourceContext,
@@ -28,7 +28,31 @@ from .document.resolve import (
     collect_captures,
     pane_lines,
 )
-from .document.schema import DOC_ID_RE, RESOLVED, SCHEMA_VERSION, SOURCE, json_schema, validate
+from .document.schema import (
+    DIAGRAM_DIRECTIONS,
+    DIAGRAM_EDGE_STYLES,
+    DIAGRAM_TONES,
+    DOC_ID_RE,
+    LANGS,
+    LAYOUTS,
+    LEVELS,
+    MAX_DIAGRAM_EDGES,
+    MAX_DIAGRAM_FRAMES,
+    MAX_DIAGRAM_NODES,
+    MAX_PANES,
+    MAX_RANGES,
+    MAX_TABLE_COLS,
+    MAX_TABLE_ROWS,
+    METRIC_TONES,
+    RESOLVED,
+    ROLES,
+    SCHEMA_VERSION,
+    SOURCE,
+    STATUSES,
+    TABLE_TONES,
+    json_schema,
+    validate,
+)
 from .errors import CheckFailed, DocumentError, Problem, SidecarError
 
 GUIDE = Path(__file__).resolve().parent / "guide"
@@ -236,7 +260,59 @@ def editable(path: Path) -> dict:
     return doc
 
 
-def guide() -> str:
+def _brief_guide() -> str:
+    def opts(values: tuple[str, ...]) -> str:
+        return "|".join(v for v in values if v)
+
+    return "\n".join(
+        [
+            f"# sidecar v{SCHEMA_VERSION} schema cheatsheet",
+            "",
+            "Workflow: init -> capture -> check --resolve --strict -> show --summary -> push [--id ID] [--ttl 24h]",
+            "",
+            "Top-level:",
+            f"  required: version ({SCHEMA_VERSION}), title (<=200), lede (<=1000), sections (1..40)",
+            "  optional: anchor {root?, commit?, base?, gerrit?{host,project,number,patchset}, component?, owner?}",
+            "            parts (<=6): [{n, title, text, to}]",
+            f"            files (map by path): {{role?: {opts(ROLES)}, note?}}",
+            "            captures (map 'captures/<name>'): {command?: [...], cwd?}",
+            "  section:  {id, kicker (<=40), title, blocks (<=60)}   # ids: ^[a-z][a-z0-9-]{0,63}$, not rail/root",
+            "",
+            "Blocks (type):",
+            "  prose:   {md}  # inline md (`code`, **bold**, *italic*, ^2, [txt](https://...)) + paragraphs/lists",
+            f"  figure:  {{id, panes (1..{MAX_PANES['columns']} cols / 1..{MAX_PANES['stack']} stack), title?, caption?, layout?: {opts(LAYOUTS)}, compare?: bool, notes? (<=12)}}",
+            "  aside:   {title, blocks}  # collapsed, cannot nest",
+            f"  metrics: {{items (1..8): [{{label, value, see, detail?, tone?: {opts(METRIC_TONES)}, match?}}]}}  # see -> cmd capture",
+            f"  table:   {{columns (2..{MAX_TABLE_COLS}), rows (1..{MAX_TABLE_ROWS}): [{{cells, tone?: {opts(TABLE_TONES)}, see?}}], title?, caption?, see?}}",
+            f"  risks:   {{items (<=20): [{{level: {opts(LEVELS)}, title, md, status?: {opts(STATUSES)}, see?}}]}}",
+            "  skim:    {items (<=100): [{path, md}]}",
+            "",
+            "Panes (kind):",
+            f"  source:  {{path, ranges (1..{MAX_RANGES}), label?, lang?: {opts(LANGS)}, removed?: bool, rev?}}",
+            "  capture: {file ('captures/<name>'), ranges, label?, lang?}",
+            f"  diagram: {{nodes (1..{MAX_DIAGRAM_NODES}): [{{id, label, sub?, tone?: {opts(DIAGRAM_TONES)}, group?}}], edges? (<= {MAX_DIAGRAM_EDGES}): [{{from, to, label?, style?: {opts(DIAGRAM_EDGE_STYLES)}}}], direction?: {opts(DIAGRAM_DIRECTIONS)}, label?}}",
+            f"           or frames (2..{MAX_DIAGRAM_FRAMES}): [{{nodes, edges?, label?, direction?}}] (no top-level edges). Prefer direction 'TB' (<=5 ranks).",
+            "  ranges:  [[start, end], ...] or [[start]]  # landmark: line int, text, '^prefix', or [text1, text2, ...]",
+            "",
+            "Notes:",
+            f"  {{text, anchors?: [{{pane?, from, to?}} | {{pane?, node, frame?}}], status?: {opts(STATUSES)}, see?}}",
+            "  verified requires an anchor in a command-backed capture or see -> figure with one.",
+            "",
+            "Budgets (warnings):",
+            (
+                f"  part <= {BUDGETS['part']} chars, note <= {BUDGETS['note']} chars, "
+                f"risk <= {BUDGETS['risk']} chars, notes/figure <= {BUDGETS['notes per figure']}, "
+                "lines/pane <= 80, TB diagram <= 5 ranks, LR <= 3-4 ranks."
+            ),
+            "  title, caption, table columns, and diagram labels are plain text (no markdown).",
+            "",
+        ]
+    )
+
+
+def guide(brief: bool = False) -> str:
+    if brief:
+        return _brief_guide()
     return "\n".join(
         (GUIDE / name).read_text(encoding="utf-8") for name in ("authoring.md", "format.md")
     )

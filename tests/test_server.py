@@ -649,6 +649,33 @@ class ServerTest(unittest.TestCase):
                     "items": [{"label": "x", "value": "1%", "see": "fig-b"}],
                 }
             ),
+            "resolved.sections[0].blocks[2].rows[0].cells": lambda d: d["resolved"]["sections"][0][
+                "blocks"
+            ].append(
+                {
+                    "type": "table",
+                    "columns": ["A", "B"],
+                    "rows": [{"cells": ["only-one"]}],
+                }
+            ),
+            "resolved.sections[0].blocks[2].rows[0].tone": lambda d: d["resolved"]["sections"][0][
+                "blocks"
+            ].append(
+                {
+                    "type": "table",
+                    "columns": ["A", "B"],
+                    "rows": [{"cells": ["1", "2"], "tone": 'x" onclick="y'}],
+                }
+            ),
+            "resolved.sections[0].blocks[2].rows[0].see": lambda d: d["resolved"]["sections"][0][
+                "blocks"
+            ].append(
+                {
+                    "type": "table",
+                    "columns": ["A", "B"],
+                    "rows": [{"cells": ["1", "2"], "see": "missing-fig"}],
+                }
+            ),
             "resolved.sections[0].blocks[1].panes[2].edges[0].to": lambda d: figure(d)[
                 "panes"
             ].append(

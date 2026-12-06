@@ -177,6 +177,18 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
                 captured = see_captured(item, f"{path}.items[{i}].see")
                 if item.get("status") == "verified" and not captured:
                     unverified(f"{path}.items[{i}].status")
+        if block["type"] == "table":
+            ncols = len(block["columns"])
+            if "see" in block:
+                target(block["see"], f"{path}.see")
+            for i, row in enumerate(block["rows"]):
+                if len(row["cells"]) != ncols:
+                    error(
+                        f"{path}.rows[{i}].cells",
+                        f"expected {ncols} cells to match columns, found {len(row['cells'])}",
+                    )
+                if "see" in row:
+                    target(row["see"], f"{path}.rows[{i}].see")
         if block["type"] != "figure":
             continue
         panes = block["panes"]
@@ -512,7 +524,7 @@ def _check_style(doc: dict) -> list[Problem]:
             warn(
                 path,
                 "markdown tables are not rendered",
-                "use prose, a list, or metrics instead",
+                "use a 'table' block instead",
                 context,
             )
         if not allow_lists and _LIST_LINE_RE.search(plain):
@@ -576,18 +588,18 @@ def _check_style(doc: dict) -> list[Problem]:
                         tag = f" frame {fidx}" if fidx is not None else ""
                         gdir = graph.get("direction", default_dir)
                         depth = _diagram_depth(graph)
-                        if gdir == "TB" and depth >= 5:
+                        if gdir == "TB" and depth >= 6:
                             warn(
                                 f"{gpath}.direction",
                                 f"TB diagram{tag} is {depth} ranks tall and may scroll vertically",
-                                "use direction 'LR' (with layout 'stack' if paired) or trim nodes",
+                                "condense into fewer stages (<=5 ranks) or split the figure",
                                 fig_ctx,
                             )
-                        elif gdir == "LR" and is_multi_col and depth >= 4:
+                        elif gdir == "LR" and (depth >= 5 or (is_multi_col and depth >= 4)):
                             warn(
                                 f"{gpath}.direction",
-                                f"wide LR diagram{tag} ({depth} ranks) in a multi-column figure will shrink",
-                                "set layout: 'stack' or use direction 'TB'",
+                                f"wide LR diagram{tag} ({depth} ranks) is hard to scan horizontally",
+                                "prefer vertical direction 'TB' or condense stages",
                                 fig_ctx,
                             )
                         edges = graph.get("edges", [])
@@ -625,6 +637,17 @@ def _check_style(doc: dict) -> list[Problem]:
                 markdown(f"{path}.items[{i}].md", item["md"])
                 if "see" not in item:
                     warn(f"{path}.items[{i}]", "no evidence link", "set see to a figure id")
+        elif kind == "table":
+            caption = block.get("caption", "")
+            if caption and _CAPTION_MD_RE.search(caption):
+                warn(
+                    f"{path}.caption",
+                    "captions are plain text, not markdown",
+                    "remove backticks or ** markers",
+                )
+            for i, row in enumerate(block["rows"]):
+                for j, cell in enumerate(row["cells"]):
+                    markdown(f"{path}.rows[{i}].cells[{j}]", cell)
         elif kind == "skim":
             for i, item in enumerate(block["items"]):
                 markdown(f"{path}.items[{i}].md", item["md"])

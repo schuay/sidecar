@@ -26,6 +26,9 @@ ROLES = ("core", "support", "mechanical", "test")
 STATUSES = ("verified", "unverified", "review")
 LEVELS = ("high", "medium", "low")
 METRIC_TONES = ("good", "bad", "neutral")
+TABLE_TONES = ("default", "good", "bad", "warn", "muted")
+MAX_TABLE_COLS = 8
+MAX_TABLE_ROWS = 40
 DIAGRAM_DIRECTIONS = ("TB", "LR")
 DIAGRAM_TONES = ("default", "accent", "good", "warn", "muted")
 DIAGRAM_EDGE_STYLES = ("solid", "dashed")
@@ -323,6 +326,20 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
                     20,
                 )
             }
+        ),
+        "table": Obj(
+            {
+                "columns": Items(Text(60), MAX_TABLE_COLS, 2),
+                "rows": Items(
+                    Obj(
+                        {"cells": Items(Text(300), MAX_TABLE_COLS, 1)},
+                        {"tone": Choice(TABLE_TONES), "see": ID},
+                    ),
+                    MAX_TABLE_ROWS,
+                    1,
+                ),
+            },
+            {"title": Text(200), "caption": Text(300), "see": ID},
         ),
         "skim": Obj({"items": Items(Obj({"path": Text(300), "md": Text(1000)}), 100)}),
     }

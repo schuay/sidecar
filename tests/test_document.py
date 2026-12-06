@@ -180,7 +180,9 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(sorted(exported["required"]), ["lede", "sections", "title", "version"])
         block = exported["properties"]["sections"]["items"]["properties"]["blocks"]["items"]
         kinds = [variant["properties"]["type"]["const"] for variant in block["oneOf"]]
-        self.assertEqual(sorted(kinds), ["aside", "figure", "metrics", "prose", "risks", "skim"])
+        self.assertEqual(
+            sorted(kinds), ["aside", "figure", "metrics", "prose", "risks", "skim", "table"]
+        )
 
     def test_patterns_mean_the_same_in_ecmascript(self):
         # The JSON Schema export hands these regexes to ECMAScript validators.
@@ -1359,10 +1361,10 @@ class ResolveTest(unittest.TestCase):
                                         "kind": "diagram",
                                         "direction": "TB",
                                         "nodes": [
-                                            {"id": f"n{i}", "label": f"Node {i}"} for i in range(5)
+                                            {"id": f"n{i}", "label": f"Node {i}"} for i in range(6)
                                         ],
                                         "edges": [
-                                            {"from": f"n{i}", "to": f"n{i + 1}"} for i in range(4)
+                                            {"from": f"n{i}", "to": f"n{i + 1}"} for i in range(5)
                                         ],
                                     }
                                 ],
@@ -1380,15 +1382,24 @@ class ResolveTest(unittest.TestCase):
             self.assertIn("sections[0].blocks[0].panes[1].lang", warns)
             self.assertIn("sections[0].blocks[1].panes[0].direction", warns)
 
-            # Fixing all five issues leaves zero warnings.
+            # Fixing all five issues leaves zero warnings (5-rank TB fits without warning).
             doc["sections"][0]["blocks"][0]["caption"] = "Plain caption."
             del doc["sections"][0]["blocks"][0]["compare"]
             doc["sections"][0]["blocks"][0]["panes"][0]["lang"] = "asm"
             doc["sections"][0]["blocks"][0]["panes"][1]["lang"] = "maglev"
-            doc["sections"][0]["blocks"][1]["panes"][0]["direction"] = "LR"
+            doc["sections"][0]["blocks"][1]["panes"][0]["nodes"].pop()
+            doc["sections"][0]["blocks"][1]["panes"][0]["edges"].pop()
             problems, resolved = check_repo(doc, work)
             self.assertIsNotNone(resolved)
             self.assertEqual(problems, [])
+
+            # Wide LR chains (>=5 ranks) also warn even in a single-pane figure.
+            doc["sections"][0]["blocks"][1]["panes"][0]["direction"] = "LR"
+            problems, resolved = check_repo(doc, work)
+            self.assertIsNotNone(resolved)
+            self.assertIn(
+                "sections[0].blocks[1].panes[0].direction", problems_at(problems, "warning")
+            )
 
     def test_unsupported_markdown_warnings(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1606,6 +1617,83 @@ class ResolveTest(unittest.TestCase):
             problems, resolved = check_repo(doc, work)
             self.assertIsNotNone(resolved)
             self.assertEqual(problems, [])
+
+    def test_table_block_validation_and_rendering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            cap = work / "captures" / "out.txt"
+            cap.parent.mkdir()
+            cap.write_text("ok\n", encoding="utf-8")
+            doc = {
+                "version": 1,
+                "title": "Table test",
+                "lede": "Checks table validation and plain-text rendering.",
+                "captures": {"captures/out.txt": {}},
+                "sections": [
+                    {
+                        "id": "s",
+                        "kicker": "1",
+                        "title": "Traffic",
+                        "blocks": [
+                            {
+                                "type": "figure",
+                                "id": "fig-out",
+                                "panes": [
+                                    {
+                                        "kind": "capture",
+                                        "file": "captures/out.txt",
+                                        "ranges": [[1]],
+                                    }
+                                ],
+                            },
+                            {
+                                "type": "table",
+                                "title": "Proxy effects",
+                                "caption": "Allowed vs forbidden traffic.",
+                                "see": "fig-out",
+                                "columns": ["Request", "Result"],
+                                "rows": [
+                                    {
+                                        "cells": ["`GET /api/docs`", "200 forwarded"],
+                                        "tone": "good",
+                                        "see": "fig-out",
+                                    },
+                                    {
+                                        "cells": ["`CONNECT evil:443`", "400 refused"],
+                                        "tone": "bad",
+                                    },
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            }
+            problems, resolved = check_repo(doc, work)
+            self.assertIsNotNone(resolved)
+            self.assertEqual(problems, [])
+            rendered = text.render(resolved)
+            self.assertIn("[table] Proxy effects  -> #fig-out", rendered)
+            self.assertIn("`GET /api/docs`", rendered)
+            self.assertIn("[good]  -> #fig-out", rendered)
+            self.assertIn(
+                "table: Proxy effects (2 cols, 2 rows)", text.render(resolved, summary=True)
+            )
+
+            # Mismatched cell count and unknown see target are errors.
+            bad = json.loads(json.dumps(doc))
+            bad["sections"][0]["blocks"][1]["rows"][0]["cells"].append("extra")
+            bad["sections"][0]["blocks"][1]["rows"][1]["see"] = "no-such-fig"
+            errs = problems_at(check_source(bad, work), "error")
+            self.assertIn("sections[0].blocks[1].rows[0].cells", errs)
+            self.assertIn("sections[0].blocks[1].rows[1].see", errs)
+
+            # Markdown in caption or unclosed backtick in cell warns.
+            warn_doc = json.loads(json.dumps(doc))
+            warn_doc["sections"][0]["blocks"][1]["caption"] = "Uses `backticks`"
+            warn_doc["sections"][0]["blocks"][1]["rows"][0]["cells"][0] = "`unclosed"
+            warns = problems_at(check_source(warn_doc, work), "warning")
+            self.assertIn("sections[0].blocks[1].caption", warns)
+            self.assertIn("sections[0].blocks[1].rows[0].cells[0]", warns)
 
 
 if __name__ == "__main__":

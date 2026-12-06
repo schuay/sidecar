@@ -1020,6 +1020,37 @@ test('framed DiagramPane switches frames with notes and step buttons', () => {
   fig.destroy();
 });
 
+test('TableBlock renders columns, row tones, escaped inline markdown, and see links', () => {
+  const {doc} = makeEnv();
+  const focused = [];
+  const block = {
+    type: 'table',
+    title: 'Proxy effects',
+    caption: 'Allowed vs forbidden.',
+    see: 'fig-a',
+    columns: ['Request', 'Outcome'],
+    rows: [
+      {cells: ['`GET /api/docs`', '**200** <ok>'], tone: 'good', see: 'fig-a'},
+      {cells: ['`CONNECT evil:443`', '400 refused'], tone: 'bad'},
+      {cells: ['other', 'plain'], tone: 'not-a-tone'},
+    ],
+  };
+  const rendered = ui.Block(block, {document: doc, focusTarget: id => focused.push(id)});
+  assert.ok(rendered && rendered.element.has('sc-table-wrap'));
+  const headers = rendered.element.querySelectorAll('th').map(el => el.textContent());
+  assert.deepStrictEqual(headers, ['Request', 'Outcome', 'Ref']);
+  const rows = rendered.element.querySelectorAll('tbody tr');
+  assert.strictEqual(rows.length, 3);
+  assert.ok(rows[0].has('tone-good'));
+  assert.ok(rows[1].has('tone-bad'));
+  assert.ok(!rows[2].has('tone-not-a-tone'));
+  assert.strictEqual(rows[0].querySelectorAll('td')[1].innerHTML, '<b>200</b> &lt;ok&gt;');
+  const rowLink = rows[0].querySelector('a.sc-see');
+  assert.ok(rowLink);
+  rowLink.dispatch('click');
+  assert.deepStrictEqual(focused, ['fig-a']);
+});
+
 let passed = 0;
 let failed = 0;
 for (const {name, fn} of tests) {

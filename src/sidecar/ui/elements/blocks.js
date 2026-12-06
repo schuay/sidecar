@@ -21,6 +21,7 @@
 
   const VALID_LEVELS = new Set(['high', 'medium', 'low']);
   const VALID_TONES = new Set(['good', 'bad', 'neutral']);
+  const VALID_TABLE_TONES = new Set(['default', 'good', 'bad', 'warn', 'muted']);
   const NOOP = () => {};
 
   function Prose(block, context) {
@@ -62,6 +63,36 @@
           h('p', {html: inline(item.md)}),
           EvidenceLink(item.see, 'Show the code →', ctx));
     }));
+  }
+
+  function TableBlock(block, context) {
+    const ctx = createContext(context);
+    const {h} = ctx;
+    const cols = Array.isArray(block.columns) ? block.columns : [];
+    const rows = Array.isArray(block.rows) ? block.rows : [];
+    const hasRowSee = rows.some(r => r && r.see);
+    const head = (block.title || block.caption || block.see)
+        ? h('div', {class: 'sc-table-head'},
+            h('div', {class: 'sc-table-titles'},
+                block.title && h('h4', {class: 'sc-table-title'}, block.title),
+                block.caption && h('p', {class: 'sc-table-cap'}, block.caption)),
+            EvidenceLink(block.see, 'Show the code \u2192', ctx))
+        : null;
+    const thead = h('thead', {},
+        h('tr', {},
+            cols.map(col => h('th', {scope: 'col'}, col)),
+            hasRowSee && h('th', {scope: 'col', class: 'sc-table-ref-col'}, 'Ref')));
+    const tbody = h('tbody', {}, rows.map(row => {
+      const tone = VALID_TABLE_TONES.has(row.tone) ? row.tone : 'default';
+      const cls = tone === 'default' ? 'sc-table-row' : `sc-table-row tone-${tone}`;
+      return h('tr', {class: cls},
+          (row.cells || []).map(cell => h('td', {html: inline(cell)})),
+          hasRowSee && h('td', {class: 'sc-table-ref'},
+              EvidenceLink(row.see, 'code \u2192', ctx)));
+    }));
+    const scroll = h('div', {class: 'sc-table-scroll'},
+        h('table', {class: 'sc-table'}, thead, tbody));
+    return h('div', {class: 'sc-block sc-table-wrap'}, head, scroll);
   }
 
   function SkimList(block, context) {
@@ -111,6 +142,8 @@
         return Aside(block, ctx);
       case 'risks':
         return {element: RiskList(block, ctx), destroy: NOOP};
+      case 'table':
+        return {element: TableBlock(block, ctx), destroy: NOOP};
       case 'skim':
         return {element: SkimList(block, ctx), destroy: NOOP};
       default:
@@ -119,5 +152,5 @@
     }
   }
 
-  return {Prose, MetricsStrip, RiskList, SkimList, Aside, Block};
+  return {Prose, MetricsStrip, RiskList, TableBlock, SkimList, Aside, Block};
 });

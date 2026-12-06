@@ -43,6 +43,7 @@ code in each checkout that pulls the document.
 | `figure` | `id`, `panes`, optional `title`, `caption`, `notes`, `layout`, `compare`. `layout` is `columns` (default: panes side by side, 1 to 3, notes below) or `stack` (panes one under another, 1 to 8, each note beside the first pane it anchors). `compare: true` on a 2-pane figure marks line-level before/after diffs across the two panes. |
 | `aside` | `title`, `blocks`. Collapsed by default; cannot nest. |
 | `metrics` | `items`: `label`, `value`, `see` (figure id with a command-backed capture), optional `detail`, `tone` (`good`, `bad`, `neutral`), `match` (exact capture substring if different from `value`) |
+| `table` | `columns` (2 to 8 plain-text headers), `rows` (1 to 40: `cells` matching column count, optional `tone`: `default`, `good`, `bad`, `warn`, `muted`, and `see` id), optional `title`, `caption`, `see` |
 | `risks` | `items`: `level` (`high`, `medium`, `low`), `title`, `md`, optional `status` and `see` (an id) |
 | `skim` | `items`: `path`, `md` |
 
