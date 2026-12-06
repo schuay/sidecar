@@ -1,7 +1,8 @@
 # Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
-"""HTML pages and asset assembly for standalone builds and served pages."""
+"""HTML pages and asset assembly for standalone builds, served pages and the
+Antigravity plugin."""
 
 from __future__ import annotations
 
@@ -117,3 +118,33 @@ def watch_page() -> str:
             '<script src="/static/watch.js"></script>'
         ),
     )
+
+
+def plugin_files() -> dict[str, str]:
+    """Return the files the Antigravity plugin serves under /static/, by
+    name. The page is the watch page inside the host: /preload.js is the
+    host's bridge, and antigravity.js points the live reload at it."""
+    names = ("antigravity.css", "antigravity.js", "watch.js")
+    index = SHELL.format(
+        html_attrs=' data-mode="watch"',
+        head=(
+            '<link rel="stylesheet" href="/static/ui.css">\n'
+            '<link rel="stylesheet" href="/static/host.css">\n'
+            '<link rel="stylesheet" href="/static/antigravity.css">\n'
+            '<script src="/preload.js"></script>'
+        ),
+        scripts=(
+            '<script src="/static/ui.js"></script>\n'
+            '<script src="/static/host.js"></script>\n'
+            '<script src="/static/antigravity.js"></script>\n'
+            '<script src="/static/watch.js"></script>'
+        ),
+    )
+    return {
+        "index.html": index,
+        "ui.css": ui_css(),
+        "ui.js": ui_js(),
+        "host.css": host_css(),
+        "host.js": host_js(),
+        **{name: (HOST / name).read_text(encoding="utf-8") for name in names},
+    }
