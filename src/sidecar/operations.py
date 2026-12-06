@@ -255,17 +255,73 @@ def schema(resolved: bool = False) -> dict:
     }
 
 
+def _profile_for_url(cfg: config.ClientConfig, url: str) -> config.ServerProfile | None:
+    needle = config.normalize_url(url)
+    matches = [
+        (name, profile)
+        for name, profile in cfg.servers.items()
+        if config.normalize_url(profile.url) == needle and profile.token
+    ]
+    if not matches:
+        return None
+    if len({profile.token for _, profile in matches}) > 1:
+        names = ", ".join(sorted(name for name, _ in matches))
+        raise SidecarError(
+            f"multiple profiles match {url}",
+            f"pass --server <profile> ({names}) or set SIDECAR_TOKEN",
+        )
+    return matches[0][1]
+
+
 def connection(server: str | None = None) -> tuple[str, str]:
-    """Return the server URL and token for the server operations: `server`
-    or `$SIDECAR_SERVER`, and `$SIDECAR_TOKEN` or, for a loopback server, the
-    local server's token."""
-    server = server or os.environ.get("SIDECAR_SERVER")
-    if not server:
-        raise SidecarError("no server", "pass --server or set SIDECAR_SERVER")
-    token = os.environ.get("SIDECAR_TOKEN") or _local_token(server)
+    """Return the server URL and token for the server operations.
+
+    `server` (or `$SIDECAR_SERVER`) may be a URL or a profile name from
+    `sidecar.toml`; when omitted, the config's `default` profile is used.
+    The token comes from `$SIDECAR_TOKEN`, else the matched profile's `token`,
+    else (for loopback servers) the local server's token."""
+    target = server or os.environ.get("SIDECAR_SERVER")
+    env_token = os.environ.get("SIDECAR_TOKEN")
+
+    if target and "://" in target:
+        url = target
+        profile_token = None
+        if not env_token:
+            profile = _profile_for_url(config.load_client_config(), url)
+            profile_token = profile.token if profile else None
+    else:
+        cfg = config.load_client_config()
+        if target:
+            profile = cfg.servers.get(target)
+            if profile is None:
+                if cfg.servers:
+                    hint = f"configured profiles: {', '.join(sorted(cfg.servers))}"
+                else:
+                    hint = f"pass an https:// URL or configure {config.config_path()}"
+                raise SidecarError(f"unknown server profile {target!r}", hint)
+        elif cfg.default is not None:
+            profile = cfg.servers[cfg.default]
+        else:
+            if cfg.servers:
+                names = ", ".join(sorted(cfg.servers))
+                hint = (
+                    f"pass --server <profile|url>, set SIDECAR_SERVER, or set 'default' in "
+                    f"{config.config_path()} (configured: {names})"
+                )
+            else:
+                hint = f"pass --server, set SIDECAR_SERVER, or configure {config.config_path()}"
+            raise SidecarError("no server", hint)
+        url = profile.url
+        profile_token = profile.token
+
+    token = env_token or profile_token or _local_token(url)
     if not token:
-        raise SidecarError("no token", "set SIDECAR_TOKEN (or run `sidecar serve --local`)")
-    return server, token
+        raise SidecarError(
+            "no token",
+            f"set SIDECAR_TOKEN, add 'token' in {config.config_path()}, "
+            "or run `sidecar serve --local`",
+        )
+    return url, token
 
 
 def _local_token(server: str) -> str | None:

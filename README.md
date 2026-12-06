@@ -37,6 +37,21 @@ uv run sidecar pull <id> work/
 uv run sidecar unpublish <id>
 ```
 
+Or save named profiles in `~/.config/sidecar/sidecar.toml` (`chmod 600`):
+
+```toml
+default = "prod"
+
+[servers.prod]
+url = "https://sidecar.example.org"
+token = "sidecar_..."
+
+[servers.local]
+url = "http://127.0.0.1:8080"
+```
+
+Select a profile with `--server <name>` or `SIDECAR_SERVER=<name>`.
+
 Or run a local server (loopback, auto-managed token, 24h default TTL):
 
 ```sh

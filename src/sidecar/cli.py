@@ -378,7 +378,10 @@ def build_parser() -> argparse.ArgumentParser:
         )
 
     def server(p):
-        p.add_argument("--server", help="base URL (default: $SIDECAR_SERVER)")
+        p.add_argument(
+            "--server",
+            help="server URL or profile name (default: $SIDECAR_SERVER or sidecar.toml)",
+        )
 
     def data(p, local_help="the local server's data directory", *, suppress: bool = False):
         # The local server's directory moves only with $SIDECAR_DATA, which

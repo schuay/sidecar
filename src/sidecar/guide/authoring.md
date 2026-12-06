@@ -30,9 +30,11 @@ space.
    for pane spans and line counts; `--figure ID` / `--section ID` to inspect
    one part). Read it as the reader would.
 7. `sidecar resolve` writes the resolved JSON interchange form; `sidecar build`
-   writes a self-contained HTML page; `sidecar push` publishes it. Against a
-   local server (`sidecar serve --local`), `--server http://127.0.0.1:8080`
-   reads `local.token` automatically without setting `SIDECAR_TOKEN`.
+   writes a self-contained HTML page; `sidecar push` publishes it (using
+   `~/.config/sidecar/sidecar.toml` profiles, `--server`, or `SIDECAR_SERVER` /
+   `SIDECAR_TOKEN`). Against a local server (`sidecar serve --local`),
+   `--server http://127.0.0.1:8080` reads `local.token` automatically without
+   setting `SIDECAR_TOKEN`.
 
 To update a published walkthrough (including for a newer patchset of the same
 change), pass `--id <id>` (printed by `push` and `list`) so the address stays

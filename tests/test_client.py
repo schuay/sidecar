@@ -16,7 +16,7 @@ from unittest import mock
 
 from helpers import document, make_repo, write
 
-from sidecar import cli, client, operations
+from sidecar import cli, client, config, operations
 from sidecar.client import ClientError
 from sidecar.document.capture import clean
 from sidecar.document.check import check_repo
@@ -550,9 +550,14 @@ class PushTest(unittest.TestCase):
 
         # CLI auto-discovers local.token for loopback when SIDECAR_TOKEN is unset.
         self.store.ensure_local_token()
-        env = {"SIDECAR_DATA": str(self.root / "data"), "SIDECAR_SERVER": self.url}
+        env = {
+            "SIDECAR_DATA": str(self.root / "data"),
+            "SIDECAR_SERVER": self.url,
+            "XDG_CONFIG_HOME": str(self.root / "no-config"),
+        }
         with mock.patch.dict(os.environ, env, clear=False):
             os.environ.pop("SIDECAR_TOKEN", None)
+            os.environ.pop("SIDECAR_CONFIG", None)
             status, out, err = run_cli("push", str(path), "--ttl", "10m")
             self.assertEqual(status, 0, err)
             self.assertIn("rev 1", out)
@@ -798,6 +803,182 @@ class PushTest(unittest.TestCase):
             status, _, err = run_cli("admin", "unpublish", slug, "--data", data_dir)
             self.assertEqual(status, 1)
             self.assertIn("no document", err)
+
+    def test_client_config_profiles_and_precedence(self):
+        path = write(self.root / "doc", document(self.commits["change"], self.repo))
+        local_token, _ = self.store.ensure_local_token()
+
+        xdg = self.root / "xdg"
+        cfg_file = xdg / "sidecar" / "sidecar.toml"
+        cfg_file.parent.mkdir(parents=True)
+        cfg_file.write_text(
+            f"""
+default = "prod"
+
+[servers.prod]
+url = "{self.url}"
+token = "{self.token}"
+
+[servers.local]
+url = "{self.url}"
+
+[servers.remote]
+url = "https://remote.example:443/"
+token = "sidecar_remote"
+""",
+            encoding="utf-8",
+        )
+
+        env = {
+            "XDG_CONFIG_HOME": str(xdg),
+            "SIDECAR_DATA": str(self.root / "data"),
+        }
+        with mock.patch.dict(os.environ, env, clear=False):
+            for key in ("SIDECAR_SERVER", "SIDECAR_TOKEN", "SIDECAR_CONFIG"):
+                os.environ.pop(key, None)
+
+            # Default profile drives CLI commands with no env vars or --server.
+            status, out, err = run_cli("push", str(path))
+            self.assertEqual(status, 0, err)
+            self.assertIn("rev 1", out)
+            status, listed, err = run_cli("list")
+            self.assertEqual(status, 0, err)
+            self.assertIn("Change things", listed)
+
+            # A loopback profile without `token` falls back to local.token.
+            self.assertEqual(operations.connection("local"), (self.url, local_token))
+            status, listed_local, err = run_cli("list", "--server", "local")
+            self.assertEqual(status, 0, err)
+            self.assertIn("Change things", listed_local)
+
+            # $SIDECAR_SERVER accepts a profile name; --server and $SIDECAR_TOKEN override.
+            with mock.patch.dict(os.environ, {"SIDECAR_SERVER": "remote"}):
+                self.assertEqual(
+                    operations.connection(), ("https://remote.example:443/", "sidecar_remote")
+                )
+                self.assertEqual(operations.connection("prod"), (self.url, self.token))
+            with mock.patch.dict(os.environ, {"SIDECAR_TOKEN": "sidecar_override"}):
+                self.assertEqual(operations.connection(), (self.url, "sidecar_override"))
+
+            # Raw URL matches a configured profile (normalized) without leaking to other URLs.
+            self.assertEqual(
+                operations.connection("HTTPS://REMOTE.EXAMPLE"),
+                ("HTTPS://REMOTE.EXAMPLE", "sidecar_remote"),
+            )
+            with self.assertRaisesRegex(SidecarError, "no token"):
+                operations.connection("https://other.example")
+
+            # Unknown profile fails with configured names in the hint.
+            with self.assertRaisesRegex(SidecarError, "unknown server profile 'typo'") as caught:
+                operations.connection("typo")
+            self.assertIn("local, prod, remote", str(caught.exception))
+
+            # Explicit URL + $SIDECAR_TOKEN works even if sidecar.toml is broken.
+            bad_cfg = self.root / "broken.toml"
+            bad_cfg.write_text("not = [valid\n", encoding="utf-8")
+            with mock.patch.dict(
+                os.environ,
+                {"SIDECAR_CONFIG": str(bad_cfg), "SIDECAR_TOKEN": "sidecar_direct"},
+            ):
+                self.assertEqual(
+                    operations.connection("https://direct.example"),
+                    ("https://direct.example", "sidecar_direct"),
+                )
+
+        # Remote default never leaks its token to an explicit loopback URL.
+        remote_default = self.root / "remote-default.toml"
+        remote_default.write_text(
+            """
+default = "remote"
+
+[servers.remote]
+url = "https://remote.example"
+token = "sidecar_remote"
+""",
+            encoding="utf-8",
+        )
+        with mock.patch.dict(
+            os.environ,
+            {
+                "SIDECAR_CONFIG": str(remote_default),
+                "SIDECAR_DATA": str(self.root / "data"),
+            },
+            clear=False,
+        ):
+            for key in ("SIDECAR_SERVER", "SIDECAR_TOKEN"):
+                os.environ.pop(key, None)
+            self.assertEqual(operations.connection(self.url), (self.url, local_token))
+
+        # Ambiguous URL across two profiles with different tokens requires picking a profile;
+        # omitting `default` lists configured profiles.
+        multi = self.root / "multi.toml"
+        multi.write_text(
+            """
+[servers.prod-ro]
+url = "https://sidecar.example.org"
+token = "sidecar_ro"
+
+[servers.prod-rw]
+url = "https://sidecar.example.org/"
+token = "sidecar_rw"
+""",
+            encoding="utf-8",
+        )
+        with mock.patch.dict(os.environ, {"SIDECAR_CONFIG": str(multi)}, clear=False):
+            for key in ("SIDECAR_SERVER", "SIDECAR_TOKEN"):
+                os.environ.pop(key, None)
+            self.assertEqual(
+                operations.connection("prod-ro"), ("https://sidecar.example.org", "sidecar_ro")
+            )
+            self.assertEqual(
+                operations.connection("prod-rw"), ("https://sidecar.example.org/", "sidecar_rw")
+            )
+            with self.assertRaisesRegex(SidecarError, "multiple profiles match") as caught:
+                operations.connection("https://sidecar.example.org")
+            self.assertIn("prod-ro, prod-rw", str(caught.exception))
+            with self.assertRaisesRegex(SidecarError, "no server") as caught:
+                operations.connection()
+            self.assertIn("prod-ro, prod-rw", str(caught.exception))
+
+    def test_client_config_validation(self):
+        # Missing default config returns an empty config; explicit missing path fails.
+        with mock.patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": str(self.root / "absent-xdg")}, clear=False
+        ):
+            os.environ.pop("SIDECAR_CONFIG", None)
+            self.assertEqual(config.load_client_config(), config.ClientConfig())
+        with (
+            mock.patch.dict(
+                os.environ, {"SIDECAR_CONFIG": str(self.root / "missing.toml")}, clear=False
+            ),
+            self.assertRaisesRegex(SidecarError, "no such file"),
+        ):
+            config.load_client_config()
+
+        bad_cases = [
+            ("not = [toml\n", "Invalid|Expected"),
+            ('server = "https://a.example"\n', "unknown key"),
+            ('servers = "nope"\n', "must be a table"),
+            ('[servers."bad name"]\nurl = "https://a.example"\n', "bad server profile name"),
+            ('[servers]\nprod = "https://a.example"\n', "must be a table"),
+            ('[servers.prod]\nurl = "https://a.example"\nextra = 1\n', "unknown key"),
+            ('[servers.prod]\ntoken = "sidecar_x"\n', "missing 'url'"),
+            ('[servers.prod]\nurl = ""\n', "non-empty string"),
+            ('[servers.prod]\nurl = "ftp://a.example"\n', "bad url"),
+            ('[servers.prod]\nurl = "https://a.example:notaport"\n', "bad url"),
+            (
+                '[servers.prod]\nurl = "https://a.example"\ntoken = "has space"\n',
+                "without whitespace",
+            ),
+            ('[servers.prod]\nurl = "https://a.example"\ntoken = ""\n', "without whitespace"),
+            ('[servers.prod]\nurl = "https://a.example"\ntoken = 123\n', "without whitespace"),
+            ('default = "missing"\n[servers.prod]\nurl = "https://a.example"\n', "not defined"),
+        ]
+        for i, (text, pattern) in enumerate(bad_cases):
+            cfg = self.root / f"bad-{i}.toml"
+            cfg.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(SidecarError, pattern, msg=text):
+                config.load_client_config(cfg)
 
 
 if __name__ == "__main__":

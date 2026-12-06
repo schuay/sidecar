@@ -42,6 +42,32 @@ a running server. `--hostname` (or
 `$SIDECAR_HOSTNAME`) refuses requests for any other host name. Over plain
 http, add `--no-hsts`.
 
+## Client configuration
+
+Clients (`push`, `pull`, `list`, `unpublish`) read optional named server
+profiles from `$SIDECAR_CONFIG`, else `$XDG_CONFIG_HOME/sidecar/sidecar.toml`,
+else `~/.config/sidecar/sidecar.toml`:
+
+```toml
+default = "prod"
+
+[servers.prod]
+url = "https://sidecar.example.org"
+token = "sidecar_..."
+
+[servers.local]
+url = "http://127.0.0.1:8080"
+```
+
+Keep the file `0600` (`chmod 600 ~/.config/sidecar/sidecar.toml`) when it
+contains tokens.
+
+- `--server` and `$SIDECAR_SERVER` accept either a profile name or a URL, in
+  precedence `--server` > `$SIDECAR_SERVER` > `default`.
+- Tokens resolve as `$SIDECAR_TOKEN` > the matched profile's `token` >
+  `local.token` (loopback only). A profile's token is only used for that
+  profile or a matching URL, never sent to a different `--server` URL.
+
 ## Documents and retention
 
 Each created document gets two opaque identifiers from the server:

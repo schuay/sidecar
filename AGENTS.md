@@ -16,8 +16,8 @@ src/sidecar/
   operations.py       client operations with plain arguments and results;
                       the layer an MCP server would wrap
   client.py           HTTP calls to the server API
-  config.py           server settings both sides need: data directory,
-                      local token file, defaults
+  config.py           shared settings: data directory, local token file,
+                      defaults, and client `sidecar.toml` profile loading
   errors.py           SidecarError and subclasses, with hints; Problem
   page.py             HTML assembly: self-contained build and served page
   document/
