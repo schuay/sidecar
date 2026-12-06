@@ -17,9 +17,11 @@ src/sidecar/
                       the layer an MCP server would wrap
   client.py           HTTP calls to the server API
   config.py           shared settings: data directory, local token file,
-                      defaults, and client `sidecar.toml` profile loading
+                      defaults, client `sidecar.toml` profile loading, and
+                      the Antigravity plugin's names and folders
   errors.py           SidecarError and subclasses, with hints; Problem
-  page.py             HTML assembly: self-contained build and served page
+  page.py             HTML assembly: self-contained build, served page,
+                      and the files of the Antigravity plugin
   document/
     schema.py         the document shape, declared once; validation and
                       JSON Schema export are derived from it
@@ -38,7 +40,11 @@ src/sidecar/
   guide/              authoring guide and format reference; `sidecar guide`
   ui/                 reusable host-free UI elements, tokens, and Walkthrough composer
   host/               web page chrome (web.js, web.css, watch.js) for standalone,
-                      served, and watched pages
+                      served, and watched pages; antigravity.js and
+                      antigravity.css for the page inside Antigravity
+  antigravity/        the Antigravity plugin: manifests and main.mjs, a
+                      Node backend that serves the viewer and the resolved
+                      documents `open` wrote; `plugin` installs it
 tests/
   helpers.py          a git repository with known changes
   test_document.py    schema, checks, resolving
@@ -46,6 +52,8 @@ tests/
   test_server.py      server over real HTTP
   test_ui.cjs         unit and contract tests of ui/ elements and Walkthrough in Node
   viewer_smoke.cjs    runs the standalone page scripts in Node against a DOM stand-in
+  test_plugin.cjs     Antigravity plugin backend and page scripts in Node,
+                      against stand-ins for the host
 PROMPT.md             toplevel authoring prompt for agents writing walkthroughs
 examples/             complete walkthroughs with their captures
 docs/                 server
@@ -61,6 +69,7 @@ uv run python -m unittest discover -s tests
 uv run ruff format . && uv run ruff check .
 uv run sidecar build examples/v8-8871610/walkthrough.json --repo <v8 checkout>
 node tests/test_ui.cjs
+node tests/test_plugin.cjs
 node tests/viewer_smoke.cjs dist/index.html
 ```
 
@@ -74,6 +83,9 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
   design).
 - Standard library only at runtime, in the client and the server. A new
   dependency needs a reason that outweighs installing nothing in the image.
+  The Antigravity plugin backend is Node, because the host runs nothing
+  else; it uses Node built-ins and the host's `sidecar_sdk` only, and
+  resolves nothing: documents reach it resolved.
 - The viewer has no build step and no runtime package install. Small vendored
   single-file libraries (under `src/sidecar/ui/vendor/`) are allowed only when
   they clear the complexity/payoff bar and stay CSP-clean.

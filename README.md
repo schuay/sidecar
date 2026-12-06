@@ -60,6 +60,17 @@ export SIDECAR_SERVER=http://127.0.0.1:8080
 uv run sidecar push work/walkthrough.json
 ```
 
+In Antigravity, without a server:
+
+```sh
+uv run sidecar plugin                         # once, and after updating sidecar
+uv run sidecar open work/walkthrough.json     # prints a sidecar:// link
+```
+
+`open` resolves the document and stores it locally; the link shows it in the
+side pane of a conversation. Running `open` again updates the open page. An
+agent that prints the link in its reply gives the user a button for it.
+
 ## Serve
 
 ```sh
