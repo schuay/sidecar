@@ -159,6 +159,19 @@ class Handler(BaseHTTPRequestHandler):
             self.hostname is None or self.headers.get("Host", "").lower() == self.hostname.lower()
         )
 
+    def public_url(self, slug: str) -> str | None:
+        """Canonical page URL when `--hostname` is set, else None."""
+        if not self.hostname:
+            return None
+        scheme = "https" if self.hsts else "http"
+        return f"{scheme}://{self.hostname.lower()}/{slug}"
+
+    def _doc_reply(self, meta: dict) -> dict:
+        reply = {**meta, "path": f"/{meta['slug']}"}
+        if url := self.public_url(meta["slug"]):
+            reply["url"] = url
+        return reply
+
     def bearer(self) -> tuple[str, str] | None:
         scheme, _, token = self.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not token:
@@ -278,7 +291,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.authorize(write=False) is None:
             return None
         if path == "/api/docs":
-            return self.reply_json(HTTPStatus.OK, {"docs": self.store.list()})
+            docs = self.store.list()
+            if self.hostname:
+                docs = [{**doc, "url": self.public_url(doc["slug"])} for doc in docs]
+            return self.reply_json(HTTPStatus.OK, {"docs": docs})
         target = self.doc_id()
         ok, rev = self.parse_rev(query)
         doc = self.store.get(target, rev) if target and ok else None
@@ -302,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
         if payload is None:
             return None
         meta = self.store.create(payload, pushed_by=name, ttl=payload.get("ttl"))
-        self.reply_json(HTTPStatus.CREATED, {**meta, "path": f"/{meta['slug']}"})
+        self.reply_json(HTTPStatus.CREATED, self._doc_reply(meta))
 
     def do_PUT(self) -> None:
         if not self.host_allowed():
@@ -328,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply_json(HTTPStatus.FORBIDDEN, {"error": str(e)})
         if meta is None:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        self.reply_json(HTTPStatus.CREATED, {**meta, "path": f"/{meta['slug']}"})
+        self.reply_json(HTTPStatus.CREATED, self._doc_reply(meta))
 
     def do_DELETE(self) -> None:
         if not self.host_allowed():

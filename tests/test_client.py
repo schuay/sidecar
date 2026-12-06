@@ -712,6 +712,125 @@ class PushTest(unittest.TestCase):
             server.server_close()
         self.assertEqual(len(seen), 1)
 
+    def test_push_and_list_prefer_server_returned_url(self):
+        # Simulates a loopback reverse proxy forwarding to a hosted server
+        # with --hostname set: the client dials 127.0.0.1, but the server
+        # supplies the canonical https:// viewer URL.
+        doc_id, slug = "abc123def456", "abcdefghijkl"
+        canonical = f"https://sidecar.example.org/{slug}"
+
+        class Proxied(http.server.BaseHTTPRequestHandler):
+            def _reply(self, status, data):
+                body = json.dumps(data).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self._reply(
+                    201,
+                    {"id": doc_id, "slug": slug, "path": f"/{slug}", "url": canonical, "rev": 1},
+                )
+
+            def do_PUT(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self._reply(
+                    201,
+                    {"id": doc_id, "slug": slug, "path": f"/{slug}", "url": canonical, "rev": 2},
+                )
+
+            def do_GET(self):
+                self._reply(
+                    200,
+                    {
+                        "docs": [
+                            {
+                                "id": doc_id,
+                                "slug": slug,
+                                "url": canonical,
+                                "rev": 2,
+                                "title": "Proxied walkthrough",
+                            }
+                        ]
+                    },
+                )
+
+            def log_message(self, *args):
+                pass
+
+        proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Proxied)
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        proxy_url = f"http://127.0.0.1:{proxy.server_port}"
+        path = write(self.root / "proxied", document(self.commits["change"], self.repo))
+        env = {"SIDECAR_SERVER": proxy_url, "SIDECAR_TOKEN": "placeholder"}
+        try:
+            with mock.patch.dict(os.environ, env, clear=False):
+                status, out, err = run_cli("push", str(path))
+                self.assertEqual(status, 0, err)
+                self.assertTrue(out.startswith(f"{canonical} (id {doc_id}, rev 1)"), out)
+                self.assertNotIn("127.0.0.1", out)
+
+                status, out, err = run_cli("push", str(path), "--id", doc_id)
+                self.assertEqual(status, 0, err)
+                self.assertTrue(out.startswith(f"{canonical} (id {doc_id}, rev 2)"), out)
+
+                status, out, err = run_cli("list")
+                self.assertEqual(status, 0, err)
+                self.assertIn(f"{doc_id}\t{canonical}\trev 2\tProxied walkthrough", out)
+                self.assertNotIn("127.0.0.1", out)
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+
+    def test_malformed_server_url_is_rejected(self):
+        bad_urls = [
+            123,
+            None,
+            "",
+            "javascript:alert(1)",
+            "https://sidecar.example.org/abc\x1b[31m",
+            "https://sidecar.example.org/abc def",
+            "https://sidecar.example.org:99999/abc",
+            "/relative/path",
+        ]
+        replies = iter(bad_urls)
+
+        class BadUrl(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(
+                    {
+                        "docs": [
+                            {
+                                "id": "abc123def456",
+                                "slug": "abcdefghijkl",
+                                "rev": 1,
+                                "title": "t",
+                                "url": next(replies),
+                            }
+                        ]
+                    }
+                ).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), BadUrl)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for bad in bad_urls:
+                with self.assertRaises(ClientError, msg=repr(bad)):
+                    operations.list_documents(f"http://127.0.0.1:{server.server_port}", "t")
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_admin_cli_operates_directly_on_data_dir(self):
         # Create a doc (with a capture) owned by "agent" through the HTTP API first.
         (self.root / "doc/captures").mkdir(parents=True)

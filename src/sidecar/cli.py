@@ -186,7 +186,8 @@ def cmd_push(args) -> int:
     extra = [f"id {meta['id']}", f"rev {meta['rev']}"]
     if meta.get("expires_at"):
         extra.append(f"expires {meta['expires_at']}")
-    print(f"{server.rstrip('/')}{meta['path']} ({', '.join(extra)})")
+    page_url = meta.get("url") or f"{server.rstrip('/')}{meta['path']}"
+    print(f"{page_url} ({', '.join(extra)})")
     return 0
 
 
@@ -202,10 +203,8 @@ def cmd_list(args) -> int:
     for doc in operations.list_documents(server, token):
         label = f" [{doc['label']}]" if doc.get("label") else ""
         exp = f"\texpires {doc['expires_at']}" if doc.get("expires_at") else ""
-        print(
-            f"{doc['id']}\t{server.rstrip('/')}/{doc['slug']}\trev {doc['rev']}{exp}\t"
-            f"{doc['title']}{label}"
-        )
+        page_url = doc.get("url") or f"{server.rstrip('/')}/{doc['slug']}"
+        print(f"{doc['id']}\t{page_url}\trev {doc['rev']}{exp}\t{doc['title']}{label}")
     return 0
 
 
@@ -540,7 +539,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--hostname",
         default=os.environ.get("SIDECAR_HOSTNAME"),
-        help="refuse requests for any other Host (default: $SIDECAR_HOSTNAME, else no check)",
+        help="refuse requests for any other Host and set canonical page URLs (default: $SIDECAR_HOSTNAME, else no check)",
     )
     p.add_argument(
         "--no-hsts", action="store_true", help="omit Strict-Transport-Security (plain http testing)"

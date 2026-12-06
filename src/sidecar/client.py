@@ -89,16 +89,32 @@ def _expect(reply, fields: dict, what: str):
     return reply
 
 
+def _check_optional_url(reply: dict, what: str) -> dict:
+    if "url" not in reply:
+        return reply
+    url = reply["url"]
+    if not isinstance(url, str) or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url):
+        raise ClientError(f"unexpected reply from the server to {what}")
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError:
+        raise ClientError(f"unexpected reply from the server to {what}") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ClientError(f"unexpected reply from the server to {what}")
+    return reply
+
+
 def post(server: str, token: str, payload: dict) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode()
     reply = _request("POST", _url(server, ""), token, body)
-    return _expect(reply, {"id": str, "path": str, "rev": int}, "push")
+    return _check_optional_url(_expect(reply, {"id": str, "path": str, "rev": int}, "push"), "push")
 
 
 def put(server: str, token: str, doc_id: str, payload: dict) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode()
     reply = _request("PUT", _url(server, f"/{doc_id}"), token, body)
-    return _expect(reply, {"id": str, "path": str, "rev": int}, "push")
+    return _check_optional_url(_expect(reply, {"id": str, "path": str, "rev": int}, "push"), "push")
 
 
 def get(server: str, token: str, doc_id: str, rev: int | None = None) -> dict:
@@ -110,7 +126,7 @@ def list_docs(server: str, token: str) -> list[dict]:
     reply = _expect(_request("GET", _url(server, ""), token), {"docs": list}, "list")
     docs = reply["docs"]
     fields = {"id": str, "slug": str, "rev": int, "title": str}
-    return [_expect(doc, fields, "list") for doc in docs]
+    return [_check_optional_url(_expect(doc, fields, "list"), "list") for doc in docs]
 
 
 def delete(server: str, token: str, doc_id: str) -> None:

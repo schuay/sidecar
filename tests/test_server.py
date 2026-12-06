@@ -857,6 +857,44 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status("DELETE", f"/api/docs/{doc_id}", "evil.example", self.write), 421)
         self.assertEqual(status("GET", "/healthz", "localhost"), 200)
 
+    def test_canonical_url_returned_when_hostname_set(self):
+        # Without --hostname, the server does not know its external address.
+        local_created = json.loads(self.create()[1])
+        self.assertNotIn("url", local_created)
+        local_updated = json.loads(self.update(local_created["id"])[1])
+        self.assertNotIn("url", local_updated)
+        local_listed = json.loads(self.request("GET", "/api/docs", token=self.read)[1])["docs"]
+        self.assertTrue(all("url" not in doc for doc in local_listed))
+
+        for hsts, scheme in ((True, "https"), (False, "http")):
+            server = self.start(hostname="Sidecar.test", hsts=hsts)
+            headers = {"Host": "sidecar.test"}
+            res, body = self.request(
+                "POST", "/api/docs", payload(), self.write, headers=headers, server=server
+            )
+            self.assertEqual(res.status, 201)
+            created = json.loads(body)
+            expected = f"{scheme}://sidecar.test/{created['slug']}"
+            self.assertEqual(created["url"], expected)
+
+            res, body = self.request(
+                "PUT",
+                f"/api/docs/{created['id']}",
+                payload(),
+                self.write,
+                headers=headers,
+                server=server,
+            )
+            self.assertEqual(res.status, 201)
+            self.assertEqual(json.loads(body)["url"], expected)
+
+            res, body = self.request(
+                "GET", "/api/docs", token=self.read, headers=headers, server=server
+            )
+            self.assertEqual(res.status, 200)
+            by_id = {d["id"]: d for d in json.loads(body)["docs"]}
+            self.assertEqual(by_id[created["id"]]["url"], expected)
+
     def test_only_known_methods(self):
         created = json.loads(self.create()[1])
         slug, doc_id = created["slug"], created["id"]

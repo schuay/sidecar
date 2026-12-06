@@ -39,8 +39,9 @@ State lives in `--data` (default `$SIDECAR_DATA`, else `./data`). With
 `--data` is refused, since clients look for `local.token` there. `token`, `gc`,
 and `admin` commands take the same options, edit files there and take effect on
 a running server. `--hostname` (or
-`$SIDECAR_HOSTNAME`) refuses requests for any other host name. Over plain
-http, add `--no-hsts`.
+`$SIDECAR_HOSTNAME`) refuses requests for any other host name and sets the
+canonical `url` returned by `/api/docs` (`https://`, or `http://` with
+`--no-hsts`). Over plain http, add `--no-hsts`.
 
 ## Client configuration
 
@@ -99,10 +100,10 @@ Retention belongs to the store, not the document schema:
 |---|---|---|
 | `GET /<slug>` | public | The page. |
 | `GET /<slug>.json[?rev=N]` | public | What the page shows, with `rev`, `pushed_at`, `expires_at` and public `revisions`. |
-| `POST /api/docs` | write token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`. |
+| `POST /api/docs` | write token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`, and `url` when `--hostname` is set. |
 | `PUT /api/docs/<id>` | owner's write token | Store a new revision on an existing document. |
 | `GET /api/docs/<id>[?rev=N]` | any token | Stored revision: `source`, `captures`, `resolved`, `meta`, `revisions`. |
-| `GET /api/docs` | any token | Documents with their ids, slugs, owners, labels and expiry. |
+| `GET /api/docs` | any token | Documents with their ids, slugs, owners, labels, expiry, and `url` when `--hostname` is set. |
 | `DELETE /api/docs/<id>` | owner's write token | Remove the document and retire its slug. |
 
 Tokens are sent as `Authorization: Bearer <token>`.
