@@ -8,7 +8,7 @@ description = "Annotated walkthroughs of code changes, built for review"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-authors = [{ name = "Jakob Linke" }]
+authors = [{ name = "The sidecar developers" }]
 # Standard library only, for the client and the server alike.
 dependencies = []
 

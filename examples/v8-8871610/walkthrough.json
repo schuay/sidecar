@@ -8,8 +8,7 @@
       "number": 8871610,
       "patchset": 7
     },
-    "component": "maglev",
-    "owner": "jgruber"
+    "component": "maglev"
   },
   "title": "Propagate AdditiveSafeInt across Float64 Phis",
   "lede": "A Float64 Phi that feeds int32 arithmetic pays for a range check at every use. This change proves the check redundant where range analysis can, and otherwise moves it off the hot path by building an Int32 Phi next to the Float64 one.",

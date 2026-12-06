@@ -8,7 +8,7 @@
     43: Int32Constant(2), 1 uses, cannot truncate to int32
     41: Float64Constant(0), 2 uses
    Block b0
-  0x… <SharedFunctionInfo sumDiamond> (0x… <String[105]: "~/src/v8/maglev-propagate-safe-int-phis-minimized/test/mjsunit/maglev/truncate-safe-int-phi.js">:68:21)
+  0x… <SharedFunctionInfo sumDiamond> (0x… <String[44]: "test/mjsunit/maglev/truncate-safe-int-phi.js">:68:21)
      0 : 0b 04             Ldar a1
      1: InitialValue(<this>), 5 uses
      2: AssumeType[JSReceiver] [n1]
@@ -20,7 +20,7 @@
     10: Jump b1
      ↓
    Block b1
-  0x… <SharedFunctionInfo sumDiamond> (0x… <String[105]: "~/src/v8/maglev-propagate-safe-int-phis-minimized/test/mjsunit/maglev/truncate-safe-int-phi.js">:0:0)
+  0x… <SharedFunctionInfo sumDiamond> (0x… <String[44]: "test/mjsunit/maglev/truncate-safe-int-phi.js">:0:0)
      2 : 36 03 00          GetKeyedProperty a0, FBV[0]
         ↱ eager @2 (6 live vars)
     11: CheckHeapObject [n3]

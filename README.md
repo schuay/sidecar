@@ -13,7 +13,7 @@ landmark that no longer matches is an error.
 ```sh
 uv sync
 uv run sidecar guide                 # how to write one, and the format
-uv run sidecar init work --repo ~/src/v8/main --change https://chromium-review.googlesource.com/c/v8/v8/+/8871610/7
+uv run sidecar init work --repo <v8 checkout> --change https://chromium-review.googlesource.com/c/v8/v8/+/8871610/7
 uv run sidecar capture graph.txt --dir work -- d8 --print-maglev-graph test.js
 uv run sidecar check work/walkthrough.json                  # no repository needed
 uv run sidecar check work/walkthrough.json --resolve        # resolve every reference
@@ -23,7 +23,7 @@ uv run sidecar build work/walkthrough.json                  # dist/index.html
 ```
 
 The example in `examples/` builds with
-`uv run sidecar build examples/v8-8871610/walkthrough.json --repo ~/src/v8/main`.
+`uv run sidecar build examples/v8-8871610/walkthrough.json --repo <v8 checkout>`.
 
 With a server:
 

@@ -10,7 +10,7 @@ services:
     restart: unless-stopped
     environment:
       # Requests for any other Host are refused.
-      SIDECAR_HOSTNAME: sidecar.linke.cx
+      SIDECAR_HOSTNAME: sidecar.example.org
     volumes:
       # Must be writable by uid 10001.
       - ./data:/data
@@ -20,7 +20,7 @@ services:
     networks: [traefik]
     labels:
       traefik.enable: "true"
-      traefik.http.routers.sidecar.rule: Host(`sidecar.linke.cx`)
+      traefik.http.routers.sidecar.rule: Host(`sidecar.example.org`)
       traefik.http.routers.sidecar.entrypoints: websecure
       traefik.http.routers.sidecar.tls: "true"
       traefik.http.routers.sidecar.middlewares: sidecar-ratelimit

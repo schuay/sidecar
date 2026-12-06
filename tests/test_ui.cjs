@@ -826,7 +826,7 @@ test('Walkthrough: anchorless, local-file, versioned v1, and forward-compatible 
     future_top_level_field: 'ignored',
     title: 'Local investigation',
     lede: 'No Gerrit, no files map.',
-    anchor: {label: 'b90d736', component: 'compiler', owner: 'jakob'},
+    anchor: {label: 'b90d736', component: 'compiler', owner: 'dev'},
     sections: [
       {
         id: 'only',
