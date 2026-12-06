@@ -8,7 +8,10 @@
 (() => {
   'use strict';
 
-  const doc = new URLSearchParams(location.search).get('doc') || '';
+  // Where the host cannot put the link's parameters in the address, it sets
+  // them in this global; preload.js reads its own the same way.
+  const search = window.__ANTIGRAVITY_SIDECAR_SEARCH__ || location.search;
+  const doc = new URLSearchParams(search).get('doc') || '';
   window.SidecarHost.request = path =>
       window.sidecar.fetch(path, {method: 'POST', body: JSON.stringify({doc}), cache: 'no-store'});
 

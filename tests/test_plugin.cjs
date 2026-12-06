@@ -80,7 +80,7 @@ async function backend() {
   fs.rmSync(tmp, {recursive: true});
 }
 
-async function pageScripts() {
+async function pageScripts(injected) {
   const listeners = {};
   const calls = [];
   const mounted = [];
@@ -91,7 +91,8 @@ async function pageScripts() {
     return {getContext: () => ctx};
   };
   const window = {
-    location: {search: '?token=t&doc=abcdef0123456789'},
+    location: {search: injected ? '' : '?token=t&doc=abcdef0123456789'},
+    __ANTIGRAVITY_SIDECAR_SEARCH__: injected ? 'doc=abcdef0123456789' : undefined,
     URLSearchParams,
     document: {documentElement: html, createElement: canvas},
     scrollY: 0,
@@ -128,7 +129,7 @@ async function pageScripts() {
   assert.strictEqual(html.dataset.theme, 'light');
 }
 
-backend().then(pageScripts).then(() => console.log('ok'), err => {
+backend().then(() => pageScripts(false)).then(() => pageScripts(true)).then(() => console.log('ok'), err => {
   console.error(err);
   process.exit(1);
 });
