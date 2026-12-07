@@ -234,6 +234,11 @@ class ReferenceTest(unittest.TestCase):
         self.assertIn("used by the page itself", found["sections[0].id"].message)
         self.assertIn("used by the page itself", found["sections[0].blocks[0].id"].message)
 
+    def test_parts_of_older_documents_are_accepted(self):
+        doc = document("abc")
+        doc["parts"] = [{"n": "1", "title": "t", "text": "x", "to": "fig-a"}]
+        self.assertEqual(check_source(doc, Path()), [])
+
     def test_links_within_document(self):
         doc = document("abc")
         risks = {"level": "high", "title": "t", "md": "m", "see": "fig-b"}

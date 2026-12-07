@@ -397,6 +397,8 @@ def document_spec(resolved: bool) -> Obj:
         },
         {
             "anchor": anchor_spec,
+            # No longer shown; accepted so that older documents still load.
+            "parts": Any(),
             "files": files,
             **({} if resolved else {"captures": captures}),
         },
