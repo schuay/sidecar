@@ -109,7 +109,8 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
   server-assigned ids are separate from secret slugs, and expiry is enforced
   by sweeps rather than read-path 404s.
 - New front ends call `operations.py`, not the CLI or the modules below it.
-- New source files start with the copyright and SPDX lines.
+- New source files start with the SPDX line. `LICENSE` holds the copyright
+  notice; files carry none of their own.
 
 ## Verification
 

@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Tests of the schema, the checks and resolving against a git repository."""

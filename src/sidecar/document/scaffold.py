@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Start a document for a change, commit/range, local directory, or captures.

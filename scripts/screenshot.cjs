@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 const {chromium} = require(process.env.PW_MODULE || 'playwright');

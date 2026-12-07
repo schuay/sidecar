@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Web host for standalone builds and served pages. Owns document loading,

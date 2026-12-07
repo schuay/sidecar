@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Resolve a walkthrough document against its anchor (git commit, diff range,

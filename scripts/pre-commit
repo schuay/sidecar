@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 # Check the staged Python files without resolving, installing, or updating

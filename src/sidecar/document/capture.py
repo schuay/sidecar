@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Record command output as a capture file, so that output shown in a

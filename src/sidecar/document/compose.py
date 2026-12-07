@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Build document parts from what an author can point at: a pane from line

@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // PathLabel: left-truncating repository path with emphasized basename.

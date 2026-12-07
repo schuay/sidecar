@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Unit and contract tests for src/sidecar/ui/ reusable elements and

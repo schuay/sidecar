@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 # Build the container image for a commit and tag it sidecar:<short hash>.

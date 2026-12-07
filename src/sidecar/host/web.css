@@ -1,5 +1,4 @@
-/* Copyright 2026 The sidecar developers
-   SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: MIT */
 
 /* Page chrome for standalone builds and served pages. Consumes --sc-* tokens
    defined in ui/tokens.css. */

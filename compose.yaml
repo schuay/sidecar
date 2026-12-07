@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 # Adjust to the local Traefik setup: the entrypoint name (websecure), the

@@ -1,5 +1,4 @@
-/* Copyright 2026 The sidecar developers
-   SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: MIT */
 
 /* Styles for reusable UI elements. All classes are prefixed .sc-* and consume
    --sc-* tokens from tokens.css so elements can be embedded in any host. */

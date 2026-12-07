@@ -1,5 +1,4 @@
-/* Copyright 2026 The sidecar developers
-   SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: MIT */
 
 /* Design tokens for UI elements. Prefixed --sc-* so hosts and IDE webviews
    can override individual tokens without collisions. The theme follows

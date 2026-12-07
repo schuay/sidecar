@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """HTTP server: stores pushed walkthroughs and serves the viewer.

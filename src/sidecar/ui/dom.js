@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Shared DOM, escaping, safe-link, and context utilities for UI elements.

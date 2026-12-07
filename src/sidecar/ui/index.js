@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // CommonJS entry point re-exporting all reusable UI elements and Walkthrough.

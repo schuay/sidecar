@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Antigravity plugin page. Names the document from ?doc= in requests made by

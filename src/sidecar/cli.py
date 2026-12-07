@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Command line. Client commands call sidecar.operations; `serve`, `gc`, and

@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // DiagramPane: a declarative box-and-arrow SVG pane laid out with Dagre.

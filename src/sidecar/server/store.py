@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """On-disk state of the server: documents, page slugs, retention and tokens.

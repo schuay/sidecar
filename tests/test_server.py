@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """End-to-end tests of the server over HTTP. Run: python3 -m unittest"""

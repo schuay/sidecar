@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Hero and PartsGrid: walkthrough header, summary cards, and optional ChangeMap.

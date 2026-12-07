@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Figure: CodePanes with anchored notes, hover/pin highlighting, and SVG

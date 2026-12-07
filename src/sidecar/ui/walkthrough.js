@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Walkthrough: composes the UI elements for a resolved walkthrough document.

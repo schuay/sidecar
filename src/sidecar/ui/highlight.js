@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Line-oriented syntax highlighters for source code, assembly, IR, Maglev

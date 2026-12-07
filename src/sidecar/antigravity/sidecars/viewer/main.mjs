@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Backend of the Antigravity plugin. Serves the viewer from static/ and the

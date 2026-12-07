@@ -1,4 +1,3 @@
-// Copyright 2026 The sidecar developers
 // SPDX-License-Identifier: MIT
 
 // Live-reload driver. Polls /watch-version and remounts the walkthrough from

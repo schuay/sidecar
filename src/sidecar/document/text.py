@@ -1,4 +1,3 @@
-# Copyright 2026 The sidecar developers
 # SPDX-License-Identifier: MIT
 
 """Plain-text rendering of a resolved walkthrough, for reading one without a
