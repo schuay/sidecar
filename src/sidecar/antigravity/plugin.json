@@ -1,9 +1,11 @@
 {
   "name": "v8-sidecar",
-  "description": "Shows sidecar walkthroughs of code changes beside the conversation: related code side by side, with notes anchored to lines. Needs the `sidecar` command line.",
+  "description": "Read sidecar walkthroughs next to your chat: the code of a change side by side, with notes on specific lines. Needs the sidecar command line tool.",
   "category": "development",
   "keywords": [
+    "v8",
     "code review",
-    "walkthrough"
+    "walkthrough",
+    "gerrit"
   ]
 }

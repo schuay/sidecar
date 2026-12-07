@@ -1,6 +1,6 @@
 ---
 name: show-walkthrough
-description: Show a sidecar walkthrough of a code change in the side pane. Use when the user asks to show, open or view a walkthrough, from a walkthrough.json, from the address of a served walkthrough page, or from a code review that links to one.
+description: Show a sidecar walkthrough of a code change in the side pane. Use when the user asks to show or open a walkthrough from a walkthrough.json file, a walkthrough page link, or a code review that links to one.
 ---
 
 # Show a walkthrough
