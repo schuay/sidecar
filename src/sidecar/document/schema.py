@@ -641,6 +641,47 @@ def json_schema(spec) -> dict:
     raise TypeError(f"not a spec: {spec!r}")
 
 
+def outline(spec, named: tuple = ()) -> str:
+    """Return a spec in a compact one-line notation, for a cheatsheet.
+    `named` pairs specs with names: such a spec is shown by its name instead
+    of being spelled out. Fields that take any value are left out."""
+    for known, name in named:
+        if spec is known:
+            return name
+    match spec:
+        case Any():
+            return "any"
+        case Const(expected):
+            return repr(expected)
+        case Text(limit):
+            return f"str<={limit}"
+        case Int():
+            return "int"
+        case Bool():
+            return "bool"
+        case Choice(options):
+            return "|".join(option for option in options if option)
+        case Pattern(_, _, expected):
+            return expected
+        case Landmark():
+            return "landmark"
+        case Items(item, limit, least):
+            count = f"{least}..{limit}" if least else f"<={limit}"
+            return f"[{outline(item, named)}] ({count})"
+        case Map(value_spec, limit, key_spec):
+            return f"{{{outline(key_spec, named)}: {outline(value_spec, named)}}} (<={limit})"
+        case Obj():
+            fields = [
+                f"{key}{'' if key in spec.required else '?'}: {outline(value, named)}"
+                for key, value in spec.fields.items()
+                if not isinstance(value, Any)
+            ]
+            return "{" + ", ".join(fields) + "}"
+        case Tagged(key, variants):
+            return " | ".join(f"{{{key}: {tag!r}, ...}}" for tag in variants)
+    raise TypeError(f"not a spec: {spec!r}")
+
+
 def _object_schema(spec: Obj, extra: dict) -> dict:
     properties = {**extra, **{k: json_schema(v) for k, v in spec.fields.items()}}
     return {

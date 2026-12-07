@@ -28,6 +28,8 @@ src/sidecar/
                       JSON Schema export are derived from it
     check.py          checks that need no repository: source, resolved,
                       push, pull
+    cheatsheet.py     the format on one page, printed from the schema;
+                      `guide --brief`
     landmarks.py      the rule that turns a landmark into a line, and back
     compose.py        panes from line numbers; `pane`
     ansi.py           terminal colors of captures, as runs over plain text

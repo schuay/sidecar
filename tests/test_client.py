@@ -25,7 +25,7 @@ from sidecar.document.capture import clean
 from sidecar.document.gerrit import parse_change_url
 from sidecar.document.resolve import shell_line
 from sidecar.document.scaffold import guess_role, split_subject
-from sidecar.document.schema import DOC_ID_RE
+from sidecar.document.schema import BUDGETS, DOC_ID_RE, SOURCE
 from sidecar.errors import CheckFailed, SidecarError
 from sidecar.operations import check_repo
 from sidecar.server.app import SECURITY_HEADERS, make_server
@@ -554,12 +554,28 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("# Writing a walkthrough", out)
         self.assertIn("# Document format", out)
+        # The guide repeats the budgets in prose.
+        guide = " ".join(out.split())
+        for stated in (
+            f"`note` {BUDGETS['note']} chars",
+            f"`risk` {BUDGETS['risk']}",
+            f"{BUDGETS['notes per figure']} notes per figure",
+            f"{BUDGETS['lines per pane']} lines per pane",
+            f"(<={BUDGETS['ranks top to bottom']} ranks)",
+        ):
+            self.assertIn(stated, guide)
         status, brief, _ = run_cli("guide", "--brief")
         self.assertEqual(status, 0)
-        self.assertLess(len(brief), 3000)
-        self.assertIn("table:", brief)
-        self.assertIn("group?: str", brief)
-        self.assertIn("Budgets", brief)
+        self.assertLess(len(brief), 4000)
+        blocks = SOURCE.required["sections"].item.required["blocks"].item
+        panes = blocks.variants["figure"].required["panes"].item
+        for tag in (*blocks.variants, *panes.variants):
+            self.assertIn(f"\n  {tag}: {{", brief)
+        self.assertIn("sections: [section] (1..40)", brief)
+        self.assertIn("group?: str<=40", brief)
+        self.assertIn(f"lines per pane <= {BUDGETS['lines per pane']}", brief)
+        # A field that takes any value is not part of the format.
+        self.assertNotIn("parts", brief)
         status, out, _ = run_cli("schema")
         self.assertEqual(json.loads(out)["title"], "walkthrough v1")
         status, out, _ = run_cli("schema", "--resolved")
