@@ -1,6 +1,6 @@
 {
   "name": "v8-sidecar",
-  "description": "Read sidecar walkthroughs next to your chat: the code of a change side by side, with notes on specific lines. Needs the sidecar command line tool.",
+  "description": "Read sidecar walkthroughs next to your chat: the code of a change side by side, with notes on specific lines. Opens sidecar links and publishes walkthroughs to a server.",
   "category": "development",
   "keywords": [
     "v8",
