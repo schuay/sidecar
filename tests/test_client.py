@@ -350,6 +350,7 @@ class ClientTest(unittest.TestCase):
             check=False,
         )
         self.assertEqual((ran.returncode, ran.stdout), (0, link), ran.stderr)
+        self.assertFalse(list(target.rglob("__pycache__")))
 
         doc_id = link.strip().removeprefix("sidecar://v8-sidecar/viewer/?doc=")
         self.assertRegex(doc_id, DOC_ID_RE)
