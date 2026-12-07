@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 
-"""Command line. Client commands call sidecar.operations; `serve`, `gc`, and
-`token` run and administer a server."""
+"""Command line. Client commands call sidecar.operations. `serve`, `gc` and
+`token` run a server and work on its store; `admin` calls
+sidecar.server.admin."""
 
 from __future__ import annotations
 
@@ -13,10 +14,11 @@ import sys
 from pathlib import Path
 
 from . import client, config, operations
-from .document.check import check_push, errors
+from .document.check import errors
 from .errors import CheckFailed, SidecarError
+from .server import admin
 from .server.app import make_server
-from .server.store import TOKEN_NAME_RE, Store
+from .server.store import Store
 from .watch import make_watch_server
 
 
@@ -322,16 +324,8 @@ def cmd_token(args) -> int:
     return 0
 
 
-def _resolve_admin_id(store: Store, ref: str) -> str:
-    doc_id = store.resolve_id(ref)
-    if doc_id is None:
-        raise SidecarError(f"no document {ref!r}", "check `sidecar admin list`")
-    return doc_id
-
-
 def cmd_admin_list(args) -> int:
-    store = Store(_data_dir(args))
-    for doc in store.list():
+    for doc in Store(_data_dir(args)).list():
         label = f" [{doc['label']}]" if doc.get("label") else ""
         exp = f"\texpires {doc['expires_at']}" if doc.get("expires_at") else ""
         print(
@@ -342,32 +336,16 @@ def cmd_admin_list(args) -> int:
 
 
 def cmd_admin_pull(args) -> int:
-    store = Store(_data_dir(args))
-    doc_id = _resolve_admin_id(store, args.id)
-    stored = store.get(doc_id, args.rev)
-    if stored is None:
-        raise SidecarError(f"no revision {args.rev} of {doc_id}")
+    stored = admin.revision(Store(_data_dir(args)), args.id, args.rev)
     meta = operations.write_pulled(stored, args.directory, force=args.force)
     print(f"wrote {args.directory / operations.DOCUMENT_NAME} (rev {meta['rev']})")
     return 0
 
 
 def cmd_admin_push(args) -> int:
-    if args.owner is not None and not TOKEN_NAME_RE.match(args.owner):
-        raise SidecarError("owner names are lowercase letters, digits, . _ -")
-    store = Store(_data_dir(args))
-    target_id = _resolve_admin_id(store, args.id) if args.id is not None else None
     ttl = operations.parse_duration(args.ttl) if args.ttl is not None else None
     payload, warnings = operations.build_payload(args.document, args.repo)
-    problems = check_push(payload)
-    if problems:
-        raise CheckFailed(problems)
-    if target_id is None:
-        meta = store.create(payload, pushed_by=args.owner or "admin", ttl=ttl)
-    else:
-        meta = store.update(target_id, payload, pushed_by=args.owner, ttl=ttl, force=True)
-        if meta is None:
-            raise SidecarError(f"no document {target_id!r}", "check `sidecar admin list`")
+    meta = admin.publish(Store(_data_dir(args)), payload, args.id, args.owner, ttl)
     _print_problems(warnings, sys.stderr)
     extra = [f"id {meta['id']}", f"rev {meta['rev']}", f"owner {meta['owner']}"]
     if meta.get("expires_at"):
@@ -377,11 +355,7 @@ def cmd_admin_push(args) -> int:
 
 
 def cmd_admin_unpublish(args) -> int:
-    store = Store(_data_dir(args))
-    doc_id = _resolve_admin_id(store, args.id)
-    if not store.delete(doc_id, force=True):
-        raise SidecarError(f"no document {args.id!r}", "check `sidecar admin list`")
-    print(f"removed {doc_id}")
+    print(f"removed {admin.unpublish(Store(_data_dir(args)), args.id)}")
     return 0
 
 

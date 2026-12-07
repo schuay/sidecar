@@ -47,6 +47,8 @@ src/sidecar/
   server/
     app.py            HTTP handler and routes
     store.py          documents, ownership, slugs and tokens on disk
+    admin.py          administration of stored documents without a token;
+                      the layer under the `admin` commands
   guide/              authoring guide and format reference; `sidecar guide`
   ui/                 reusable host-free UI elements, tokens, and Walkthrough composer
   host/               web page chrome (web.js, web.css, watch.js) for standalone,
@@ -121,6 +123,8 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
   server-assigned ids are separate from secret slugs, and expiry is enforced
   by sweeps rather than read-path 404s.
 - New front ends call `operations.py`, not the CLI or the modules below it.
+  Administration of a server's documents goes through `server/admin.py`
+  the same way; it takes a push payload and resolves nothing.
 - New source files start with the SPDX line. `LICENSE` holds the copyright
   notice; files carry none of their own.
 
