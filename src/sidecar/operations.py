@@ -56,8 +56,9 @@ from .document.schema import (
 )
 from .errors import CheckFailed, DocumentError, Problem, SidecarError
 
-GUIDE = Path(__file__).resolve().parent / "guide"
-PLUGIN = Path(__file__).resolve().parent / "antigravity"
+PACKAGE = Path(__file__).resolve().parent
+GUIDE = PACKAGE / "guide"
+PLUGIN = PACKAGE / "antigravity"
 DOCUMENT_NAME = "walkthrough.json"
 DURATION_RE = re.compile(r"^([1-9][0-9]*)([smhd]?)$")
 DURATION_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -138,9 +139,9 @@ def build(path: Path, output: Path, repo: str | None = None) -> list[Problem]:
 
 def install_plugin(directory: Path | None = None, vendor_from: list[str] | None = None) -> Path:
     """Write the Antigravity plugin: its manifests, skill and backend, the
-    viewer files the backend serves, and the pages folder it reads. Returns
-    the plugin folder. Installing again updates it. The result is the same
-    for every user, so it can also be shared as it is.
+    viewer files the backend serves, this command line under lib/, and the
+    pages folder. Returns the plugin folder. Installing again updates it. The
+    result is the same for every user, so it can also be shared as it is.
 
     With `vendor_from`, the vendored libraries are not written. The backend
     serves them from the first of these paths that exists where it runs, for
@@ -148,12 +149,21 @@ def install_plugin(directory: Path | None = None, vendor_from: list[str] | None 
     target = Path(directory) if directory else config.plugin_dir()
     shutil.copytree(PLUGIN, target, dirs_exist_ok=True)
     sidecar = target / "sidecars" / config.PLUGIN_SIDECAR
-    static = sidecar / "static"
-    if static.exists():
-        shutil.rmtree(static)
+    static, lib = sidecar / "static", target / "lib"
+    for generated in (static, lib):
+        if generated.exists():
+            shutil.rmtree(generated)
     static.mkdir()
     for name, body in page.plugin_files(vendor=not vendor_from).items():
         (static / name).write_text(body, encoding="utf-8")
+    # The command line an agent runs, so that the plugin needs no separate
+    # install and both are of one version. It carries no viewer files: the
+    # commands that need them (build, watch, plugin) are not for this copy.
+    shutil.copytree(
+        PACKAGE,
+        lib / PACKAGE.name,
+        ignore=shutil.ignore_patterns("__pycache__", "ui", "host", PLUGIN.name),
+    )
     if vendor_from:
         manifest = json.loads((sidecar / "sidecar.json").read_text(encoding="utf-8"))
         manifest["args"] += vendor_from
@@ -390,6 +400,24 @@ def schema(resolved: bool = False) -> dict:
         "title": title,
         **json_schema(spec),
     }
+
+
+def set_profile(
+    name: str, url: str, token: str | None = None, default: bool = False
+) -> tuple[Path, config.ClientConfig]:
+    """Add or change a server profile in `sidecar.toml`. Without `token`, the
+    profile keeps the one it has. With `default`, or as the first profile, it
+    becomes the default. Returns the file and the new config."""
+    # The file may not exist yet, also where $SIDECAR_CONFIG names it.
+    exists = config.config_path().exists()
+    cfg = config.load_client_config() if exists else config.ClientConfig()
+    old = cfg.servers.get(name)
+    profile = config.ServerProfile(url=url, token=token or (old.token if old else None))
+    cfg = config.ClientConfig(
+        default=name if default or not cfg.servers else cfg.default,
+        servers={**cfg.servers, name: profile},
+    )
+    return config.save_client_config(cfg), cfg
 
 
 def _profile_for_url(cfg: config.ClientConfig, url: str) -> config.ServerProfile | None:

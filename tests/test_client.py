@@ -8,6 +8,8 @@ import io
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -329,6 +331,25 @@ class ClientTest(unittest.TestCase):
         manifest = json.loads((sidecar / "sidecar.json").read_text())
         self.assertEqual(manifest["args"], ["main.mjs", *elsewhere])
         self.assertEqual(manifest["sandbox"]["read_only_paths"][1:], elsewhere)
+
+        # The plugin carries this command line, without the viewer files, and
+        # its wrapper finds it from wherever the plugin is installed.
+        lib = target / "lib/sidecar"
+        self.assertTrue((lib / "cli.py").is_file())
+        self.assertTrue((lib / "guide/format.md").is_file())
+        self.assertFalse([d for d in ("ui", "host", "antigravity") if (lib / d).exists()])
+        env = {**os.environ, "HOME": str(home)}
+        env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"
+        env.pop("PYTHONPATH", None)
+        ran = subprocess.run(
+            ["sh", str(target / "bin/sidecar"), "open", str(path)],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=self.root,
+            check=False,
+        )
+        self.assertEqual((ran.returncode, ran.stdout), (0, link), ran.stderr)
 
         doc_id = link.strip().removeprefix("sidecar://v8-sidecar/viewer/?doc=")
         self.assertRegex(doc_id, DOC_ID_RE)
@@ -1190,6 +1211,63 @@ token = "sidecar_rw"
             with self.assertRaisesRegex(SidecarError, "no server") as caught:
                 operations.connection()
             self.assertIn("prod-ro, prod-rw", str(caught.exception))
+
+    def test_profile_command_writes_the_config(self):
+        cfg_file = self.root / "cfg/sidecar/sidecar.toml"
+
+        def profile(*args, token=None):
+            with (
+                mock.patch.dict(os.environ, {"SIDECAR_CONFIG": str(cfg_file)}, clear=False),
+                mock.patch("sys.stdin", io.StringIO(f"{token}\n" if token else "")),
+            ):
+                status, out, err = run_cli("profile", *args)
+            return status, out + err
+
+        # A token is read from standard input only; an empty one is refused.
+        self.assertEqual(profile("prod", self.url, "--token-stdin")[0], 1)
+        self.assertFalse(cfg_file.exists())
+        status, out = profile("prod", self.url, "--token-stdin", token=self.token)
+        self.assertEqual(status, 0, out)
+        self.assertNotIn(self.token, out)
+        self.assertEqual(cfg_file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(cfg_file.parent.iterdir()), [cfg_file])
+
+        # The first profile is the default; later ones only when asked. A
+        # profile changed without a token keeps the one it has.
+        self.assertEqual(profile("local", "http://127.0.0.1:8080")[0], 0)
+        self.assertEqual(profile("prod", f"{self.url}/")[0], 0)
+        saved = config.load_client_config(cfg_file)
+        self.assertEqual(saved.default, "prod")
+        self.assertEqual(saved.servers["prod"], config.ServerProfile(f"{self.url}/", self.token))
+        self.assertEqual(saved.servers["local"], config.ServerProfile("http://127.0.0.1:8080"))
+        self.assertEqual(profile("local", "http://127.0.0.1:8080", "--default")[0], 0)
+        self.assertEqual(config.load_client_config(cfg_file).default, "local")
+
+        # The saved profile is what the server commands use.
+        with mock.patch.dict(os.environ, {"SIDECAR_CONFIG": str(cfg_file)}, clear=False):
+            for key in ("SIDECAR_SERVER", "SIDECAR_TOKEN"):
+                os.environ.pop(key, None)
+            self.assertEqual(operations.connection("prod"), (f"{self.url}/", self.token))
+
+        # What cannot be read back is not saved, and the file stays as it was.
+        before = cfg_file.read_text()
+        for name, url, token in (
+            ("bad name", self.url, None),
+            ("x]\n[servers.y", self.url, None),
+            ("ok", "ftp://example.org", None),
+            ("ok", self.url, "two words"),
+            ("ok", self.url, 'quo"te\\'),
+        ):
+            flags = ["--token-stdin"] if token else []
+            status, out = profile(name, url, *flags, token=token)
+            if token == 'quo"te\\':
+                # Quoting holds: an odd token is saved as it is.
+                self.assertEqual(status, 0, out)
+                self.assertEqual(config.load_client_config(cfg_file).servers["ok"].token, token)
+                continue
+            self.assertEqual(status, 1, (name, url, token))
+            self.assertEqual(cfg_file.read_text(), before)
+            self.assertEqual(list(cfg_file.parent.iterdir()), [cfg_file])
 
     def test_client_config_validation(self):
         # Missing default config returns an empty config; explicit missing path fails.

@@ -158,6 +158,21 @@ def cmd_plugin(args) -> int:
     return 0
 
 
+def cmd_profile(args) -> int:
+    token = None
+    if args.token_stdin:
+        token = sys.stdin.readline().strip()
+        if not token:
+            raise SidecarError("no token on standard input")
+    path, cfg = operations.set_profile(args.name, args.url, token, args.default)
+    profile = cfg.servers[args.name]
+    notes = ["with a token" if profile.token else "without a token"]
+    if cfg.default == args.name:
+        notes.append("default")
+    print(f"saved profile {args.name} ({', '.join(notes)}) in {path}")
+    return 0
+
+
 def cmd_open(args) -> int:
     link, warnings = operations.open_page(args.document, args.repo)
     _print_problems(warnings, sys.stderr)
@@ -556,6 +571,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--rev", type=int)
     p.add_argument("--force", action="store_true", help="replace an existing document")
     p.set_defaults(run=cmd_pull)
+
+    p = sub.add_parser("profile", help="save a server and its token as a profile in sidecar.toml")
+    p.add_argument("name", help="profile name, for --server")
+    p.add_argument("url", help="server URL")
+    p.add_argument(
+        "--token-stdin",
+        action="store_true",
+        help="read the token from standard input, so that it is not on the command line",
+    )
+    p.add_argument("--default", action="store_true", help="use this profile when none is named")
+    p.set_defaults(run=cmd_profile)
 
     p = sub.add_parser("list", help="list stored documents and their page addresses")
     server(p)

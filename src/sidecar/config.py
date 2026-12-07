@@ -6,6 +6,7 @@ Antigravity plugin's names and folders."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tomllib
@@ -161,3 +162,37 @@ def load_client_config(path: Path | None = None) -> ClientConfig:
         raise SidecarError(f"{target}: default server {default!r} is not defined under [servers]")
 
     return ClientConfig(default=default, servers=servers)
+
+
+def save_client_config(cfg: ClientConfig, path: Path | None = None) -> Path:
+    """Write the client's `sidecar.toml`, readable by its owner only since it
+    may hold tokens. Returns its path. The file is rewritten, so comments in
+    it are lost."""
+    target = Path(path) if path is not None else config_path()
+
+    # A JSON string that keeps non-ASCII text as it is is a TOML basic string.
+    def quote(value: str) -> str:
+        return json.dumps(value, ensure_ascii=False)
+
+    lines = [f"default = {quote(cfg.default)}", ""] if cfg.default else []
+    for name, profile in cfg.servers.items():
+        lines += [f"[servers.{name}]", f"url = {quote(profile.url)}"]
+        if profile.token:
+            lines.append(f"token = {quote(profile.token)}")
+        lines.append("")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".partial")
+    # Created private, then moved into place: the token is never readable by
+    # others, and a reader never sees half a file.
+    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    try:
+        # What was written must read back as what was meant.
+        if load_client_config(partial) != cfg:
+            raise SidecarError(f"{target}: these settings cannot be saved")
+    except SidecarError:
+        partial.unlink()
+        raise
+    partial.replace(target)
+    return target

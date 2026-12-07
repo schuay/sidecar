@@ -43,9 +43,11 @@ src/sidecar/
                       served, and watched pages; antigravity.js and
                       antigravity.css for the page inside Antigravity
   antigravity/        the Antigravity plugin, laid out as installed:
-                      manifests, a skill for agents, and main.mjs, a Node
-                      backend that serves the viewer and the resolved
-                      documents `open` wrote; `plugin` installs it
+                      manifests, a skill for agents, a wrapper for the
+                      command line, and main.mjs, a Node backend that serves
+                      the viewer and the resolved documents `open` wrote;
+                      `plugin` installs it and adds a copy of this package
+                      for the wrapper to run
 tests/
   helpers.py          a git repository with known changes
   test_document.py    schema, checks, resolving

@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+
+# Runs the sidecar command line that the plugin carries in lib/. Needs
+# Python 3.11 or newer.
+PYTHONPATH="$(dirname "$0")/../lib" exec python3 -m sidecar "$@"

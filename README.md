@@ -37,7 +37,14 @@ uv run sidecar pull <id> work/
 uv run sidecar unpublish <id>
 ```
 
-Or save named profiles in `~/.config/sidecar/sidecar.toml` (`chmod 600`):
+Or save named profiles in `~/.config/sidecar/sidecar.toml`. `sidecar profile`
+writes the file, readable by you only:
+
+```sh
+uv run sidecar profile prod https://sidecar.example.org --token-stdin --default
+```
+
+It looks like this:
 
 ```toml
 default = "prod"
@@ -70,8 +77,10 @@ uv run sidecar open https://sidecar.example.org/<page>   # a served page
 
 `open` resolves the document, or fetches the served page, and stores it
 locally; the link shows it in the side pane of a conversation. Running `open`
-again updates the open page. The plugin (`v8-sidecar`) brings a skill that
-tells an agent to do this and to reply with the link, which the user clicks.
+again updates the open page. The plugin (`v8-sidecar`) carries its own copy of
+this command line and a skill that tells an agent to run it and to reply with
+the link, which the user clicks. Whoever only reads walkthroughs installs the
+plugin and nothing else.
 
 ## Serve
 

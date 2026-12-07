@@ -60,8 +60,11 @@ token = "sidecar_..."
 url = "http://127.0.0.1:8080"
 ```
 
-Keep the file `0600` (`chmod 600 ~/.config/sidecar/sidecar.toml`) when it
-contains tokens.
+`sidecar profile NAME URL [--token-stdin] [--default]` adds or changes a
+profile and writes the file `0600`. It reads the token from standard input, so
+that the token is not on a command line. It rewrites the file, so comments in
+it are lost. If you edit the file by hand, keep it `0600` when it contains
+tokens.
 
 - `--server` and `$SIDECAR_SERVER` accept either a profile name or a URL, in
   precedence `--server` > `$SIDECAR_SERVER` > `default`.
