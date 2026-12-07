@@ -10,8 +10,8 @@ import subprocess
 from pathlib import Path
 
 from ..errors import Problem, SidecarError
-from .resolve import split_lines
 from .schema import CAPTURE_DIR, CAPTURE_ENTRY, CAPTURE_NAME, MAX_CAPTURE_BYTES, validate
+from .source import split_lines
 
 # CSI sequences (colors, cursor movement) and OSC sequences (titles, links).
 # Terminal escapes other than colors: CSI sequences not ending in 'm' (cursor

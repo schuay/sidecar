@@ -19,7 +19,7 @@ from pathlib import Path
 from sidecar.document.check import check_push
 from sidecar.server.app import make_server
 from sidecar.server.store import NotOwner, Store, valid_doc_id
-from sidecar.server.watch import make_watch_server
+from sidecar.watch import make_watch_server
 
 GERRIT = {
     "host": "example.org",
@@ -1085,6 +1085,18 @@ class ServerTest(unittest.TestCase):
             self.assertTrue(store.delete(doc_id, force=True))
             self.assertIsNone(store.index(doc_id))
             self.assertIsNone(store.by_slug(slug))
+
+
+class ImportTest(unittest.TestCase):
+    def test_the_server_loads_nothing_that_reads_a_repository(self):
+        code = "import sys, sidecar.server.app; print(*sorted(sys.modules))"
+        loaded = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        ).stdout.split()
+        self.assertIn("sidecar.document.check", loaded)
+        for name in ("resolve", "source", "scaffold", "capture"):
+            self.assertNotIn(f"sidecar.document.{name}", loaded)
+        self.assertNotIn("sidecar.operations", loaded)
 
 
 if __name__ == "__main__":

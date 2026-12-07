@@ -22,21 +22,29 @@ src/sidecar/
   errors.py           SidecarError and subclasses, with hints; Problem
   page.py             HTML assembly: self-contained build, served page,
                       and the files of the Antigravity plugin
+  watch.py            loopback live-reload preview server for `watch`
   document/
     schema.py         the document shape, declared once; validation and
                       JSON Schema export are derived from it
-    check.py          checks: source (no repository), repo, push
+    check.py          checks that need no repository: source, resolved,
+                      push, pull
     landmarks.py      the rule that turns a landmark into a line, and back
     compose.py        panes from line numbers; `pane`
     ansi.py           terminal colors of captures, as runs over plain text
-    resolve.py        references to text, read from git and capture files
+    resolve.py        references to text, read through source.py and from
+                      capture files
+    source.py         a document's anchor: files and diffs from git or a
+                      local directory
+    paths.py          capture and source paths, kept inside their folder
+    gerrit.py         all that is specific to Gerrit: change URLs, links,
+                      labels
+    langs.py          a pane's language, by file suffix or by content
     text.py           plain-text rendering for `show`
     scaffold.py       `init`
     capture.py        `capture`
   server/
     app.py            HTTP handler and routes
     store.py          documents, ownership, slugs and tokens on disk
-    watch.py          loopback live-reload preview server for `watch`
   guide/              authoring guide and format reference; `sidecar guide`
   ui/                 reusable host-free UI elements, tokens, and Walkthrough composer
   host/               web page chrome (web.js, web.css, watch.js) for standalone,

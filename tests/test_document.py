@@ -15,10 +15,11 @@ from pathlib import Path
 from helpers import document, make_repo
 
 from sidecar.document import ansi, compose, landmarks, schema, text
-from sidecar.document.check import BUDGETS, check_repo, check_shape, check_source, errors
-from sidecar.document.resolve import ResolveError, resolve
-from sidecar.document.schema import RESOLVED, SOURCE, json_schema, validate
-from sidecar.errors import SidecarError
+from sidecar.document.check import check_shape, check_source, errors
+from sidecar.document.resolve import resolve
+from sidecar.document.schema import BUDGETS, RESOLVED, SOURCE, json_schema, validate
+from sidecar.errors import ResolveError, SidecarError
+from sidecar.operations import check_repo
 
 
 def problems_at(problems, severity="error"):

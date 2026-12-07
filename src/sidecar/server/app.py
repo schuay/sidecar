@@ -33,12 +33,7 @@ from .store import NotOwner, Store, valid_doc_id
 MAX_PUSH_BYTES = 8 * 1024 * 1024
 MAX_REPORTED_PROBLEMS = 20
 SOCKET_TIMEOUT_SECONDS = 30
-STATIC = {
-    "ui.css": ("text/css; charset=utf-8", page.ui_css),
-    "host.css": ("text/css; charset=utf-8", page.host_css),
-    "ui.js": ("text/javascript; charset=utf-8", page.ui_js),
-    "host.js": ("text/javascript; charset=utf-8", page.host_js),
-}
+STATIC = page.STATIC
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; "

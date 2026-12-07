@@ -1,40 +1,20 @@
 # SPDX-License-Identifier: MIT
 
 """Start a document for a change, commit/range, local directory, or captures.
-Works offline: Gerrit coordinates come from a change URL or flags, not from
-Gerrit."""
+Works offline: the coordinates of a Gerrit change are passed in."""
 
 from __future__ import annotations
 
 import contextlib
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
-from ..errors import SidecarError
-from .resolve import ResolveError, SourceContext, git
+from ..errors import ResolveError, SidecarError
 from .schema import SCHEMA_VERSION
+from .source import SourceContext, git
 
-# https://<host>/c/<project>/+/<number>[/<patchset>[/<file>]]
-CHANGE_PATH_RE = re.compile(r"^/c/(.+?)/\+/(\d+)(?:/(\d+))?(?:/.*)?$")
 SUBJECT_TAGS_RE = re.compile(r"^((?:\[[^\]]+\]\s*)+)(.*)$")
 TEST_NAME_RE = re.compile(r"(^|/)(tests?|unittests?)/|(^|/)test_[^/]*$|_(unit)?test\.[^/]+$")
-
-
-def parse_change_url(url: str) -> dict:
-    """Return host, project, number and, if present, patchset of a Gerrit
-    change URL."""
-    parts = urlsplit(url)
-    m = CHANGE_PATH_RE.match(parts.path)
-    if parts.scheme != "https" or not parts.hostname or not m:
-        raise SidecarError(
-            f"not a Gerrit change URL: {url}",
-            "expected https://<host>/c/<project>/+/<number>[/<patchset>]",
-        )
-    found = {"host": parts.hostname, "project": m.group(1), "number": int(m.group(2))}
-    if m.group(3):
-        found["patchset"] = int(m.group(3))
-    return found
 
 
 def split_subject(subject: str) -> tuple[str, str]:

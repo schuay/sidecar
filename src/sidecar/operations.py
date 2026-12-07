@@ -22,15 +22,18 @@ from . import client, config, page
 from .client import ClientError
 from .document import capture as capture_
 from .document import compose, scaffold, text
-from .document.check import BUDGETS, check_repo, check_shape, check_source, check_stored
-from .document.resolve import (
-    ResolveError,
-    SourceContext,
-    capture_path,
-    collect_captures,
-    pane_lines,
+from .document.check import (
+    check_resolved_style,
+    check_shape,
+    check_source,
+    check_stored,
+    errors,
 )
+from .document.gerrit import parse_change_url
+from .document.paths import capture_path
+from .document.resolve import collect_captures, diagnose, pane_lines
 from .document.schema import (
+    BUDGETS,
     DIAGRAM_DIRECTIONS,
     DIAGRAM_EDGE_STYLES,
     DIAGRAM_TONES,
@@ -55,7 +58,8 @@ from .document.schema import (
     json_schema,
     validate,
 )
-from .errors import CheckFailed, DocumentError, Problem, SidecarError
+from .document.source import SourceContext
+from .errors import CheckFailed, DocumentError, Problem, ResolveError, SidecarError
 
 PACKAGE = Path(__file__).resolve().parent
 GUIDE = PACKAGE / "guide"
@@ -97,6 +101,29 @@ def load(path: Path) -> tuple[dict, Path]:
     except json.JSONDecodeError as e:
         raise DocumentError(f"{path}:{e.lineno}:{e.colno}: {e.msg}") from None
     return doc, path.parent
+
+
+def check_repo(
+    doc, base: Path, repo: str | None = None, commit: str | None = None
+) -> tuple[list[Problem], dict | None]:
+    """Check a source document, resolve it, and check the result against
+    what the server accepts. With `commit`, resolve against that commit
+    instead of the document's, e.g. a newer patchset.
+
+    Returns the problems and the resolved document, which is None if there
+    were errors."""
+    problems = check_source(doc, base)
+    if errors(problems):
+        return problems, None
+    if commit:
+        doc = {**doc, "anchor": {**(doc.get("anchor") or {}), "commit": commit}}
+    resolved, found = diagnose(doc, base, repo)
+    problems += found
+    if resolved is not None:
+        problems += check_shape(RESOLVED, resolved, resolved=True)
+        if not errors(problems):
+            problems += check_resolved_style(resolved)
+    return problems, (None if errors(problems) else resolved)
 
 
 def check(
@@ -241,7 +268,7 @@ def init(
 ) -> Path:
     """Write a new v1 document into `directory`. Gerrit coordinates come from
     `change_url`; entries in `gerrit` override them."""
-    coordinates = scaffold.parse_change_url(change_url) if change_url else {}
+    coordinates = parse_change_url(change_url) if change_url else {}
     coordinates.update({k: v for k, v in (gerrit or {}).items() if v is not None})
     target = Path(directory) / DOCUMENT_NAME
     if target.exists() and not force:

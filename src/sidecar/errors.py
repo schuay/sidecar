@@ -53,6 +53,19 @@ class SidecarError(Exception):
         return f"{self.message} ({self.hint})" if self.hint else self.message
 
 
+class ResolveError(SidecarError):
+    """A reference does not resolve. `path` locates it in the document."""
+
+    def __init__(self, message: str, hint: str = "", path: str = "", context: str = ""):
+        super().__init__(f"{path}: {message}" if path else message, hint)
+        self.path = path
+        self.detail = message
+        self.context = context
+
+    def problem(self) -> Problem:
+        return Problem("error", self.path, self.detail, self.hint, self.context)
+
+
 class DocumentError(SidecarError):
     """The document cannot be read."""
 

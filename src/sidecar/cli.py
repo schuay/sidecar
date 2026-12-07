@@ -17,7 +17,7 @@ from .document.check import check_push, errors
 from .errors import CheckFailed, SidecarError
 from .server.app import make_server
 from .server.store import TOKEN_NAME_RE, Store
-from .server.watch import make_watch_server
+from .watch import make_watch_server
 
 
 def _print_problems(problems, stream=None) -> None:

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
 
-"""Checks on documents, from cheap to thorough.
+"""Checks on documents that need no repository.
 
-- check_source: the document and its capture files. No repository, no
-  network; fast enough to run after every edit.
-- check_repo: also resolves every reference against a checkout or local root,
-  and checks the result against what the server accepts.
+- check_source: the document and its capture files; fast enough to run after
+  every edit.
+- check_shape, check_resolved_style: a resolved document.
 - check_push: what the server accepts.
+- check_stored: what `pull` writes to disk.
+
+Nothing here resolves a reference, so the server can use these without git.
 
 Errors make a document unusable. Warnings point at things that read badly
 or break easily; the document still builds.
@@ -19,15 +21,16 @@ import itertools
 import re
 from pathlib import Path
 
-from ..errors import Problem
-from .resolve import ResolveError, capture_path, diagnose
+from ..errors import Problem, ResolveError
+from . import langs
+from .paths import capture_path
 from .schema import (
+    BUDGETS,
     COMMIT_HASH,
     MAX_CAPTURE_BYTES,
     MAX_CAPTURES,
     MAX_ROWS,
     PUSH,
-    RESOLVED,
     SOURCE,
     STORED,
     has_diff,
@@ -37,14 +40,6 @@ from .schema import (
     walk_panes,
 )
 
-# Budgets for elements whose layout needs them short: notes sit beside the
-# code. Exceeding one is a warning. Prose has no budget; the schema caps its
-# size.
-BUDGETS = {
-    "note": 240,
-    "risk": 400,
-    "notes per figure": 7,
-}
 # Element ids of the page around the document.
 RESERVED_IDS = {"rail", "root"}
 _CAPTION_MD_RE = re.compile(r"`[^`]+`|\*\*[^*]+\*\*")
@@ -54,10 +49,6 @@ _TABLE_SEP_RE = re.compile(r"(?m)^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
 _LIST_LINE_RE = re.compile(r"(?m)^\s*(?:[-*]|\d+\.)\s+\S")
 _CODE_SPAN_RE = re.compile(r"`[^`]+`")
 _BOLD_SPAN_RE = re.compile(r"\*\*(?:[^*]|\*(?!\*))+\*\*")
-_MAGLEV_LINE_RE = re.compile(r"(?:\bφ[ᶠᴵ]|^\s*\d+:\s+\w+\s*\[n\d+|^\s*\d+:\s+JumpLoop\b)")
-_ASM_LINE_RE = re.compile(
-    r"^\s*(?:0x(?:\u2026|[0-9a-fA-F]+)\s+)?[0-9a-fA-F]+\s+[0-9a-fA-F]{8}\s+[a-zA-Z]"
-)
 
 
 def errors(problems: list[Problem]) -> list[Problem]:
@@ -580,14 +571,20 @@ def _check_style(doc: dict) -> list[Problem]:
                         tag = f" frame {fidx}" if fidx is not None else ""
                         gdir = graph.get("direction", default_dir)
                         depth = _diagram_depth(graph)
-                        if gdir == "TB" and depth >= 6:
+                        wide = BUDGETS[
+                            "ranks left to right beside a pane"
+                            if is_multi_col
+                            else "ranks left to right"
+                        ]
+                        if gdir == "TB" and depth > BUDGETS["ranks top to bottom"]:
                             warn(
                                 f"{gpath}.direction",
                                 f"TB diagram{tag} is {depth} ranks tall and may scroll vertically",
-                                "condense into fewer stages (<=5 ranks) or split the figure",
+                                f"condense into at most {BUDGETS['ranks top to bottom']} ranks, "
+                                "or split the figure",
                                 fig_ctx,
                             )
-                        elif gdir == "LR" and (depth >= 5 or (is_multi_col and depth >= 4)):
+                        elif gdir == "LR" and depth > wide:
                             warn(
                                 f"{gpath}.direction",
                                 f"wide LR diagram{tag} ({depth} ranks) is hard to scan horizontally",
@@ -646,7 +643,7 @@ def _check_style(doc: dict) -> list[Problem]:
     return problems
 
 
-def _check_resolved_style(resolved: dict) -> list[Problem]:
+def check_resolved_style(resolved: dict) -> list[Problem]:
     """Authoring hints that need the resolved text (noisy compare diffs,
     un-highlighted disassembly/Maglev captures)."""
     problems: list[Problem] = []
@@ -696,19 +693,13 @@ def _check_resolved_style(resolved: dict) -> list[Problem]:
             rows = [row for seg in pane["segments"] for row in seg["rows"]]
             if any("style" in row for row in rows):
                 continue
-            texts = [row["text"] for row in rows]
-            if sum(1 for t in texts if _MAGLEV_LINE_RE.search(t)) >= 2:
+            guess = langs.by_content([row["text"] for row in rows])
+            if guess:
+                lang, what = guess
                 warn(
                     f"{path}.panes[{i}].lang",
-                    "capture looks like Maglev IR without syntax highlighting",
-                    "set lang: 'maglev'",
-                    f"{fig_ctx}, {pane['path']}",
-                )
-            elif sum(1 for t in texts if _ASM_LINE_RE.search(t)) >= 2:
-                warn(
-                    f"{path}.panes[{i}].lang",
-                    "capture looks like disassembly without syntax highlighting",
-                    "set lang: 'asm'",
+                    f"capture looks like {what} without syntax highlighting",
+                    f"set lang: '{lang}'",
                     f"{fig_ctx}, {pane['path']}",
                 )
     return problems
@@ -720,29 +711,6 @@ def check_source(doc, base: Path) -> list[Problem]:
     if errors(problems):
         return problems
     return problems + _check_captures(doc, base) + _check_style(doc)
-
-
-def check_repo(
-    doc, base: Path, repo: str | None = None, commit: str | None = None
-) -> tuple[list[Problem], dict | None]:
-    """Check a source document, resolve it, and check the result against
-    what the server accepts. With `commit`, resolve against that commit
-    instead of the document's, e.g. a newer patchset.
-
-    Returns the problems and the resolved document, which is None if there
-    were errors."""
-    problems = check_source(doc, base)
-    if errors(problems):
-        return problems, None
-    if commit:
-        doc = {**doc, "anchor": {**(doc.get("anchor") or {}), "commit": commit}}
-    resolved, found = diagnose(doc, base, repo)
-    problems += found
-    if resolved is not None:
-        problems += check_shape(RESOLVED, resolved, resolved=True)
-        if not errors(problems):
-            problems += _check_resolved_style(resolved)
-    return problems, (None if errors(problems) else resolved)
 
 
 def check_push(payload) -> list[Problem]:

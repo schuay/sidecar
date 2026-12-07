@@ -53,6 +53,18 @@ MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
 # The shell line that reproduces a capture, as the resolved form shows it.
 MAX_COMMAND = 2000
+# Sizes that layout needs kept small: notes sit beside the code, and a
+# diagram scrolls past its ranks. Exceeding one is a warning. Prose has no
+# budget; its limit caps it.
+BUDGETS = {
+    "note": 240,
+    "risk": 400,
+    "notes per figure": 7,
+    "lines per pane": 80,
+    "ranks top to bottom": 5,
+    "ranks left to right": 4,
+    "ranks left to right beside a pane": 3,
+}
 
 
 @dataclass(frozen=True)

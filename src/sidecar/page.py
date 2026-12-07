@@ -81,6 +81,17 @@ def watch_js() -> str:
     return (HOST / "watch.js").read_text(encoding="utf-8")
 
 
+# The files a served page loads from /static/: content type and loader.
+STATIC = {
+    "ui.css": ("text/css; charset=utf-8", ui_css),
+    "host.css": ("text/css; charset=utf-8", host_css),
+    "ui.js": ("text/javascript; charset=utf-8", ui_js),
+    "host.js": ("text/javascript; charset=utf-8", host_js),
+}
+# The watch page also loads the live-reload driver.
+WATCH_STATIC = {**STATIC, "watch.js": ("text/javascript; charset=utf-8", watch_js)}
+
+
 def standalone(resolved: dict) -> str:
     """Return one file with styles, script and document inlined."""
     # Inside <script>, "</script>" ends the element and "<!--<script>" changes

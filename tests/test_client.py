@@ -22,11 +22,12 @@ from helpers import document, make_repo, write
 from sidecar import cli, client, config, operations, page
 from sidecar.client import ClientError
 from sidecar.document.capture import clean
-from sidecar.document.check import check_repo
+from sidecar.document.gerrit import parse_change_url
 from sidecar.document.resolve import shell_line
-from sidecar.document.scaffold import guess_role, parse_change_url, split_subject
+from sidecar.document.scaffold import guess_role, split_subject
 from sidecar.document.schema import DOC_ID_RE
 from sidecar.errors import CheckFailed, SidecarError
+from sidecar.operations import check_repo
 from sidecar.server.app import SECURITY_HEADERS, make_server
 from sidecar.server.store import Store
 

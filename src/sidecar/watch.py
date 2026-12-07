@@ -11,17 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import operations, page
-from ..errors import CheckFailed, SidecarError
-from .app import SECURITY_HEADERS
-
-WATCH_STATIC = {
-    "ui.css": ("text/css; charset=utf-8", page.ui_css),
-    "host.css": ("text/css; charset=utf-8", page.host_css),
-    "ui.js": ("text/javascript; charset=utf-8", page.ui_js),
-    "host.js": ("text/javascript; charset=utf-8", page.host_js),
-    "watch.js": ("text/javascript; charset=utf-8", page.watch_js),
-}
+from . import operations, page
+from .errors import CheckFailed, SidecarError
+from .server.app import SECURITY_HEADERS
 
 
 def fingerprint(document: Path) -> str:
@@ -107,8 +99,8 @@ def make_watch_server(
                     )
             if path.startswith("/static/"):
                 name = path[len("/static/") :]
-                if name in WATCH_STATIC:
-                    ctype, loader = WATCH_STATIC[name]
+                if name in page.WATCH_STATIC:
+                    ctype, loader = page.WATCH_STATIC[name]
                     return self.reply(HTTPStatus.OK, loader(), ctype)
             self.reply(HTTPStatus.NOT_FOUND, "not found\n", "text/plain; charset=utf-8")
 
