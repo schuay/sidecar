@@ -23,11 +23,14 @@ that command.
     Inside a sandbox where `$HOME` is read-only, both fail with a write error
     and must be retried outside the sandbox.
 -   `sidecar open LINK`, `push`, `list`, `pull` and `unpublish` also make
-    outbound HTTPS requests. Showing a link needs no token and no special
-    headers: if `sidecar open LINK` fails with `403 Forbidden`, a timeout, or a
-    connection error, the request was blocked locally — retry with network
-    access before looking for another cause. `404` means the link does not
-    exist.
+    outbound HTTPS requests. `push`, `list`, `pull` and `unpublish` read
+    `~/.config/sidecar/sidecar.toml`, which is hidden inside a sandbox — so
+    `no server` or `no token` on a sandboxed run means retry outside the
+    sandbox first, not that the user has no config. Showing a link needs no
+    token and no special headers: if `sidecar open LINK` fails with
+    `403 Forbidden`, a timeout, or a connection error, the request was blocked
+    locally — retry with network access before looking for another cause.
+    `404` means the link does not exist.
 
 ## Sidecar links
 
@@ -68,8 +71,11 @@ Before writing or editing a `walkthrough.json`, read the format first — do not
 guess field names or types:
 
 -   `sidecar guide --brief` prints the compact schema, enums, and budgets
-    cheatsheet.
--   `sidecar guide` prints the full authoring guide and format reference.
+    cheatsheet (start here — it fits in tool output without truncation).
+-   For the full authoring guide or format reference, read
+    `PLUGIN/lib/sidecar/guide/authoring.md` or
+    `PLUGIN/lib/sidecar/guide/format.md` directly (running `sidecar guide`
+    prints both together, ~18 KB, which often truncates in terminal output).
 -   `sidecar schema` prints the JSON Schema.
 
 Typical workflow:
@@ -95,7 +101,10 @@ Typical workflow:
     -   `--repo DIR` names the checkout, when the document does not.
 2.  If it reports errors in the document, fix them or report them. Nothing
     was published.
-3.  If it says `no server` or `no token`, save a server first (below).
+3.  If it says `no server` or `no token` inside a sandbox, retry outside the
+    sandbox first (`~/.config/sidecar/sidecar.toml` is hidden in the sandbox).
+    Only ask the user to save a server (below) if it still says `no server` or
+    `no token` outside the sandbox.
 4.  Give the user the link and the id. To show the page as well, run
     `sidecar open` on the document or the link.
 

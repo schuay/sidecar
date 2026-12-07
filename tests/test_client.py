@@ -558,6 +558,7 @@ class ClientTest(unittest.TestCase):
         self.assertLess(len(brief), 3000)
         self.assertIn("table:", brief)
         self.assertIn("n: str", brief)
+        self.assertIn("group?: str", brief)
         self.assertIn("Budgets", brief)
         status, out, _ = run_cli("schema")
         self.assertEqual(json.loads(out)["title"], "walkthrough v1")

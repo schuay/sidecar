@@ -370,7 +370,7 @@ def _brief_guide() -> str:
             "Panes (kind):",
             f"  source:  {{path, ranges (1..{MAX_RANGES}), label?, lang?: {opts(LANGS)}, removed?: bool, rev?}}",
             "  capture: {file ('captures/<name>'), ranges, label?, lang?}",
-            f"  diagram: {{nodes (1..{MAX_DIAGRAM_NODES}): [{{id, label, sub?, tone?: {opts(DIAGRAM_TONES)}, group?}}], edges? (<= {MAX_DIAGRAM_EDGES}): [{{from, to, label?, style?: {opts(DIAGRAM_EDGE_STYLES)}}}], direction?: {opts(DIAGRAM_DIRECTIONS)}, label?}}",
+            f"  diagram: {{nodes (1..{MAX_DIAGRAM_NODES}): [{{id, label, sub?, tone?: {opts(DIAGRAM_TONES)}, group?: str (cluster box label)}}], edges? (<= {MAX_DIAGRAM_EDGES}): [{{from, to, label?, style?: {opts(DIAGRAM_EDGE_STYLES)}}}], direction?: {opts(DIAGRAM_DIRECTIONS)}, label?}}",
             f"           or frames (2..{MAX_DIAGRAM_FRAMES}): [{{nodes, edges?, label?, direction?}}] (no top-level edges). Prefer direction 'TB' (<=5 ranks).",
             "  ranges:  [[start, end], ...] or [[start]]  # landmark: line int, text, '^prefix', or [text1, text2, ...]",
             "",
