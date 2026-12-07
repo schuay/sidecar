@@ -398,6 +398,7 @@ def document_spec(resolved: bool) -> Obj:
         {
             "anchor": anchor_spec,
             # No longer shown; accepted so that older documents still load.
+            # TODO: remove after 2026-12-31.
             "parts": Any(),
             "files": files,
             **({} if resolved else {"captures": captures}),
