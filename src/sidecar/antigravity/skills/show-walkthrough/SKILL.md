@@ -1,29 +1,33 @@
 ---
 name: show-walkthrough
-description: Show and publish sidecar walkthroughs of code changes. Use for any sidecar link, a page address such as https://sidecar.example.org/abcdefghijkl, instead of fetching it or opening a browser. Use when the user asks to show or open a walkthrough from a link, a walkthrough.json file, or a code review that links to one; to publish or push a walkthrough to a server; or to save a sidecar server and token.
+description: Show, author, and publish sidecar walkthroughs of code changes. Use for any sidecar link, a page address such as https://sidecar.example.org/abcdefghijkl, instead of fetching it or opening a browser. Use when the user asks to show or open a walkthrough from a link, a walkthrough.json file, or a code review that links to one; to write or edit a walkthrough; to publish or push one to a server; or to save a sidecar server and token.
 ---
 
 # Sidecar walkthroughs
 
 A walkthrough is an annotated tour of a code change. The `sidecar` command
-shows one in the side pane and publishes one to a server.
+authors, checks, shows, and publishes walkthroughs.
 
 The plugin carries the command. This file is at
-`PLUGIN/skills/show-walkthrough/SKILL.md`; run the command as
-`sh PLUGIN/bin/sidecar`, with the real folder in place of `PLUGIN`. It needs
-`python3`, version 3.11 or newer. Below, `sidecar` means that command.
+`PLUGIN/skills/show-walkthrough/SKILL.md`; run the executable
+`PLUGIN/bin/sidecar` directly (not via `sh`), with the real folder in place of
+`PLUGIN`. It needs `python3`, version 3.11 or newer. Below, `sidecar` means
+that command.
 
-## Network access
+## Sandbox and network
 
-These commands make HTTPS requests to the sidecar server: `sidecar open` with
-a link, `push`, `list`, `pull` and `unpublish`. Run them with network access
-from the start. `sidecar open` with a local document and `sidecar profile`
-need none.
-
-Showing a link needs no token and no special headers. If `sidecar open LINK`
-fails with `403 Forbidden`, a timeout or a connection error, the request was
-most likely blocked on this machine: run it again with network access before
-looking for another cause. A link that does not exist fails with `404`.
+-   Workspace-only commands (`guide`, `schema`, `init`, `capture`, `pane`,
+    `check`, `show`) work offline and inside a sandbox.
+-   `sidecar open` always writes under `~/.local/share/sidecar/pages/` (outside
+    the workspace), and `sidecar profile` writes `~/.config/sidecar/sidecar.toml`.
+    Inside a sandbox where `$HOME` is read-only, both fail with a write error
+    and must be retried outside the sandbox.
+-   `sidecar open LINK`, `push`, `list`, `pull` and `unpublish` also make
+    outbound HTTPS requests. Showing a link needs no token and no special
+    headers: if `sidecar open LINK` fails with `403 Forbidden`, a timeout, or a
+    connection error, the request was blocked locally — retry with network
+    access before looking for another cause. `404` means the link does not
+    exist.
 
 ## Sidecar links
 
@@ -57,6 +61,25 @@ post it on a review.
 
 Run `sidecar open` again to update a page that is already open, after the
 document or the published page changed.
+
+## Author a walkthrough
+
+Before writing or editing a `walkthrough.json`, read the format first — do not
+guess field names or types:
+
+-   `sidecar guide --brief` prints the compact schema, enums, and budgets
+    cheatsheet.
+-   `sidecar guide` prints the full authoring guide and format reference.
+-   `sidecar schema` prints the JSON Schema.
+
+Typical workflow:
+
+1.  `sidecar init DIR --repo CHECKOUT ...` (or `--root DIR` for non-git files).
+2.  `sidecar capture NAME --dir DIR -- COMMAND...` to record real command output.
+3.  `sidecar pane DIR/walkthrough.json FILE LINES` to pick landmarks for a pane.
+4.  `sidecar check DIR/walkthrough.json --resolve --strict` until clean.
+5.  `sidecar show DIR/walkthrough.json --summary` to review as text, then
+    `sidecar open` or `sidecar push`.
 
 ## Publish a walkthrough
 

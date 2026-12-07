@@ -3,6 +3,7 @@
 """Tests of the client operations and the command line."""
 
 import contextlib
+import errno
 import http.server
 import io
 import json
@@ -342,7 +343,7 @@ class ClientTest(unittest.TestCase):
         env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"
         env.pop("PYTHONPATH", None)
         ran = subprocess.run(
-            ["sh", str(target / "bin/sidecar"), "open", str(path)],
+            [str(target / "bin/sidecar"), "open", str(path)],
             capture_output=True,
             text=True,
             env=env,
@@ -368,6 +369,28 @@ class ClientTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HOME": str(home)}):
             self.assertEqual(run_cli("open", str(path))[0], 1)
         self.assertFalse(home.exists())
+
+    def test_open_and_profile_report_readonly_filesystem_cleanly(self):
+        path = write(self.root / "open-ro", document(self.commits["change"], self.repo))
+        ro = OSError(errno.EROFS, "Read-only file system")
+        with (
+            mock.patch.dict(os.environ, {"HOME": str(self.root / "home-ro")}),
+            mock.patch.object(Path, "mkdir", side_effect=ro),
+        ):
+            status, out, err = run_cli("open", str(path))
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("cannot write", err)
+        self.assertIn("sandbox", err)
+
+        cfg_file = self.root / "cfg-ro/sidecar/sidecar.toml"
+        with (
+            mock.patch.dict(os.environ, {"SIDECAR_CONFIG": str(cfg_file)}, clear=False),
+            mock.patch.object(Path, "mkdir", side_effect=ro),
+        ):
+            status, out, err = run_cli("profile", "prod", "https://sidecar.example.org")
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("cannot write", err)
+        self.assertIn("sandbox", err)
 
     def test_pane_command(self):
         path = write(self.root / "pane", document(self.commits["change"], self.repo))
@@ -534,6 +557,7 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertLess(len(brief), 3000)
         self.assertIn("table:", brief)
+        self.assertIn("n: str", brief)
         self.assertIn("Budgets", brief)
         status, out, _ = run_cli("schema")
         self.assertEqual(json.loads(out)["title"], "walkthrough v1")

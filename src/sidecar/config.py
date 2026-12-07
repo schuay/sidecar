@@ -6,6 +6,7 @@ Antigravity plugin's names and folders."""
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -180,19 +181,27 @@ def save_client_config(cfg: ClientConfig, path: Path | None = None) -> Path:
         if profile.token:
             lines.append(f"token = {quote(profile.token)}")
         lines.append("")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".partial")
-    # Created private, then moved into place: the token is never readable by
-    # others, and a reader never sees half a file.
-    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
     try:
-        # What was written must read back as what was meant.
-        if load_client_config(partial) != cfg:
-            raise SidecarError(f"{target}: these settings cannot be saved")
-    except SidecarError:
-        partial.unlink()
-        raise
-    partial.replace(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".partial")
+        # Created private, then moved into place: the token is never readable by
+        # others, and a reader never sees half a file.
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        try:
+            # What was written must read back as what was meant.
+            if load_client_config(partial) != cfg:
+                raise SidecarError(f"{target}: these settings cannot be saved")
+        except SidecarError:
+            partial.unlink(missing_ok=True)
+            raise
+        partial.replace(target)
+    except OSError as e:
+        hint = (
+            "the file is not writable; retry outside a read-only sandbox"
+            if e.errno in (errno.EROFS, errno.EACCES, errno.EPERM)
+            else ""
+        )
+        raise SidecarError(f"cannot write {target}: {e.strerror or e}", hint) from None
     return target

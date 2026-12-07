@@ -9,6 +9,7 @@ returned as warnings."""
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -196,11 +197,19 @@ def open_page(target: str | Path, repo: str | None = None) -> tuple[str, list[Pr
     # A hash, so that the name of a fetched page does not give away its address.
     doc_id = hashlib.sha256(key.encode()).hexdigest()[:16]
     pages = config.pages_dir()
-    pages.mkdir(parents=True, exist_ok=True, mode=0o700)
-    # Replaced in one step: the plugin may read at any time.
-    partial = pages / f"{doc_id}.partial"
-    partial.write_text(json.dumps(resolved, ensure_ascii=False), encoding="utf-8")
-    partial.replace(pages / f"{doc_id}.json")
+    try:
+        pages.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Replaced in one step: the plugin may read at any time.
+        partial = pages / f"{doc_id}.partial"
+        partial.write_text(json.dumps(resolved, ensure_ascii=False), encoding="utf-8")
+        partial.replace(pages / f"{doc_id}.json")
+    except OSError as e:
+        hint = (
+            "the folder is not writable; retry outside a read-only sandbox"
+            if e.errno in (errno.EROFS, errno.EACCES, errno.EPERM)
+            else ""
+        )
+        raise SidecarError(f"cannot write {pages}: {e.strerror or e}", hint) from None
     link = f"sidecar://{config.PLUGIN_NAME}/{config.PLUGIN_SIDECAR}/?doc={doc_id}"
     return link, warnings
 
@@ -339,12 +348,12 @@ def _brief_guide() -> str:
         [
             f"# sidecar v{SCHEMA_VERSION} schema cheatsheet",
             "",
-            "Workflow: init -> capture -> check --resolve --strict -> show --summary -> push [--id ID] [--ttl 24h]",
+            "Workflow: init -> capture -> check --resolve --strict -> show --summary -> open | push [--id ID] [--ttl 24h]",
             "",
             "Top-level:",
             f"  required: version ({SCHEMA_VERSION}), title (<=200), lede (<=1000), sections (1..40)",
             "  optional: anchor {root?, commit?, base?, gerrit?{host,project,number,patchset}, component?, owner?}",
-            "            parts (<=6): [{n, title, text, to}]",
+            "            parts (<=6): [{n: str (e.g. '01'), title, text, to}]",
             f"            files (map by path): {{role?: {opts(ROLES)}, note?}}",
             "            captures (map 'captures/<name>'): {command?: [...], cwd?}",
             "  section:  {id, kicker (<=40), title, blocks (<=60)}   # ids: ^[a-z][a-z0-9-]{0,63}$, not rail/root",
