@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Hero and PartsGrid: walkthrough header, summary cards, and optional ChangeMap.
+// Hero: walkthrough header and optional ChangeMap.
 
 (function (global, factory) {
   'use strict';
@@ -15,25 +15,6 @@
   function headerInfo(data) {
     const a = data.anchor && typeof data.anchor === 'object' ? data.anchor : {};
     return {component: a.component || null, about: [a.label, a.owner].filter(Boolean).join(' · ')};
-  }
-
-  function PartsGrid(parts, context) {
-    if (!Array.isArray(parts) || !parts.length) return null;
-    const ctx = createContext(context);
-    const {h, onNavigate, focusTarget} = ctx;
-    return h('div', {class: 'sc-parts'}, parts.map(p =>
-        h('a', {
-          class: 'sc-part',
-          href: `#${p.to}`,
-          onclick: e => {
-            if (onNavigate && e && typeof e.preventDefault === 'function') e.preventDefault();
-            if (focusTarget) focusTarget(p.to);
-            else if (onNavigate) onNavigate(p.to);
-          },
-        },
-        h('div', {class: 'sc-num'}, p.n),
-        h('h3', {}, p.title),
-        h('p', {html: inline(p.text)}))));
   }
 
   function Hero(data, context) {
@@ -54,9 +35,8 @@
         kicker,
         h('h1', {}, data.title),
         h('p', {class: 'sc-lede sc-measure', html: inline(data.lede)}),
-        PartsGrid(data.parts, ctx),
         ChangeMap(data.files, mapCtx));
   }
 
-  return {PartsGrid, Hero};
+  return {Hero};
 });

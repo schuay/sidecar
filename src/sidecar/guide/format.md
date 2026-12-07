@@ -13,7 +13,6 @@ consumers ignore unknown optional fields.
 | `version` | Required integer, currently `1`. |
 | `title`, `lede` | Heading and a two- or three-sentence summary. |
 | `anchor` | Optional resolution context (see below). Omit for captures-only walkthroughs. |
-| `parts` | Up to 6 cards under the summary: `n`, `title`, `text`, `to` (a section or figure id). |
 | `files` | Optional per changed path (when diffed): `role` (`core`, `support`, `mechanical`, `test`) and `note`. Sizes come from git. |
 | `captures` | One entry per capture file a pane shows, keyed by `captures/<name>`: `command`, the argument list that produced it, and optional `cwd`, the directory it ran in (relative to the document's folder, or starting with `~/` or `/`). `{}` marks a file the author wrote, such as a script a run takes as input. `sidecar capture` writes the entries. |
 | `sections` | `id`, `kicker`, `title`, `blocks`. |
@@ -47,7 +46,7 @@ code in each checkout that pulls the document.
 | `risks` | `items`: `level` (`high`, `medium`, `low`), `title`, `md`, optional `status` and `see` (an id) |
 | `skim` | `items`: `path`, `md` |
 
-Text fields (`lede`, `parts[].text`, `md`, `notes[].text`) take a small
+Text fields (`lede`, `md`, `notes[].text`) take a small
 markdown subset: `` `code` ``, `**bold**`, `*italic*`, `^2` for superscript,
 `[label](https://...)` for external https links, and in `prose` blocks: blank
 lines for paragraphs and `- ` / `1. ` lines for bulleted and numbered lists.

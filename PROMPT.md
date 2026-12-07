@@ -83,7 +83,7 @@ not a checklist — **skip every primitive that does not earn its space**:
   multiple `[start, end]` ranges instead of dumping huge blocks; gaps <=40 lines
   automatically become expandable `▾ N lines` buttons in the viewer.
 - **Change Map (`files`), `risks`, and `skim`**: Give every changed file a `role`
-  and crisp one-line `note`. Omit `parts` or `risks` when they add no clarity;
+  and crisp one-line `note`. Omit `risks` when they add no clarity;
   keep each `risks` item a terse pointer (`see`) rather than re-arguing figure
   notes. Move mechanical/boilerplate files into `skim`.
 
@@ -96,12 +96,12 @@ not a checklist — **skip every primitive that does not earn its space**:
   and `unverified` notes) still beat abstract prose.
 - **Say each thing once**: Let figures and anchored notes carry explanations.
   Skip `prose` blocks that only preview or narrate the figure below them, and do
-  not repeat the same claim across `lede`, `parts`, `prose`, `notes`, and
+  not repeat the same claim across `lede`, `prose`, `notes`, and
   `risks`. Let length follow complexity and scope, not padding.
 - **Honesty**: Mark `status: "verified"` *only* when backed by a command-backed
   capture (not `{}`). Use `unverified` for reading-only inferences and `review`
   where human judgement is needed.
-- **Formatting**: Keep `lede`, `parts`, and `notes` crisp and within budgets.
+- **Formatting**: Keep `lede` and `notes` crisp and within budgets.
   `caption` is plain text — do not put markdown backticks or `**` in captions.
 - **Mandatory verification loop**:
   1. Run `sidecar check DIR/walkthrough.json --resolve --strict`. Fix every error

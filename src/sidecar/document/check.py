@@ -38,10 +38,9 @@ from .schema import (
 )
 
 # Budgets for elements whose layout needs them short: notes sit beside the
-# code, parts in the navigation rail. Exceeding one is a warning. Prose has
-# no budget; the schema caps its size.
+# code. Exceeding one is a warning. Prose has no budget; the schema caps its
+# size.
 BUDGETS = {
-    "part": 160,
     "note": 240,
     "risk": 400,
     "notes per figure": 7,
@@ -126,9 +125,6 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
             error(path, f"no section or figure with id {value!r}", hint)
             return False
         return True
-
-    for i, part in enumerate(doc.get("parts", [])):
-        target(part["to"], f"parts[{i}].to")
 
     if not resolved:
         entries = doc.get("captures", {})
@@ -541,9 +537,6 @@ def _check_style(doc: dict) -> list[Problem]:
     placeholder("title", doc["title"])
     placeholder("lede", doc["lede"])
     markdown("lede", doc["lede"])
-    for i, part in enumerate(doc.get("parts", [])):
-        budget(f"parts[{i}].text", part["text"], "part")
-        markdown(f"parts[{i}].text", part["text"])
     for i, section in enumerate(doc["sections"]):
         placeholder(f"sections[{i}].title", section["title"])
 

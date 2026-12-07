@@ -118,8 +118,6 @@ def render(
         out.append(subtitle)
     out.append("")
     out.append(resolved["lede"])
-    for part in resolved.get("parts", []):
-        out.append(f"  {part['n']}. {part['title']}: {part['text']}  -> #{part['to']}")
     files = resolved.get("files") or []
     if files:
         out.append("")

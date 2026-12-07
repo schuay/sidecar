@@ -234,14 +234,12 @@ class ReferenceTest(unittest.TestCase):
         self.assertIn("used by the page itself", found["sections[0].id"].message)
         self.assertIn("used by the page itself", found["sections[0].blocks[0].id"].message)
 
-    def test_links_between_parts(self):
+    def test_links_within_document(self):
         doc = document("abc")
-        doc["parts"] = [{"n": "1", "title": "t", "text": "x", "to": "fig-b"}]
-        risks = {"level": "high", "title": "t", "md": "m", "see": "nowhere"}
+        risks = {"level": "high", "title": "t", "md": "m", "see": "fig-b"}
         doc["sections"][0]["blocks"].append({"type": "risks", "items": [risks]})
         found = problems_at(check_source(doc, Path()))
-        self.assertEqual(found["parts[0].to"].hint, "did you mean 'fig-a'?")
-        self.assertIn("sections[0].blocks[1].items[0].see", found)
+        self.assertEqual(found["sections[0].blocks[1].items[0].see"].hint, "did you mean 'fig-a'?")
 
     def test_pane_limit_depends_on_layout(self):
         doc = document("abc")

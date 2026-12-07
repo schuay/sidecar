@@ -179,12 +179,12 @@ Use each element only where it makes the change clearer:
 - The attention list names concrete risks, most severe first, each with a
   figure that shows the code.
 - Be brief: every sentence must help the reader. Prose has no length limit,
-  but the check warns where layout needs things short: `part` 160 chars,
-  `note` 240, `risk` 400, 7 notes per figure, and 80 lines per pane.
+  but the check warns where layout needs things short: `note` 240 chars,
+  `risk` 400, 7 notes per figure, and 80 lines per pane.
 - Say each thing once: let figures and notes carry explanations instead of
   repeating them in `prose` that only previews the figure below, or re-arguing
-  them in `risks`. Omit `parts` or `risks` when they add no clarity.
-- Write plain prose, especially in `lede` and `parts`. Describe concepts in
+  them in `risks`. Omit `risks` when they add no clarity.
+- Write plain prose, especially in `lede`. Describe concepts in
   words and let the figures show the code; do not pack snippets or backticks
   into the lede. Use `` `code` `` sparingly in prose and notes — only for
   exact identifiers or operators that would otherwise be ambiguous, not every

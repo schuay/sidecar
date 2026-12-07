@@ -953,8 +953,6 @@ class _Resolver:
             "lede": doc["lede"],
             "sections": sections,
         }
-        if "parts" in doc:
-            result["parts"] = doc["parts"]
         resolved_anchor = ctx.resolved_anchor()
         if resolved_anchor is not None:
             result["anchor"] = resolved_anchor

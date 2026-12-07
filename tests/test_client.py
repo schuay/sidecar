@@ -557,7 +557,6 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertLess(len(brief), 3000)
         self.assertIn("table:", brief)
-        self.assertIn("n: str", brief)
         self.assertIn("group?: str", brief)
         self.assertIn("Budgets", brief)
         status, out, _ = run_cli("schema")

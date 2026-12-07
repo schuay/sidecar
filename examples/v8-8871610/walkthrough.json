@@ -12,11 +12,6 @@
   },
   "title": "Propagate AdditiveSafeInt across Float64 Phis",
   "lede": "A Float64 Phi that feeds int32 arithmetic pays for a range check at every use. This change proves the check redundant where range analysis can, and otherwise moves it off the hot path by building an Int32 Phi next to the Float64 one.",
-  "parts": [
-    {"n": "1", "title": "Ranges", "text": "Range analysis learns the AdditiveSafeInt interval. Proven checks fold to plain truncations.", "to": "ranges"},
-    {"n": "2", "title": "Diamonds", "text": "A check on a merge Phi moves into the predecessors that need it. The others skip it.", "to": "diamonds"},
-    {"n": "3", "title": "Loop shift chains", "text": "Checks on shift-register Phis are hoisted to the preheader, once, instead of every iteration.", "to": "loops"}
-  ],
   "files": {
     "src/maglev/maglev-graph-optimizer.cc": {"role": "core", "note": "Both Phi transformations and the folding rules"},
     "src/maglev/maglev-graph-optimizer.h": {"role": "mechanical", "note": "Declarations, one new map member"},

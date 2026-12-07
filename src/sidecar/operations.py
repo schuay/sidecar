@@ -353,7 +353,6 @@ def _brief_guide() -> str:
             "Top-level:",
             f"  required: version ({SCHEMA_VERSION}), title (<=200), lede (<=1000), sections (1..40)",
             "  optional: anchor {root?, commit?, base?, gerrit?{host,project,number,patchset}, component?, owner?}",
-            "            parts (<=6): [{n: str (e.g. '01'), title, text, to}]",
             f"            files (map by path): {{role?: {opts(ROLES)}, note?}}",
             "            captures (map 'captures/<name>'): {command?: [...], cwd?}",
             "  section:  {id, kicker (<=40), title, blocks (<=60)}   # ids: ^[a-z][a-z0-9-]{0,63}$, not rail/root",
@@ -380,7 +379,7 @@ def _brief_guide() -> str:
             "",
             "Budgets (warnings):",
             (
-                f"  part <= {BUDGETS['part']} chars, note <= {BUDGETS['note']} chars, "
+                f"  note <= {BUDGETS['note']} chars, "
                 f"risk <= {BUDGETS['risk']} chars, notes/figure <= {BUDGETS['notes per figure']}, "
                 "lines/pane <= 80, TB diagram <= 5 ranks, LR <= 3-4 ranks."
             ),

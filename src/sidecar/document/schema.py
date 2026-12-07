@@ -388,7 +388,6 @@ def document_spec(resolved: bool) -> Obj:
             "blocks": _blocks(resolved),
         }
     )
-    part = Obj({"n": Text(4), "title": Text(100), "text": Text(400), "to": ID})
     return Obj(
         {
             "version": Const(SCHEMA_VERSION),
@@ -398,7 +397,6 @@ def document_spec(resolved: bool) -> Obj:
         },
         {
             "anchor": anchor_spec,
-            "parts": Items(part, 6),
             "files": files,
             **({} if resolved else {"captures": captures}),
         },

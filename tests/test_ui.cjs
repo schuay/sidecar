@@ -203,7 +203,6 @@ function sampleGerritDoc() {
       owner: 'dev',
       link: 'https://review.example.org/c/v8/v8/+/42',
     },
-    parts: [{n: '1', title: 'Core', text: 'The rule.', to: 'sec-1'}],
     files: [
       {
         path: 'src/a.cc',
@@ -316,7 +315,7 @@ test('reusable elements mount standalone without Walkthrough', () => {
   assert.strictEqual(observers[1].disconnected, true);
   assert.strictEqual(doc.listenerCount('keydown'), 0);
 
-  // RiskList & PartsGrid standalone with onNavigate
+  // RiskList standalone with onNavigate
   const risks = ui.RiskList({
     items: [{level: 'medium', title: 'R', md: 'M', see: 'target-1'}],
   }, {document: doc, onNavigate: id => navigated.push(id)});
@@ -853,7 +852,6 @@ test('Walkthrough: anchorless, local-file, versioned v1, and forward-compatible 
 
   const ctrl1 = ui.Walkthrough(v1Doc, root);
   assert.strictEqual(root.querySelectorAll('.sc-map').length, 0);
-  assert.strictEqual(root.querySelectorAll('.sc-parts').length, 0);
   assert.strictEqual(root.querySelectorAll('a.sc-src').length, 0);
   assert.ok(root.querySelector('.sc-kicker').textContent().includes('b90d736'));
   ctrl1.destroy();
@@ -898,7 +896,6 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
   const root = doc.createElement('div');
   const hostile = sampleGerritDoc();
   hostile.lede = '<img src=x onerror=alert(1)> `safe()`';
-  hostile.parts[0].text = '<b>no</b> `ok`';
   hostile.files[0].link = '//evil.example/phish';
   hostile.files[0].role = 'core x" onclick="alert(1)';
   hostile.sections[0].blocks[0].md = '<img src=x onerror=alert(1)> `<b>ok</b>`';
@@ -915,10 +912,6 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
   const ledeHtml = root.querySelector('.sc-lede').innerHTML;
   assert.ok(!ledeHtml.includes('<img'), ledeHtml);
   assert.ok(ledeHtml.includes('<code>safe()</code>'), ledeHtml);
-
-  const partHtml = root.querySelector('.sc-part p').innerHTML;
-  assert.ok(!partHtml.includes('<b>no</b>'), partHtml);
-  assert.ok(partHtml.includes('<code>ok</code>'), partHtml);
 
   const proseHtml = root.querySelector('.sc-prose p').innerHTML;
   assert.ok(!proseHtml.includes('<img'), proseHtml);
