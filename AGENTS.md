@@ -42,8 +42,9 @@ src/sidecar/
   host/               web page chrome (web.js, web.css, watch.js) for standalone,
                       served, and watched pages; antigravity.js and
                       antigravity.css for the page inside Antigravity
-  antigravity/        the Antigravity plugin: manifests and main.mjs, a
-                      Node backend that serves the viewer and the resolved
+  antigravity/        the Antigravity plugin, laid out as installed:
+                      manifests, a skill for agents, and main.mjs, a Node
+                      backend that serves the viewer and the resolved
                       documents `open` wrote; `plugin` installs it
 tests/
   helpers.py          a git repository with known changes
@@ -85,7 +86,8 @@ findings. It does not cover JavaScript or CSS; match the surrounding style.
   dependency needs a reason that outweighs installing nothing in the image.
   The Antigravity plugin backend is Node, because the host runs nothing
   else; it uses Node built-ins and the host's `sidecar_sdk` only, and
-  resolves nothing: documents reach it resolved.
+  resolves and fetches nothing: documents reach it resolved. Its files are
+  the same for every user, so the bundle can be shared as installed.
 - The viewer has no build step and no runtime package install. Small vendored
   single-file libraries (under `src/sidecar/ui/vendor/`) are allowed only when
   they clear the complexity/payoff bar and stay CSP-clean.

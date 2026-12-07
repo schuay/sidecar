@@ -65,11 +65,13 @@ In Antigravity, without a server:
 ```sh
 uv run sidecar plugin                         # once, and after updating sidecar
 uv run sidecar open work/walkthrough.json     # prints a sidecar:// link
+uv run sidecar open https://sidecar.example.org/<page>   # a served page
 ```
 
-`open` resolves the document and stores it locally; the link shows it in the
-side pane of a conversation. Running `open` again updates the open page. An
-agent that prints the link in its reply gives the user a button for it.
+`open` resolves the document, or fetches the served page, and stores it
+locally; the link shows it in the side pane of a conversation. Running `open`
+again updates the open page. The plugin (`v8-sidecar`) brings a skill that
+tells an agent to do this and to reply with the link, which the user clicks.
 
 ## Serve
 
