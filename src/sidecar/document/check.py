@@ -64,335 +64,358 @@ def capture_names(doc: dict) -> set[str]:
     return {pane["file"] for _, pane in walk_panes(doc) if pane["kind"] == "capture"}
 
 
-def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Problem]:
-    """Check what the schema cannot express: anchor layer dependencies, unique
-    ids, links between parts of the document, anchor pane indexes, and
-    capture-backed `verified` claims. Assumes a valid shape."""
-    problems = []
+class _References:
+    """What the reference checks of one document share: the problems found,
+    the ids claimed, and which figures show the output of a command."""
 
-    def error(path, message, hint=""):
-        problems.append(Problem("error", _at(prefix, path), message, hint))
+    def __init__(self, doc: dict, resolved: bool, prefix: str):
+        self.resolved = resolved
+        self.prefix = prefix
+        self.problems: list[Problem] = []
+        # Section and figure ids, with where each was claimed.
+        self.ids: dict[str, str] = {}
+        # Whether the figure with an id has a command-backed capture pane.
+        self.captured: dict[str, bool] = {}
+        self._entries = {} if resolved else doc.get("captures", {})
 
-    anchor = doc.get("anchor") or {}
-    if not resolved and "commit" not in anchor:
-        for layer in ("base", "gerrit"):
-            if layer in anchor:
-                error(f"anchor.{layer}", f"{layer} requires anchor.commit", "set anchor.commit")
+    def error(self, path: str, message: str, hint: str = "") -> None:
+        self.problems.append(Problem("error", _at(self.prefix, path), message, hint))
 
-    ids: dict[str, str] = {}
-    figure_has_capture: dict[str, bool] = {}
-
-    def claim(value, path):
-        if value in RESERVED_IDS:
-            error(path, f"id {value!r} is used by the page itself", "choose another id")
-        elif value in ids:
-            error(path, f"id {value!r} is also used at {ids[value]}", "ids must be unique")
-        else:
-            ids[value] = path
-
-    captures = doc.get("captures", {}) if not resolved else {}
-
-    def has_command_capture(pane: dict) -> bool:
+    def has_command(self, pane: dict) -> bool:
+        """Whether a pane shows the output of a recorded command."""
         if pane["kind"] != "capture":
             return False
-        if resolved:
+        if self.resolved:
             return bool(pane.get("command"))
-        return bool(captures.get(pane["file"], {}).get("command"))
+        return bool(self._entries.get(pane["file"], {}).get("command"))
 
-    for i, section in enumerate(doc["sections"]):
-        claim(section["id"], f"sections[{i}].id")
-    blocks = list(walk_blocks(doc))
-    for path, block in blocks:
-        if block["type"] == "figure":
-            claim(block["id"], f"{path}.id")
-            figure_has_capture[block["id"]] = any(
-                has_command_capture(pane) for pane in block["panes"]
+    def claim(self, value: str, path: str) -> None:
+        if value in RESERVED_IDS:
+            self.error(path, f"id {value!r} is used by the page itself", "choose another id")
+        elif value in self.ids:
+            self.error(
+                path, f"id {value!r} is also used at {self.ids[value]}", "ids must be unique"
             )
+        else:
+            self.ids[value] = path
 
-    def target(value, path) -> bool:
-        if value not in ids:
-            close = difflib.get_close_matches(value, list(ids), n=1)
-            hint = f"did you mean {close[0]!r}?" if close else ""
-            error(path, f"no section or figure with id {value!r}", hint)
-            return False
-        return True
+    def target(self, value: str, path: str) -> bool:
+        """Check a link to a section or figure id."""
+        if value in self.ids:
+            return True
+        close = difflib.get_close_matches(value, list(self.ids), n=1)
+        hint = f"did you mean {close[0]!r}?" if close else ""
+        self.error(path, f"no section or figure with id {value!r}", hint)
+        return False
 
-    if not resolved:
-        entries = doc.get("captures", {})
-        for path, pane in walk_panes(doc):
-            if pane["kind"] == "capture" and pane["file"] not in entries:
-                error(
-                    f"{path}.file",
-                    f"{pane['file']} has no entry in 'captures'",
-                    "record it with `sidecar capture`, or add {} for a file you wrote",
-                )
-        shown = capture_names(doc)
-        for name in entries:
-            if name not in shown:
-                error(f"captures[{name!r}]", "not shown by any pane", "remove it")
-
-    def see_captured(item: dict, path: str) -> bool:
+    def see_captured(self, item: dict, path: str) -> bool:
         """Check an item's `see` link; return whether it names a figure with
-        a capture pane."""
+        a command-backed capture pane."""
         return (
             "see" in item
-            and target(item["see"], path)
-            and figure_has_capture.get(item["see"], False)
+            and self.target(item["see"], path)
+            and self.captured.get(item["see"], False)
         )
 
-    def unverified(path: str) -> None:
-        error(
+    def unverified(self, path: str) -> None:
+        self.error(
             path,
             "verified requires an anchor in a command-backed capture pane, or 'see' naming a figure with one",
             "show the run that backs the claim (with 'command'), or use 'unverified' / 'review'",
         )
 
+
+def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Problem]:
+    """Check what the schema cannot express: anchor layer dependencies, unique
+    ids, links between parts of the document, anchor pane indexes, and
+    capture-backed `verified` claims. Assumes a valid shape."""
+    refs = _References(doc, resolved, prefix)
+    if not resolved:
+        _check_anchor_layers(doc, refs)
+    for i, section in enumerate(doc["sections"]):
+        refs.claim(section["id"], f"sections[{i}].id")
+    blocks = list(walk_blocks(doc))
+    # Links may point forward, so every figure is known before any is checked.
+    for path, block in blocks:
+        if block["type"] == "figure":
+            refs.claim(block["id"], f"{path}.id")
+            refs.captured[block["id"]] = any(refs.has_command(p) for p in block["panes"])
+    if not resolved:
+        _check_capture_entries(doc, refs)
     rows = 0
     for path, block in blocks:
-        if block["type"] == "metrics":
-            for i, item in enumerate(block["items"]):
-                see_path = f"{path}.items[{i}].see"
-                if target(item["see"], see_path) and not figure_has_capture.get(item["see"], False):
-                    error(
-                        see_path,
-                        "metric requires a figure with a command-backed capture pane",
-                        "point 'see' at the figure showing the captured run",
-                    )
-        if block["type"] == "risks":
-            for i, item in enumerate(block["items"]):
-                captured = see_captured(item, f"{path}.items[{i}].see")
-                if item.get("status") == "verified" and not captured:
-                    unverified(f"{path}.items[{i}].status")
-        if block["type"] == "table":
-            ncols = len(block["columns"])
-            if "see" in block:
-                target(block["see"], f"{path}.see")
-            for i, row in enumerate(block["rows"]):
-                if len(row["cells"]) != ncols:
-                    error(
-                        f"{path}.rows[{i}].cells",
-                        f"expected {ncols} cells to match columns, found {len(row['cells'])}",
-                    )
-                if "see" in row:
-                    target(row["see"], f"{path}.rows[{i}].see")
-        if block["type"] != "figure":
-            continue
-        panes = block["panes"]
-        if block.get("compare"):
-            if len(panes) != 2:
-                error(
-                    f"{path}.compare",
-                    f"compare requires 2 panes, found {len(panes)}",
-                    "use two panes to diff before and after, or drop compare",
-                )
-            elif any(p["kind"] == "diagram" for p in panes):
-                error(
-                    f"{path}.compare",
-                    "compare applies only to source or capture panes",
-                    "remove compare or use two code/capture panes",
-                )
-        if len(panes) > max_panes(block):
-            layout = block.get("layout", "columns")
-            error(
-                f"{path}.panes",
-                f"{len(panes)} panes; a {layout} figure takes at most {max_panes(block)}",
-                "split the figure, or set its layout to 'stack'" if layout == "columns" else "",
-            )
-        # Validate diagram panes (either single nodes/edges or stepped frames).
-        # Each entry is either None (non-diagram), a set of node ids (static),
-        # or a list of node-id sets (one per frame).
-        diagram_nodes: list[set[str] | list[set[str]] | None] = []
-        for i, pane in enumerate(panes):
-            if pane["kind"] != "diagram":
-                diagram_nodes.append(None)
-                continue
-            has_nodes = "nodes" in pane
-            has_frames = "frames" in pane
-            if has_nodes == has_frames:
-                error(
-                    f"{path}.panes[{i}]",
-                    "diagram must define either 'nodes' or 'frames'",
-                    "use 'nodes' for a static diagram or 'frames' (2-6) for a stepped diagram",
-                )
-                diagram_nodes.append(set())
-                continue
-            if has_frames and "edges" in pane:
-                error(
-                    f"{path}.panes[{i}].edges",
-                    "top-level 'edges' cannot be combined with 'frames'",
-                    "put 'edges' inside each frame",
-                )
-
-            def check_graph(graph: dict, gpath: str) -> set[str]:
-                seen_nodes: set[str] = set()
-                for j, node in enumerate(graph["nodes"]):
-                    nid = node["id"]
-                    if nid in seen_nodes:
-                        error(f"{gpath}.nodes[{j}].id", f"duplicate node id {nid!r}")
-                    seen_nodes.add(nid)
-                for j, edge in enumerate(graph.get("edges", [])):
-                    for end in ("from", "to"):
-                        if edge[end] not in seen_nodes:
-                            error(f"{gpath}.edges[{j}].{end}", f"unknown node {edge[end]!r}")
-                return seen_nodes
-
-            if has_frames:
-                diagram_nodes.append(
-                    [
-                        check_graph(frame, f"{path}.panes[{i}].frames[{f}]")
-                        for f, frame in enumerate(pane["frames"])
-                    ]
-                )
-            else:
-                diagram_nodes.append(check_graph(pane, f"{path}.panes[{i}]"))
-        # The line numbers each resolved pane shows. A segment's numbered rows
-        # must be exactly its lines, so that the viewer can trust the numbers.
-        shown: list[set[int]] = []
-        if resolved:
-            for i, pane in enumerate(panes):
-                if pane["kind"] == "diagram":
-                    shown.append(set())
-                    continue
-                numbers: set[int] = set()
-                for j, segment in enumerate(pane["segments"]):
-                    rows += len(segment["rows"])
-                    found = [row["n"] for row in segment["rows"] if "n" in row]
-                    # Compared without building the range: `end` is untrusted.
-                    consecutive = all(b == a + 1 for a, b in itertools.pairwise(found))
-                    if not (
-                        found
-                        and consecutive
-                        and found[0] == segment["start"]
-                        and found[-1] == segment["end"]
-                    ):
-                        error(
-                            f"{path}.panes[{i}].segments[{j}]",
-                            "rows do not number the lines from start to end",
-                        )
-                    numbers.update(found)
-                    for row in segment["rows"]:
-                        if "style" in row and not _runs_fit(row["style"], len(row["text"])):
-                            error(
-                                f"{path}.panes[{i}].segments[{j}]",
-                                f"line {row.get('n')}: colored runs overlap or leave the text",
-                            )
-                    if "gap_before" in segment:
-                        gap_path = f"{path}.panes[{i}].segments[{j}].gap_before"
-                        gap_rows = segment["gap_before"]
-                        rows += len(gap_rows)
-                        if j == 0:
-                            error(gap_path, "first segment cannot have gap_before")
-                        else:
-                            gap_start = pane["segments"][j - 1]["end"] + 1
-                            gap_end = segment["start"] - 1
-                            gap_nums = [row["n"] for row in gap_rows if "n" in row]
-                            gap_ok = (
-                                gap_nums
-                                and all(b == a + 1 for a, b in itertools.pairwise(gap_nums))
-                                and gap_nums[0] == gap_start
-                                and gap_nums[-1] == gap_end
-                            )
-                            if not gap_ok:
-                                error(gap_path, "rows do not fill the gap between segments")
-                        for row in gap_rows:
-                            if "style" in row and not _runs_fit(row["style"], len(row["text"])):
-                                error(
-                                    gap_path,
-                                    f"line {row.get('n')}: colored runs overlap or leave the text",
-                                )
-                shown.append(numbers)
-        for i, note in enumerate(block.get("notes", [])):
-            note_anchors = note.get("anchors", [])
-            bad_pane = False
-            has_capture_anchor = False
-            # An anchor without a pane index finds its pane when resolved; the
-            # resolved form is checked again.
-            pane_unknown = any("pane" not in a for a in note_anchors)
-            if note.get("see") == block["id"]:
-                error(
-                    f"{path}.notes[{i}].see",
-                    "names the note's own figure",
-                    "anchor the pane instead",
-                )
-            captured = see_captured(note, f"{path}.notes[{i}].see")
-            for j, note_anchor in enumerate(note_anchors):
-                where = f"{path}.notes[{i}].anchors[{j}]"
-                is_node = "node" in note_anchor
-                has_frame = "frame" in note_anchor
-                if has_frame and not is_node:
-                    error(f"{where}.frame", "frame applies only to diagram node anchors")
-                    continue
-                if resolved:
-                    has_span = "start" in note_anchor and "end" in note_anchor
-                    if is_node == has_span or (
-                        not is_node and ("start" in note_anchor) != ("end" in note_anchor)
-                    ):
-                        error(where, "anchor must specify either 'node' or 'start' and 'end'")
-                        continue
-                else:
-                    has_from = "from" in note_anchor
-                    if is_node and (has_from or "to" in note_anchor):
-                        error(where, "node anchor cannot also set 'from' or 'to'")
-                        continue
-                    if not is_node and not has_from:
-                        error(where, "anchor must specify 'from' or 'node'")
-                        continue
-                if "pane" not in note_anchor:
-                    continue
-                pidx = note_anchor["pane"]
-                if pidx >= len(panes):
-                    error(
-                        f"{where}.pane",
-                        f"no pane {pidx}; the figure has {len(panes)}",
-                    )
-                    bad_pane = True
-                else:
-                    target_pane = panes[pidx]
-                    if is_node:
-                        if target_pane["kind"] != "diagram":
-                            error(f"{where}.node", "node anchors apply only to diagram panes")
-                        else:
-                            dnodes = diagram_nodes[pidx]
-                            if isinstance(dnodes, list):
-                                fidx = note_anchor.get("frame", 0)
-                                if not 0 <= fidx < len(dnodes):
-                                    error(
-                                        f"{where}.frame",
-                                        f"no frame {fidx}; pane {pidx} has {len(dnodes)} frames",
-                                    )
-                                elif note_anchor["node"] not in dnodes[fidx]:
-                                    error(
-                                        f"{where}.node",
-                                        f"unknown node {note_anchor['node']!r} in pane {pidx} frame {fidx}",
-                                    )
-                            elif has_frame:
-                                error(
-                                    f"{where}.frame",
-                                    f"pane {pidx} is not a framed diagram",
-                                )
-                            elif dnodes is not None and note_anchor["node"] not in dnodes:
-                                error(
-                                    f"{where}.node",
-                                    f"unknown node {note_anchor['node']!r} in pane {pidx}",
-                                )
-                    elif target_pane["kind"] == "diagram":
-                        error(where, "line anchors cannot target a diagram pane; use 'node'")
-                    else:
-                        if has_command_capture(target_pane):
-                            has_capture_anchor = True
-                        if resolved and note_anchor["start"] > note_anchor["end"]:
-                            error(where, "start is after end")
-                        elif (
-                            resolved
-                            and not {note_anchor["start"], note_anchor["end"]} <= shown[pidx]
-                        ):
-                            error(where, "the pane does not show these lines")
-            evidence = has_capture_anchor or captured
-            if note.get("status") == "verified" and not (evidence or bad_pane or pane_unknown):
-                unverified(f"{path}.notes[{i}].status")
+        kind = block["type"]
+        if kind == "metrics":
+            _check_metrics(block, path, refs)
+        elif kind == "risks":
+            _check_risks(block, path, refs)
+        elif kind == "table":
+            _check_table(block, path, refs)
+        elif kind == "figure":
+            rows += _check_figure(block, path, refs)
     if rows > MAX_ROWS:
-        error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")
-    return problems
+        refs.error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")
+    return refs.problems
+
+
+def _check_anchor_layers(doc: dict, refs: _References) -> None:
+    anchor = doc.get("anchor") or {}
+    if "commit" in anchor:
+        return
+    for layer in ("base", "gerrit"):
+        if layer in anchor:
+            refs.error(f"anchor.{layer}", f"{layer} requires anchor.commit", "set anchor.commit")
+
+
+def _check_capture_entries(doc: dict, refs: _References) -> None:
+    """Capture panes and the entries of `captures` must name the same files."""
+    entries = doc.get("captures", {})
+    for path, pane in walk_panes(doc):
+        if pane["kind"] == "capture" and pane["file"] not in entries:
+            refs.error(
+                f"{path}.file",
+                f"{pane['file']} has no entry in 'captures'",
+                "record it with `sidecar capture`, or add {} for a file you wrote",
+            )
+    shown = capture_names(doc)
+    for name in entries:
+        if name not in shown:
+            refs.error(f"captures[{name!r}]", "not shown by any pane", "remove it")
+
+
+def _check_metrics(block: dict, path: str, refs: _References) -> None:
+    for i, item in enumerate(block["items"]):
+        see_path = f"{path}.items[{i}].see"
+        if refs.target(item["see"], see_path) and not refs.captured.get(item["see"], False):
+            refs.error(
+                see_path,
+                "metric requires a figure with a command-backed capture pane",
+                "point 'see' at the figure showing the captured run",
+            )
+
+
+def _check_risks(block: dict, path: str, refs: _References) -> None:
+    for i, item in enumerate(block["items"]):
+        captured = refs.see_captured(item, f"{path}.items[{i}].see")
+        if item.get("status") == "verified" and not captured:
+            refs.unverified(f"{path}.items[{i}].status")
+
+
+def _check_table(block: dict, path: str, refs: _References) -> None:
+    ncols = len(block["columns"])
+    if "see" in block:
+        refs.target(block["see"], f"{path}.see")
+    for i, row in enumerate(block["rows"]):
+        if len(row["cells"]) != ncols:
+            refs.error(
+                f"{path}.rows[{i}].cells",
+                f"expected {ncols} cells to match columns, found {len(row['cells'])}",
+            )
+        if "see" in row:
+            refs.target(row["see"], f"{path}.rows[{i}].see")
+
+
+def _check_figure(block: dict, path: str, refs: _References) -> int:
+    """Check a figure's panes and notes. Returns how many code rows it has."""
+    panes = block["panes"]
+    _check_layout(block, path, refs)
+    # Per pane: None for code, the node ids of a diagram, or those of each
+    # of its frames.
+    nodes = [
+        _check_diagram(pane, f"{path}.panes[{i}]", refs) if pane["kind"] == "diagram" else None
+        for i, pane in enumerate(panes)
+    ]
+    # Per pane of a resolved figure: the line numbers it shows.
+    shown: list[set[int]] = []
+    rows = 0
+    if refs.resolved:
+        for i, pane in enumerate(panes):
+            numbers, count = _check_rows(pane, f"{path}.panes[{i}]", refs)
+            shown.append(numbers)
+            rows += count
+    for i, note in enumerate(block.get("notes", [])):
+        _check_note(note, f"{path}.notes[{i}]", block, nodes, shown, refs)
+    return rows
+
+
+def _check_layout(block: dict, path: str, refs: _References) -> None:
+    panes = block["panes"]
+    if block.get("compare"):
+        if len(panes) != 2:
+            refs.error(
+                f"{path}.compare",
+                f"compare requires 2 panes, found {len(panes)}",
+                "use two panes to diff before and after, or drop compare",
+            )
+        elif any(p["kind"] == "diagram" for p in panes):
+            refs.error(
+                f"{path}.compare",
+                "compare applies only to source or capture panes",
+                "remove compare or use two code/capture panes",
+            )
+    if len(panes) > max_panes(block):
+        layout = block.get("layout", "columns")
+        refs.error(
+            f"{path}.panes",
+            f"{len(panes)} panes; a {layout} figure takes at most {max_panes(block)}",
+            "split the figure, or set its layout to 'stack'" if layout == "columns" else "",
+        )
+
+
+def _check_diagram(pane: dict, path: str, refs: _References) -> set[str] | list[set[str]]:
+    """Check a diagram pane, which is one graph or several frames. Returns
+    its node ids, per frame if it has frames."""
+    if ("nodes" in pane) == ("frames" in pane):
+        refs.error(
+            path,
+            "diagram must define either 'nodes' or 'frames'",
+            "use 'nodes' for a static diagram or 'frames' (2-6) for a stepped diagram",
+        )
+        return set()
+    if "frames" not in pane:
+        return _check_graph(pane, path, refs)
+    if "edges" in pane:
+        refs.error(
+            f"{path}.edges",
+            "top-level 'edges' cannot be combined with 'frames'",
+            "put 'edges' inside each frame",
+        )
+    return [
+        _check_graph(frame, f"{path}.frames[{f}]", refs) for f, frame in enumerate(pane["frames"])
+    ]
+
+
+def _check_graph(graph: dict, path: str, refs: _References) -> set[str]:
+    nodes: set[str] = set()
+    for j, node in enumerate(graph["nodes"]):
+        if node["id"] in nodes:
+            refs.error(f"{path}.nodes[{j}].id", f"duplicate node id {node['id']!r}")
+        nodes.add(node["id"])
+    for j, edge in enumerate(graph.get("edges", [])):
+        for end in ("from", "to"):
+            if edge[end] not in nodes:
+                refs.error(f"{path}.edges[{j}].{end}", f"unknown node {edge[end]!r}")
+    return nodes
+
+
+def _numbers(rows: list[dict], first: int, last: int) -> bool:
+    """Whether the numbered rows are exactly the lines `first` to `last`."""
+    found = [row["n"] for row in rows if "n" in row]
+    # Compared without building the range: the bounds are untrusted.
+    return (
+        bool(found)
+        and found[0] == first
+        and found[-1] == last
+        and all(b == a + 1 for a, b in itertools.pairwise(found))
+    )
+
+
+def _check_runs(rows: list[dict], path: str, refs: _References) -> None:
+    for row in rows:
+        if "style" in row and not _runs_fit(row["style"], len(row["text"])):
+            refs.error(path, f"line {row.get('n')}: colored runs overlap or leave the text")
+
+
+def _check_rows(pane: dict, path: str, refs: _References) -> tuple[set[int], int]:
+    """Check the rows of a resolved pane. A segment's numbered rows must be
+    exactly its lines, so that the viewer can trust the numbers. Returns the
+    line numbers the pane shows and how many rows it has."""
+    if pane["kind"] == "diagram":
+        return set(), 0
+    shown: set[int] = set()
+    count = 0
+    segments = pane["segments"]
+    for j, segment in enumerate(segments):
+        where = f"{path}.segments[{j}]"
+        count += len(segment["rows"])
+        if not _numbers(segment["rows"], segment["start"], segment["end"]):
+            refs.error(where, "rows do not number the lines from start to end")
+        shown.update(row["n"] for row in segment["rows"] if "n" in row)
+        _check_runs(segment["rows"], where, refs)
+        if "gap_before" not in segment:
+            continue
+        gap = segment["gap_before"]
+        count += len(gap)
+        if j == 0:
+            refs.error(f"{where}.gap_before", "first segment cannot have gap_before")
+        elif not _numbers(gap, segments[j - 1]["end"] + 1, segment["start"] - 1):
+            refs.error(f"{where}.gap_before", "rows do not fill the gap between segments")
+        _check_runs(gap, f"{where}.gap_before", refs)
+    return shown, count
+
+
+def _check_note(
+    note: dict, path: str, block: dict, nodes: list, shown: list[set[int]], refs: _References
+) -> None:
+    panes = block["panes"]
+    anchors = note.get("anchors", [])
+    if note.get("see") == block["id"]:
+        refs.error(f"{path}.see", "names the note's own figure", "anchor the pane instead")
+    evidence = refs.see_captured(note, f"{path}.see")
+    # A wrong pane index is reported once. An anchor without one finds its
+    # pane when resolved, and the resolved form is checked again.
+    undecided = any("pane" not in anchor for anchor in anchors)
+    for j, anchor in enumerate(anchors):
+        where = f"{path}.anchors[{j}]"
+        if not _check_anchor_fields(anchor, where, refs) or "pane" not in anchor:
+            continue
+        index = anchor["pane"]
+        if index >= len(panes):
+            refs.error(f"{where}.pane", f"no pane {index}; the figure has {len(panes)}")
+            undecided = True
+            continue
+        pane = panes[index]
+        if "node" in anchor:
+            _check_node_anchor(anchor, where, pane, nodes[index], refs)
+        elif pane["kind"] == "diagram":
+            refs.error(where, "line anchors cannot target a diagram pane; use 'node'")
+        else:
+            evidence = evidence or refs.has_command(pane)
+            if refs.resolved and anchor["start"] > anchor["end"]:
+                refs.error(where, "start is after end")
+            elif refs.resolved and not {anchor["start"], anchor["end"]} <= shown[index]:
+                refs.error(where, "the pane does not show these lines")
+    if note.get("status") == "verified" and not (evidence or undecided):
+        refs.unverified(f"{path}.status")
+
+
+def _check_anchor_fields(anchor: dict, where: str, refs: _References) -> bool:
+    """Check that an anchor names either a node or lines. The schema allows
+    the fields of both."""
+    is_node = "node" in anchor
+    if "frame" in anchor and not is_node:
+        refs.error(f"{where}.frame", "frame applies only to diagram node anchors")
+        return False
+    if refs.resolved:
+        has_start, has_end = "start" in anchor, "end" in anchor
+        if is_node == (has_start and has_end) or (not is_node and has_start != has_end):
+            refs.error(where, "anchor must specify either 'node' or 'start' and 'end'")
+            return False
+    elif is_node and ("from" in anchor or "to" in anchor):
+        refs.error(where, "node anchor cannot also set 'from' or 'to'")
+        return False
+    elif not is_node and "from" not in anchor:
+        refs.error(where, "anchor must specify 'from' or 'node'")
+        return False
+    return True
+
+
+def _check_node_anchor(
+    anchor: dict, where: str, pane: dict, nodes: set[str] | list[set[str]] | None, refs: _References
+) -> None:
+    index, node = anchor["pane"], anchor["node"]
+    if pane["kind"] != "diagram":
+        refs.error(f"{where}.node", "node anchors apply only to diagram panes")
+    elif isinstance(nodes, list):
+        frame = anchor.get("frame", 0)
+        if not 0 <= frame < len(nodes):
+            refs.error(f"{where}.frame", f"no frame {frame}; pane {index} has {len(nodes)} frames")
+        elif node not in nodes[frame]:
+            refs.error(f"{where}.node", f"unknown node {node!r} in pane {index} frame {frame}")
+    elif "frame" in anchor:
+        refs.error(f"{where}.frame", f"pane {index} is not a framed diagram")
+    elif node not in nodes:
+        refs.error(f"{where}.node", f"unknown node {node!r} in pane {index}")
 
 
 def _runs_fit(runs: list[dict], length: int) -> bool:

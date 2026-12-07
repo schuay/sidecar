@@ -448,108 +448,37 @@ class _Resolver:
             anchors = []
             for j, spec in enumerate(note.get("anchors", [])):
                 where = f"{path}.notes[{i}].anchors[{j}]"
-                anchor = spec
-                if "node" in spec:
-                    frame_spec = spec.get("frame")
-                    if "pane" not in spec:
-                        if None in panes:
-                            continue
-                        try:
-                            anchor = {
-                                **spec,
-                                "pane": _diagram_pane_of(
-                                    panes, spec["node"], frame_spec, where, fig_id
-                                ),
-                            }
-                        except ResolveError as e:
-                            self.fail(e)
-                            continue
-                    index = anchor["pane"]
-                    if not 0 <= index < len(panes):
-                        self.fail(
-                            ResolveError(
-                                f"no pane {index}",
-                                path=f"{where}.pane",
-                                context=f"#{fig_id}" if fig_id else "",
-                            )
-                        )
-                    elif panes[index] is not None:
-                        target_pane = panes[index]
-                        if target_pane["kind"] != "diagram":
-                            self.fail(
-                                ResolveError(
-                                    "node anchors apply only to diagram panes",
-                                    path=f"{where}.node",
-                                    context=f"#{fig_id}" if fig_id else "",
-                                )
-                            )
-                        elif "frames" in target_pane:
-                            fidx = 0 if frame_spec is None else frame_spec
-                            if not 0 <= fidx < len(target_pane["frames"]):
-                                self.fail(
-                                    ResolveError(
-                                        f"no frame {fidx} in pane {index}",
-                                        path=f"{where}.frame",
-                                        context=f"#{fig_id}" if fig_id else "",
-                                    )
-                                )
-                            elif not any(
-                                n["id"] == anchor["node"]
-                                for n in target_pane["frames"][fidx]["nodes"]
-                            ):
-                                self.fail(
-                                    ResolveError(
-                                        f"unknown node {anchor['node']!r} in pane {index} frame {fidx}",
-                                        path=f"{where}.node",
-                                        context=f"#{fig_id}" if fig_id else "",
-                                    )
-                                )
-                            else:
-                                anchors.append(
-                                    {"pane": index, "frame": fidx, "node": anchor["node"]}
-                                )
-                        elif frame_spec is not None:
-                            self.fail(
-                                ResolveError(
-                                    f"pane {index} is not a framed diagram",
-                                    path=f"{where}.frame",
-                                    context=f"#{fig_id}" if fig_id else "",
-                                )
-                            )
-                        elif not any(n["id"] == anchor["node"] for n in target_pane["nodes"]):
-                            self.fail(
-                                ResolveError(
-                                    f"unknown node {anchor['node']!r} in pane {index}",
-                                    path=f"{where}.node",
-                                    context=f"#{fig_id}" if fig_id else "",
-                                )
-                            )
-                        else:
-                            anchors.append({"pane": index, "node": anchor["node"]})
-                    continue
-                if "pane" not in spec:
+                # The source check has made sure that a pane index is within
+                # the figure and that a node anchor names a node of a diagram.
+                index = spec.get("pane")
+                if index is None:
                     if None in panes:
                         # A pane failed and was reported; the anchor may be in it.
                         continue
                     try:
-                        anchor = {**spec, "pane": _pane_of(panes, spec["from"], where, fig_id)}
+                        if "node" in spec:
+                            index = _diagram_pane_of(
+                                panes, spec["node"], spec.get("frame"), where, fig_id
+                            )
+                        else:
+                            index = _pane_of(panes, spec["from"], where, fig_id)
                     except ResolveError as e:
                         self.fail(e)
                         continue
-                index = anchor["pane"]
-                if not 0 <= index < len(panes):
-                    self.fail(
-                        ResolveError(
-                            f"no pane {index}",
-                            path=f"{where}.pane",
-                            context=f"#{fig_id}" if fig_id else "",
-                        )
+                if panes[index] is None:
+                    continue
+                if "node" in spec:
+                    anchor = {"pane": index, "node": spec["node"]}
+                    if "frames" in panes[index]:
+                        anchor["frame"] = spec.get("frame", 0)
+                    anchors.append(anchor)
+                    continue
+                try:
+                    anchors.append(
+                        self.anchor(panes[index], {**spec, "pane": index}, where, fig_id)
                     )
-                elif panes[index] is not None:
-                    try:
-                        anchors.append(self.anchor(panes[index], anchor, where, fig_id))
-                    except ResolveError as e:
-                        self.fail(e)
+                except ResolveError as e:
+                    self.fail(e)
             notes.append({**note, "anchors": anchors})
         if any(pane is None for pane in panes):
             return None
