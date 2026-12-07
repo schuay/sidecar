@@ -60,6 +60,7 @@
     const dir = VALID_DIRS.has(graph.direction) ? graph.direction : defaultDir;
     const hasGroups = nodes.some(n => n.group);
 
+    if (!dagre) throw new Error('Diagrams need the dagre library, which did not load.');
     const g = new dagre.graphlib.Graph({compound: hasGroups, multigraph: true});
     g.setGraph({
       rankdir: dir,

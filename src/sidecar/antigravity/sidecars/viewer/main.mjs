@@ -6,7 +6,7 @@
 // resolves and fetches nothing itself. `sidecar_sdk` and Node come with the
 // host.
 
-import {readFileSync, readdirSync, statSync} from 'node:fs';
+import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -36,9 +36,18 @@ const HEADERS = {
 
 const app = new SidecarApp();
 
+// An install without vendor.js names, as arguments, where the machine may
+// have the vendored libraries; the first path that exists is served.
+const files = new Map(readdirSync(STATIC).map(name => [name, join(STATIC, name)]));
+if (!files.has('vendor.js')) {
+  const found = process.argv.slice(2).find(file => existsSync(file));
+  if (found) files.set('vendor.js', found);
+  else console.error('[sidecar] no vendored libraries found; diagrams will not render');
+}
+
 // Viewer files are read once, so that a reinstall cannot mix versions.
-for (const name of readdirSync(STATIC)) {
-  const body = readFileSync(join(STATIC, name), 'utf8');
+for (const [name, file] of files) {
+  const body = readFileSync(file, 'utf8');
   const contentType = TYPES[name.split('.').pop()];
   const reply = () => new Response(body, {contentType, headers: HEADERS});
   app.api(name === 'index.html' ? '/' : `/static/${name}`, reply, 'GET');

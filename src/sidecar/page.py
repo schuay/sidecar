@@ -19,8 +19,10 @@ UI_CSS_FILES = (
     "tokens.css",
     "elements/elements.css",
 )
+# Vendored libraries, kept apart from our own scripts so that a page can load
+# them from elsewhere.
+VENDOR_JS_FILES = ("vendor/dagre.min.js",)
 UI_JS_FILES = (
-    "vendor/dagre.min.js",
     "dom.js",
     "highlight.js",
     "elements/chip.js",
@@ -59,8 +61,13 @@ def ui_css() -> str:
     return "\n".join((UI / name).read_text(encoding="utf-8") for name in UI_CSS_FILES)
 
 
-def ui_js() -> str:
-    return "\n".join((UI / name).read_text(encoding="utf-8") for name in UI_JS_FILES)
+def vendor_js() -> str:
+    return "\n".join((UI / name).read_text(encoding="utf-8") for name in VENDOR_JS_FILES)
+
+
+def ui_js(vendor: bool = True) -> str:
+    own = "\n".join((UI / name).read_text(encoding="utf-8") for name in UI_JS_FILES)
+    return f"{vendor_js()}\n{own}" if vendor else own
 
 
 def host_css() -> str:
@@ -120,10 +127,12 @@ def watch_page() -> str:
     )
 
 
-def plugin_files() -> dict[str, str]:
+def plugin_files(vendor: bool = True) -> dict[str, str]:
     """Return the files the Antigravity plugin serves under /static/, by
     name. The page is the watch page inside the host: /preload.js is the
-    host's bridge, and antigravity.js points the live reload at it."""
+    host's bridge, and antigravity.js points the live reload at it. Without
+    `vendor`, vendor.js is left out, for a backend that serves it from
+    elsewhere."""
     names = ("antigravity.css", "antigravity.js", "watch.js")
     index = SHELL.format(
         html_attrs=' data-mode="watch"',
@@ -134,6 +143,7 @@ def plugin_files() -> dict[str, str]:
             '<script src="/preload.js"></script>'
         ),
         scripts=(
+            '<script src="/static/vendor.js"></script>\n'
             '<script src="/static/ui.js"></script>\n'
             '<script src="/static/host.js"></script>\n'
             '<script src="/static/antigravity.js"></script>\n'
@@ -143,7 +153,8 @@ def plugin_files() -> dict[str, str]:
     return {
         "index.html": index,
         "ui.css": ui_css(),
-        "ui.js": ui_js(),
+        "ui.js": ui_js(vendor=False),
+        **({"vendor.js": vendor_js()} if vendor else {}),
         "host.css": host_css(),
         "host.js": host_js(),
         **{name: (HOST / name).read_text(encoding="utf-8") for name in names},

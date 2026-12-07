@@ -44,6 +44,11 @@ async function backend() {
   // Outside the pages folder; "../outside1" would name it.
   fs.writeFileSync(path.join(pages, '..', 'outside1.json'), '{"title": "secret"}');
 
+  // static/ has no vendor.js: the first argument that exists is served.
+  const vendor = path.join(tmp, 'lib.js');
+  fs.writeFileSync(vendor, 'lib;');
+  process.argv.splice(2, Infinity, path.join(tmp, 'missing.js'), vendor);
+
   globalThis.routes = {};
   process.env.HOME = tmp;
   await import(pathToFileURL(path.join(plugin, 'main.mjs')));
@@ -57,6 +62,8 @@ async function backend() {
   assert.doesNotMatch(csp, /frame-ancestors|unsafe/);
   assert.strictEqual(routes['GET /static/ui.css']({}).contentType, 'text/css; charset=utf-8');
   assert.strictEqual(routes['GET /static/ui.js']({}).contentType, 'text/javascript; charset=utf-8');
+
+  assert.strictEqual(routes['GET /static/vendor.js']({}).body, 'lib;');
 
   // Documents are served on POST only, which the SDK authenticates.
   assert.deepStrictEqual(

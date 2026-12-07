@@ -137,17 +137,31 @@ def build(path: Path, output: Path, repo: str | None = None) -> list[Problem]:
     return warnings
 
 
-def install_plugin(directory: Path | None = None) -> Path:
+def install_plugin(directory: Path | None = None, vendor_from: list[str] | None = None) -> Path:
     """Write the Antigravity plugin: its manifests, skill and backend, the
     viewer files the backend serves, and the pages folder it reads. Returns
     the plugin folder. Installing again updates it. The result is the same
-    for every user, so it can also be shared as it is."""
+    for every user, so it can also be shared as it is.
+
+    With `vendor_from`, the vendored libraries are not written. The backend
+    serves them from the first of these paths that exists where it runs, for
+    a place that provides them itself and takes no copies."""
     target = Path(directory) if directory else config.plugin_dir()
     shutil.copytree(PLUGIN, target, dirs_exist_ok=True)
-    static = target / "sidecars" / config.PLUGIN_SIDECAR / "static"
-    static.mkdir(exist_ok=True)
-    for name, body in page.plugin_files().items():
+    sidecar = target / "sidecars" / config.PLUGIN_SIDECAR
+    static = sidecar / "static"
+    if static.exists():
+        shutil.rmtree(static)
+    static.mkdir()
+    for name, body in page.plugin_files(vendor=not vendor_from).items():
         (static / name).write_text(body, encoding="utf-8")
+    if vendor_from:
+        manifest = json.loads((sidecar / "sidecar.json").read_text(encoding="utf-8"))
+        manifest["args"] += vendor_from
+        manifest["sandbox"]["read_only_paths"] += vendor_from
+        (sidecar / "sidecar.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
     config.pages_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
     return target
 

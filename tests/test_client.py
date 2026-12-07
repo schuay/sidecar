@@ -316,6 +316,21 @@ class ClientTest(unittest.TestCase):
         )
         self.assertIn(policy, backend.replace('" +\n      "', ""))
 
+        # The vendored libraries are their own file, so that an install can
+        # leave them out and name where the machine has them instead.
+        self.assertEqual(static["vendor.js"] + "\n" + static["ui.js"], page.ui_js())
+        self.assertIn("Chris Pettitt", static["vendor.js"])
+        elsewhere = ["/opt/lib/dagre.js", "/mnt/lib/dagre.js"]
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            flags = [arg for path in elsewhere for arg in ("--vendor-from", path)]
+            self.assertEqual(run_cli("plugin", "--dir", str(target), *flags)[0], 0)
+        self.assertFalse((sidecar / "static/vendor.js").exists())
+        files = [f for f in target.rglob("*") if f.is_file()]
+        self.assertFalse([f for f in files if "Chris Pettitt" in f.read_text()])
+        manifest = json.loads((sidecar / "sidecar.json").read_text())
+        self.assertEqual(manifest["args"], ["main.mjs", *elsewhere])
+        self.assertEqual(manifest["sandbox"]["read_only_paths"][1:], elsewhere)
+
         doc_id = link.strip().removeprefix("sidecar://v8-sidecar/viewer/?doc=")
         self.assertRegex(doc_id, DOC_ID_RE)
         self.assertEqual([f.name for f in pages.iterdir()], [f"{doc_id}.json"])

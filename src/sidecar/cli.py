@@ -153,7 +153,7 @@ def cmd_build(args) -> int:
 
 
 def cmd_plugin(args) -> int:
-    target = operations.install_plugin(args.dir)
+    target = operations.install_plugin(args.dir, args.vendor_from)
     print(f"installed {target}")
     print(f"enable or restart the {config.PLUGIN_NAME} plugin in Antigravity")
     return 0
@@ -516,6 +516,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("plugin", help="install or update the Antigravity plugin that shows pages")
     p.add_argument("--dir", type=Path, help="plugin folder (default: Antigravity's)")
+    p.add_argument(
+        "--vendor-from",
+        action="append",
+        metavar="PATH",
+        help="do not bundle vendored libraries (dagre); the plugin reads them from PATH "
+        "where it runs. Repeat to give alternatives.",
+    )
     p.set_defaults(run=cmd_plugin)
 
     p = sub.add_parser(
