@@ -13,6 +13,18 @@ The plugin carries the command. This file is at
 `sh PLUGIN/bin/sidecar`, with the real folder in place of `PLUGIN`. It needs
 `python3`, version 3.11 or newer. Below, `sidecar` means that command.
 
+## Network access
+
+These commands make HTTPS requests to the sidecar server: `sidecar open` with
+a link, `push`, `list`, `pull` and `unpublish`. Run them with network access
+from the start. `sidecar open` with a local document and `sidecar profile`
+need none.
+
+Showing a link needs no token and no special headers. If `sidecar open LINK`
+fails with `403 Forbidden`, a timeout or a connection error, the request was
+most likely blocked on this machine: run it again with network access before
+looking for another cause. A link that does not exist fails with `404`.
+
 ## Sidecar links
 
 A sidecar link is the address of a published walkthrough: `https://HOST/SLUG`,
