@@ -21,7 +21,7 @@ LOCAL_DEFAULT_TTL_SECONDS = 24 * 3600
 DEFAULT_SWEEP_INTERVAL_SECONDS = 60.0
 CONFIG_FILENAME = "sidecar.toml"
 PROFILE_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
-PLUGIN_NAME = "walkthrough"
+PLUGIN_NAME = "v8-sidecar"
 PLUGIN_SIDECAR = "viewer"
 
 
@@ -37,15 +37,13 @@ class ClientConfig:
     servers: dict[str, ServerProfile] = field(default_factory=dict)
 
 
-def _user_data() -> Path:
-    xdg = os.environ.get("XDG_DATA_HOME")
-    return (Path(xdg) if xdg else Path.home() / ".local" / "share") / "sidecar"
-
-
 def pages_dir() -> Path:
     """Return the folder `sidecar open` writes resolved documents to and the
-    Antigravity plugin serves them from."""
-    return _user_data() / "pages"
+    Antigravity plugin serves them from. It does not move with
+    `$XDG_DATA_HOME`: the plugin is the same files for every user, and its
+    backend and manifest can name a folder only relative to the home
+    directory."""
+    return Path.home() / ".local" / "share" / "sidecar" / "pages"
 
 
 def plugin_dir() -> Path:
@@ -61,7 +59,9 @@ def data_dir(local: bool = False) -> Path:
         return Path(env)
     if not local:
         return Path("data")
-    return _user_data() / "local"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "sidecar" / "local"
 
 
 def config_path() -> Path:

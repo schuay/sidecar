@@ -280,10 +280,11 @@ class ClientTest(unittest.TestCase):
         self.assertFalse((self.root / "broken/out.html").exists())
 
     def test_plugin_install_and_open(self):
-        data, target = self.root / "xdg", self.root / "plugins/walkthrough"
-        pages, sidecar = data / "sidecar/pages", target / "sidecars/viewer"
+        home, target = self.root / "home", self.root / "plugins/v8-sidecar"
+        pages, sidecar = home / ".local/share/sidecar/pages", target / "sidecars/viewer"
         path = write(self.root / "open", document(self.commits["change"], self.repo))
-        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(data)}):
+        with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_DATA_HOME": "/nonexistent"}):
+            self.assertEqual(config.pages_dir(), pages)
             status, out, err = run_cli("plugin", "--dir", str(target))
             self.assertEqual(status, 0, err)
             self.assertIn(str(target), out)
@@ -291,22 +292,31 @@ class ClientTest(unittest.TestCase):
             self.assertEqual(status, 0, err)
             self.assertEqual(run_cli("open", str(path))[1], link)
 
-        self.assertEqual(json.loads((target / "plugin.json").read_text())["name"], "walkthrough")
-        manifest = json.loads((sidecar / "sidecar.json").read_text())
-        self.assertEqual(manifest["args"], ["main.mjs", str(pages)])
-        self.assertEqual(manifest["sandbox"], {"read_only_paths": [str(pages)]})
+        self.assertEqual(json.loads((target / "plugin.json").read_text())["name"], "v8-sidecar")
+        self.assertTrue((target / "skills/show-walkthrough/SKILL.md").is_file())
         static = {f.name: f.read_text() for f in (sidecar / "static").iterdir()}
         self.assertEqual(static, page.plugin_files())
         served = set(re.findall(r'(?:src|href)="/static/([^"]+)"', static["index.html"]))
         self.assertEqual(served | {"index.html"}, set(static))
+
+        # The installed files name no user: the manifest and the backend
+        # repeat the pages folder relative to the home directory.
+        installed = [f for f in target.rglob("*") if f.is_file()]
+        self.assertFalse([f for f in installed if str(self.root) in f.read_text()])
+        manifest = json.loads((sidecar / "sidecar.json").read_text())
+        self.assertEqual(manifest["args"], ["main.mjs"])
+        below_home = pages.relative_to(home)
+        self.assertEqual(manifest["sandbox"], {"read_only_paths": [f"${{HOME}}/{below_home}"]})
+        backend = (sidecar / "main.mjs").read_text()
+        self.assertIn("homedir(), " + ", ".join(f"'{part}'" for part in below_home.parts), backend)
+        self.assertIn(f"/{DOC_ID_RE.pattern}/", backend)
         # The page is framed by the host; otherwise the server's policy holds.
         policy = SECURITY_HEADERS["Content-Security-Policy"].removesuffix(
             "; frame-ancestors 'none'"
         )
-        backend = (sidecar / "main.mjs").read_text()
         self.assertIn(policy, backend.replace('" +\n      "', ""))
 
-        doc_id = link.strip().removeprefix("sidecar://walkthrough/viewer/?doc=")
+        doc_id = link.strip().removeprefix("sidecar://v8-sidecar/viewer/?doc=")
         self.assertRegex(doc_id, DOC_ID_RE)
         self.assertEqual([f.name for f in pages.iterdir()], [f"{doc_id}.json"])
         self.assertEqual(
@@ -318,10 +328,10 @@ class ClientTest(unittest.TestCase):
         doc = document(self.commits["change"], self.repo)
         doc["sections"][0]["blocks"][0]["panes"][0]["ranges"][0][0] = "int z()"
         path = write(self.root / "open-broken", doc)
-        data = self.root / "xdg-broken"
-        with mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(data)}):
+        home = self.root / "home-broken"
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
             self.assertEqual(run_cli("open", str(path))[0], 1)
-        self.assertFalse(data.exists())
+        self.assertFalse(home.exists())
 
     def test_pane_command(self):
         path = write(self.root / "pane", document(self.commits["change"], self.repo))
@@ -527,6 +537,63 @@ class PushTest(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.tmp.cleanup()
+
+    def test_open_a_served_page(self):
+        path = write(self.root / "doc", document(self.commits["change"], self.repo))
+        meta, _ = operations.push(path, self.url, self.token)
+        address = f"{self.url}/{meta['slug']}"
+        home = self.root / "home"
+        pages = home / ".local/share/sidecar/pages"
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            status, link, err = run_cli("open", address)
+            self.assertEqual(status, 0, err)
+            # A note's anchor names the same page.
+            self.assertEqual(run_cli("open", f"{address}#fig-a.1")[1], link)
+            self.assertNotEqual(run_cli("open", f"{address}?rev=1")[1], link)
+            self.assertEqual(len(list(pages.iterdir())), 2)
+            # Only a page address is fetched, and only an existing one stored.
+            for bad in (f"{self.url}/api/docs", f"{self.url}/", f"{self.url}/{'x' * 12}"):
+                self.assertEqual(run_cli("open", bad)[0], 1, bad)
+            self.assertEqual(len(list(pages.iterdir())), 2)
+
+        doc_id = link.strip().removeprefix("sidecar://v8-sidecar/viewer/?doc=")
+        self.assertRegex(doc_id, DOC_ID_RE)
+        stored = json.loads((pages / f"{doc_id}.json").read_text())
+        self.assertEqual(stored, self.store.get(meta["id"])["resolved"])
+        # The slug is the page's only protection; nothing on disk repeats it.
+        self.assertNotIn(meta["slug"], link)
+        self.assertFalse([f for f in pages.iterdir() if meta["slug"] in f.name])
+
+    def test_open_refuses_an_unusable_served_page(self):
+        replies = iter(
+            [
+                {"resolved": {"version": 1, "title": "T", "sections": "none"}},
+                {"resolved": "text"},
+                ["resolved"],
+            ]
+        )
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(next(replies)).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        home = self.root / "home-unusable"
+        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+            for _ in range(3):
+                status, out, err = run_cli("open", f"http://127.0.0.1:{server.server_port}/abc")
+                self.assertEqual((status, out), (1, ""), err)
+        self.assertFalse(home.exists())
 
     def test_push_pull_round_trip(self):
         (self.root / "doc/captures").mkdir(parents=True)

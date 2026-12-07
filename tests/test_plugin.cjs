@@ -28,10 +28,12 @@ export class SidecarApp {
 async function backend() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sidecar-plugin-'));
   const plugin = path.join(tmp, 'plugin');
-  const pages = path.join(tmp, 'pages');
+  // The pages folder is fixed under the home directory.
+  const pages = path.join(tmp, '.local', 'share', 'sidecar', 'pages');
   const sdk = path.join(plugin, 'node_modules', 'sidecar_sdk');
   for (const dir of [path.join(plugin, 'static'), pages, sdk]) fs.mkdirSync(dir, {recursive: true});
-  fs.copyFileSync(path.join(SRC, 'antigravity', 'main.mjs'), path.join(plugin, 'main.mjs'));
+  fs.copyFileSync(path.join(SRC, 'antigravity', 'sidecars', 'viewer', 'main.mjs'),
+      path.join(plugin, 'main.mjs'));
   fs.writeFileSync(path.join(sdk, 'package.json'), '{"type": "module", "main": "index.mjs"}');
   fs.writeFileSync(path.join(sdk, 'index.mjs'), SDK);
   fs.writeFileSync(path.join(plugin, 'static', 'index.html'), '<!doctype html>');
@@ -40,10 +42,10 @@ async function backend() {
   const page = path.join(pages, 'abcdef0123456789.json');
   fs.writeFileSync(page, '{"title": "T"}');
   // Outside the pages folder; "../outside1" would name it.
-  fs.writeFileSync(path.join(tmp, 'outside1.json'), '{"title": "secret"}');
+  fs.writeFileSync(path.join(pages, '..', 'outside1.json'), '{"title": "secret"}');
 
   globalThis.routes = {};
-  process.argv[2] = pages;
+  process.env.HOME = tmp;
   await import(pathToFileURL(path.join(plugin, 'main.mjs')));
   const routes = globalThis.routes;
 

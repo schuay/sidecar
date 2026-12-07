@@ -22,7 +22,7 @@ from . import client, config, page
 from .client import ClientError
 from .document import capture as capture_
 from .document import compose, scaffold, text
-from .document.check import BUDGETS, check_repo, check_source, check_stored
+from .document.check import BUDGETS, check_repo, check_shape, check_source, check_stored
 from .document.resolve import (
     ResolveError,
     SourceContext,
@@ -138,33 +138,40 @@ def build(path: Path, output: Path, repo: str | None = None) -> list[Problem]:
 
 
 def install_plugin(directory: Path | None = None) -> Path:
-    """Write the Antigravity plugin: its manifests and backend, the viewer
-    files it serves, and the pages folder it reads. Returns the plugin
-    folder. Installing again updates it."""
+    """Write the Antigravity plugin: its manifests, skill and backend, the
+    viewer files the backend serves, and the pages folder it reads. Returns
+    the plugin folder. Installing again updates it. The result is the same
+    for every user, so it can also be shared as it is."""
     target = Path(directory) if directory else config.plugin_dir()
-    sidecar = target / "sidecars" / config.PLUGIN_SIDECAR
-    pages = config.pages_dir()
-    (sidecar / "static").mkdir(parents=True, exist_ok=True)
-    pages.mkdir(parents=True, exist_ok=True, mode=0o700)
-    shutil.copyfile(PLUGIN / "plugin.json", target / "plugin.json")
-    shutil.copyfile(PLUGIN / "main.mjs", sidecar / "main.mjs")
-    # The backend learns the pages folder here, and a sandboxed one may read
-    # nothing else outside the plugin.
-    manifest = json.loads((PLUGIN / "sidecar.json").read_text(encoding="utf-8"))
-    manifest["args"].append(str(pages))
-    manifest["sandbox"] = {"read_only_paths": [str(pages)]}
-    (sidecar / "sidecar.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    shutil.copytree(PLUGIN, target, dirs_exist_ok=True)
+    static = target / "sidecars" / config.PLUGIN_SIDECAR / "static"
+    static.mkdir(exist_ok=True)
     for name, body in page.plugin_files().items():
-        (sidecar / "static" / name).write_text(body, encoding="utf-8")
+        (static / name).write_text(body, encoding="utf-8")
+    config.pages_dir().mkdir(parents=True, exist_ok=True, mode=0o700)
     return target
 
 
-def open_page(path: Path, repo: str | None = None) -> tuple[str, list[Problem]]:
-    """Resolve a document into the pages folder. Returns the link that opens
-    it in the Antigravity plugin, and warnings. The link depends only on
-    where the document is, so opening it again updates the open page."""
-    _, _, resolved, warnings = prepare(path, repo)
-    doc_id = hashlib.sha256(str(Path(path).resolve()).encode()).hexdigest()[:16]
+def open_page(target: str | Path, repo: str | None = None) -> tuple[str, list[Problem]]:
+    """Store a walkthrough in the pages folder: a document is resolved here,
+    the address of a served page is fetched. Returns the link that opens it
+    in the Antigravity plugin, and warnings. The link depends only on where
+    the walkthrough is, so opening it again updates the open page."""
+    if str(target).startswith(("http://", "https://")):
+        # A fragment only selects a note on the page.
+        key = str(target).split("#")[0]
+        resolved, warnings = client.get_page(key), []
+        # The page lands on this machine, so the server is not relied on.
+        problems = check_shape(RESOLVED, resolved, resolved=True)
+        if problems:
+            raise ClientError(
+                "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))
+            )
+    else:
+        key = str(Path(target).resolve())
+        _, _, resolved, warnings = prepare(Path(target), repo)
+    # A hash, so that the name of a fetched page does not give away its address.
+    doc_id = hashlib.sha256(key.encode()).hexdigest()[:16]
     pages = config.pages_dir()
     pages.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Replaced in one step: the plugin may read at any time.

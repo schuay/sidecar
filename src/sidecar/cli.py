@@ -155,7 +155,7 @@ def cmd_build(args) -> int:
 def cmd_plugin(args) -> int:
     target = operations.install_plugin(args.dir)
     print(f"installed {target}")
-    print("enable or restart the walkthrough plugin in Antigravity")
+    print(f"enable or restart the {config.PLUGIN_NAME} plugin in Antigravity")
     return 0
 
 
@@ -519,9 +519,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=cmd_plugin)
 
     p = sub.add_parser(
-        "open", help="resolve for the Antigravity plugin and print the link that opens the page"
+        "open", help="prepare for the Antigravity plugin and print the link that opens the page"
     )
-    document(p)
+    p.add_argument("document", help="the walkthrough.json, or the address of a served page")
     repo(p)
     p.set_defaults(run=cmd_open)
 

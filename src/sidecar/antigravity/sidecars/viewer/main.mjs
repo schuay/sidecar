@@ -2,17 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 // Backend of the Antigravity plugin. Serves the viewer from static/ and the
-// resolved documents that `sidecar open` wrote to the folder named by the
-// first argument. It resolves nothing itself. `sidecar_sdk` and Node come
-// with the host.
+// resolved documents that `sidecar open` wrote to the pages folder. It
+// resolves and fetches nothing itself. `sidecar_sdk` and Node come with the
+// host.
 
 import {readFileSync, readdirSync, statSync} from 'node:fs';
+import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Response, SidecarApp} from 'sidecar_sdk';
 
 const STATIC = fileURLToPath(new URL('static/', import.meta.url));
-const PAGES = process.argv[2];
+// pages_dir() in config.py.
+const PAGES = join(homedir(), '.local', 'share', 'sidecar', 'pages');
 // DOC_ID_RE in document/schema.py. Nothing else may reach a file name.
 const DOC_ID = /^[a-z0-9]{8,24}$/;
 const TYPES = {
@@ -53,7 +55,7 @@ function page({doc}, withDocument) {
     if (withDocument) reply.resolved = JSON.parse(readFileSync(file, 'utf8'));
     return reply;
   } catch {
-    throw new Error('No such walkthrough. Run `sidecar open` on its document.');
+    throw new Error('No such walkthrough. Run `sidecar open` on its document or address.');
   }
 }
 

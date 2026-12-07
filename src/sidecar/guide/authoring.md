@@ -48,7 +48,8 @@ push with `--id <id>`. For local editing with instant reload, run
 Inside Antigravity, with the plugin installed (`sidecar plugin`),
 `sidecar open DIR/walkthrough.json` prints a `sidecar://` link that shows the
 walkthrough beside the conversation; give the reader that link. Run `open`
-again after an edit to update the open page.
+again after an edit to update the open page. `sidecar open` also takes the
+address of a published page.
 
 The token that first pushes a document owns it. Others can read and pull it,
 but not push to it or delete it.

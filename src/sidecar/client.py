@@ -7,13 +7,16 @@ caller."""
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from .errors import CheckFailed, Problem, SidecarError
 
 TIMEOUT_SECONDS = 60
+# The path of a page on the server: a slug.
+PAGE_PATH_RE = re.compile(r"^/[a-z]+$")
 # Plain http is accepted only where the token cannot leave the machine.
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
@@ -38,19 +41,18 @@ def _opener(scheme: str) -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(_NoRedirect)
 
 
-def _request(method: str, url: str, token: str, body: bytes | None = None) -> dict:
+def _request(method: str, url: str, token: str | None, body: bytes | None = None) -> dict:
     parts = urlsplit(url)
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
-        raise ClientError(
-            f"refusing to send the token to {parts.hostname} over plain http", "use https"
-        )
+        raise ClientError(f"refusing to talk to {parts.hostname} over plain http", "use https")
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ClientError(f"bad server URL: {url}")
     request = urllib.request.Request(
         url,
         data=body,
         method=method,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        headers={"Content-Type": "application/json"}
+        | ({"Authorization": f"Bearer {token}"} if token else {}),
     )
     try:
         with _opener(parts.scheme).open(request, timeout=TIMEOUT_SECONDS) as response:
@@ -120,6 +122,19 @@ def put(server: str, token: str, doc_id: str, payload: dict) -> dict:
 def get(server: str, token: str, doc_id: str, rev: int | None = None) -> dict:
     query = f"?rev={rev}" if rev is not None else ""
     return _request("GET", _url(server, f"/{doc_id}{query}"), token)
+
+
+def get_page(address: str) -> dict:
+    """Fetch the resolved document that the page at `address` shows. A page
+    is public to whoever knows its address, so no token is sent."""
+    try:
+        parts = urlsplit(address)
+    except ValueError:
+        parts = None
+    if parts is None or not PAGE_PATH_RE.match(parts.path):
+        raise ClientError("not a page address", "expected https://HOST/SLUG")
+    url = urlunsplit((parts.scheme, parts.netloc, f"{parts.path}.json", parts.query, ""))
+    return _expect(_request("GET", url, None), {"resolved": dict}, "open")["resolved"]
 
 
 def list_docs(server: str, token: str) -> list[dict]:

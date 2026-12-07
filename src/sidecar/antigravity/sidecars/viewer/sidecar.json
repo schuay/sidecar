@@ -1,6 +1,8 @@
 {
   "command": "node",
-  "args": ["main.mjs"],
+  "args": [
+    "main.mjs"
+  ],
   "restart_policy": "always",
   "display_name": "Walkthrough",
   "description": "Shows a walkthrough that `sidecar open` prepared.",
@@ -13,6 +15,11 @@
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
         "title": "Walkthrough"
       }
+    ]
+  },
+  "sandbox": {
+    "read_only_paths": [
+      "${HOME}/.local/share/sidecar/pages"
     ]
   }
 }
