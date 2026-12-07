@@ -29,8 +29,10 @@ Do not guess field names or syntax.
 
 ## 3. Choose the right UI elements (plan before writing JSON)
 
-Before drafting `walkthrough.json`, decide deliberately which visual primitives
-add clarity for this specific walkthrough — and **skip the ones that do not**:
+Before drafting `walkthrough.json`, ask what concrete artifact makes this change
+click fastest (before/after asm or IR, a minimal example, a state mutation, or a
+direct diff) and shape the page around it. Treat the list below as a toolbox,
+not a checklist — **skip every primitive that does not earn its space**:
 
 - **`metrics` strip** (top of *Start here* or *Result*): Use whenever you have
   2–6 headline numbers (benchmark deltas, code size, instruction counts) that
@@ -81,14 +83,21 @@ add clarity for this specific walkthrough — and **skip the ones that do not**:
   multiple `[start, end]` ranges instead of dumping huge blocks; gaps <=40 lines
   automatically become expandable `▾ N lines` buttons in the viewer.
 - **Change Map (`files`), `risks`, and `skim`**: Give every changed file a `role`
-  and crisp one-line `note`. Order `risks` most severe first, each pointing `see`
-  to concrete evidence. Move mechanical/boilerplate files into `skim`.
+  and crisp one-line `note`. Omit `parts` or `risks` when they add no clarity;
+  keep each `risks` item a terse pointer (`see`) rather than re-arguing figure
+  notes. Move mechanical/boilerplate files into `skim`.
 
 ## 4. Author cleanly & verify as a reader
 
-- **Pacing**: Answer *why it matters* -> *tiny runnable example* -> *before* ->
-  *one concept per figure* -> *after & measurements* -> *where to spend
-  attention*.
+- **Structure**: Fit the arc to the change rather than forcing a fixed recipe.
+  Lead with the concrete effect (e.g. before vs after asm/IR, a minimal repro,
+  or changed behavior) before explaining how the code produces it; when commands
+  cannot be run, small `{}` illustrative snippets in `captures/` (with `lang`
+  and `unverified` notes) still beat abstract prose.
+- **Say each thing once**: Let figures and anchored notes carry explanations.
+  Skip `prose` blocks that only preview or narrate the figure below them, and do
+  not repeat the same claim across `lede`, `parts`, `prose`, `notes`, and
+  `risks`. Let length follow complexity and scope, not padding.
 - **Honesty**: Mark `status: "verified"` *only* when backed by a command-backed
   capture (not `{}`). Use `unverified` for reading-only inferences and `review`
   where human judgement is needed.
@@ -99,6 +108,7 @@ add clarity for this specific walkthrough — and **skip the ones that do not**:
      and address every warning (unused `lang`, noisy `compare`, tall `TB`
      diagrams, markdown in captions, ambiguous landmarks, length budgets).
   2. Read `sidecar show DIR/walkthrough.json --outline` and `--summary` as a
-     first-time reader. Cut filler; split any figure trying to explain two ideas.
+     first-time reader. Cut duplicated claims and figure-narrating prose; split
+     any figure trying to explain two ideas.
   3. Publish with `sidecar push` (or `--id <id>` when updating an existing page
      so the URL stays stable and the revision switcher tracks history).
