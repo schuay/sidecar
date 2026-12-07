@@ -218,13 +218,12 @@ def _ambiguous(landmark: str, found) -> tuple[str, str]:
 
 
 class _Resolver:
-    """Resolves one document. With `collect`, errors are recorded and the
-    walk goes on; otherwise the first error is raised."""
+    """Resolves one document. Errors are recorded and the walk goes on, so
+    that one run reports every reference that does not resolve."""
 
-    def __init__(self, ctx: SourceContext, base: Path, collect: bool):
+    def __init__(self, ctx: SourceContext, base: Path):
         self.ctx = ctx
         self.base = base
-        self.collect = collect
         self.problems: list[Problem] = []
         self.captures: dict = {}
         # Command-backed capture text shown by each resolved figure id, used to
@@ -233,13 +232,10 @@ class _Resolver:
         self._pending_metrics: list[tuple[str, dict]] = []
 
     def fail(self, error: ResolveError) -> None:
-        if not self.collect:
-            raise error
         self.problems.append(error.problem())
 
     def warn(self, path: str, message: str, hint: str = "", context: str = "") -> None:
-        if self.collect:
-            self.problems.append(Problem("warning", path, message, hint, context))
+        self.problems.append(Problem("warning", path, message, hint, context))
 
     def locate(
         self,
@@ -576,21 +572,12 @@ class _Resolver:
         return result
 
 
-def _context(doc: dict, base: Path, repo: str | None) -> SourceContext:
-    return SourceContext(doc.get("anchor", {}), base, repo)
-
-
-def resolve(doc: dict, base: Path, repo: str | None = None) -> dict:
-    """Resolve a document that has passed the source check. Raises
-    ResolveError at the first reference that does not resolve."""
-    return _Resolver(_context(doc, base, repo), base, collect=False).document(doc)
-
-
 def diagnose(doc: dict, base: Path, repo: str | None = None) -> tuple[dict | None, list[Problem]]:
-    """Resolve like `resolve`, but report every problem instead of stopping
-    at the first. The resolved document is None if there were errors."""
+    """Resolve a document that has passed the source check. Returns the
+    resolved document, which is None if there were errors, and every
+    problem found."""
     try:
-        resolver = _Resolver(_context(doc, base, repo), base, collect=True)
+        resolver = _Resolver(SourceContext(doc.get("anchor", {}), base, repo), base)
     except ResolveError as e:
         return None, [e.problem()]
     resolved = resolver.document(doc)

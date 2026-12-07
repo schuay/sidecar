@@ -16,10 +16,18 @@ from helpers import document, make_repo
 
 from sidecar.document import ansi, compose, landmarks, schema, text
 from sidecar.document.check import check_shape, check_source, errors
-from sidecar.document.resolve import resolve
+from sidecar.document.resolve import diagnose
 from sidecar.document.schema import BUDGETS, RESOLVED, SOURCE, json_schema, validate
 from sidecar.errors import ResolveError, SidecarError
 from sidecar.operations import check_repo
+
+
+def resolve(doc, base, repo=None):
+    """Resolve a document that is expected to resolve; raise its first error."""
+    resolved, problems = diagnose(doc, base, repo)
+    for problem in errors(problems):
+        raise ResolveError(problem.message, problem.hint, problem.path)
+    return resolved
 
 
 def problems_at(problems, severity="error"):
