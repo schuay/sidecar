@@ -867,7 +867,7 @@ class ServerTest(unittest.TestCase):
             self.assertNotIn(b"<", body)
 
     def test_host_check(self):
-        server = self.start(hostname="Sidecar.test")
+        server = self.start(hostnames=["Sidecar.test", "Alt.test"])
         created = json.loads(self.create()[1])
         slug, doc_id = created["slug"], created["id"]
 
@@ -876,6 +876,8 @@ class ServerTest(unittest.TestCase):
 
         self.assertEqual(status("GET", f"/{slug}", "sidecar.test"), 200)
         self.assertEqual(status("GET", f"/{slug}", "SIDECAR.TEST"), 200)
+        self.assertEqual(status("GET", f"/{slug}", "alt.test"), 200)
+        self.assertEqual(status("GET", "/api/docs", "alt.test", self.read), 200)
         self.assertEqual(status("GET", f"/{slug}", "evil.example"), 421)
         self.assertEqual(status("GET", "/api/docs", "evil.example", self.read), 421)
         self.assertEqual(status("POST", "/api/docs", "evil.example", self.write), 421)
@@ -893,7 +895,7 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(all("url" not in doc for doc in local_listed))
 
         for hsts, scheme in ((True, "https"), (False, "http")):
-            server = self.start(hostname="Sidecar.test", hsts=hsts)
+            server = self.start(hostnames=["Sidecar.test", "alt.test"], hsts=hsts)
             headers = {"Host": "sidecar.test"}
             res, body = self.request(
                 "POST", "/api/docs", payload(), self.write, headers=headers, server=server
@@ -916,6 +918,14 @@ class ServerTest(unittest.TestCase):
 
             res, body = self.request(
                 "GET", "/api/docs", token=self.read, headers=headers, server=server
+            )
+            self.assertEqual(res.status, 200)
+            by_id = {d["id"]: d for d in json.loads(body)["docs"]}
+            self.assertEqual(by_id[created["id"]]["url"], expected)
+
+            # A request on another accepted name still gets the canonical URL.
+            res, body = self.request(
+                "GET", "/api/docs", token=self.read, headers={"Host": "alt.test"}, server=server
             )
             self.assertEqual(res.status, 200)
             by_id = {d["id"]: d for d in json.loads(body)["docs"]}

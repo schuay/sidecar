@@ -20,6 +20,7 @@ import json
 import re
 import sys
 import threading
+from collections.abc import Sequence
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -66,8 +67,9 @@ class Handler(BaseHTTPRequestHandler):
     timeout = SOCKET_TIMEOUT_SECONDS
 
     store: Store
-    # When set, requests for any other Host are refused.
-    hostname: str | None
+    # Lowercased accepted Host names; the first is canonical. When empty,
+    # any Host is accepted and no page URLs are returned.
+    hostnames: tuple[str, ...]
     # Whether to tell browsers to insist on https for this host.
     hsts: bool
     # Whether the current request has a body that has not been read.
@@ -154,16 +156,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def host_allowed(self) -> bool:
         # Host names are case-insensitive, and browsers send them lowercased.
-        return (
-            self.hostname is None or self.headers.get("Host", "").lower() == self.hostname.lower()
-        )
+        return not self.hostnames or self.headers.get("Host", "").lower() in self.hostnames
 
     def public_url(self, slug: str) -> str | None:
         """Canonical page URL when `--hostname` is set, else None."""
-        if not self.hostname:
+        if not self.hostnames:
             return None
         scheme = "https" if self.hsts else "http"
-        return f"{scheme}://{self.hostname.lower()}/{slug}"
+        return f"{scheme}://{self.hostnames[0]}/{slug}"
 
     def _doc_reply(self, meta: dict) -> dict:
         reply = {**meta, "path": f"/{meta['slug']}"}
@@ -291,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if path == "/api/docs":
             docs = self.store.list()
-            if self.hostname:
+            if self.hostnames:
                 docs = [{**doc, "url": self.public_url(doc["slug"])} for doc in docs]
             return self.reply_json(HTTPStatus.OK, {"docs": docs})
         target = self.doc_id()
@@ -403,7 +403,7 @@ def make_server(
     store: Store,
     host: str,
     port: int,
-    hostname: str | None = None,
+    hostnames: Sequence[str] = (),
     hsts: bool = True,
     sweep_interval: float = DEFAULT_SWEEP_INTERVAL_SECONDS,
 ) -> SidecarServer:
@@ -412,7 +412,7 @@ def make_server(
         (Handler,),
         {
             "store": store,
-            "hostname": hostname,
+            "hostnames": tuple(name.lower() for name in hostnames),
             "hsts": hsts,
         },
     )

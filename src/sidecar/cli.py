@@ -280,7 +280,7 @@ def cmd_serve(args) -> int:
         store,
         host,
         args.port,
-        hostname=args.hostname,
+        hostnames=[name.strip() for name in (args.hostname or "").split(",") if name.strip()],
         hsts=hsts,
         sweep_interval=args.sweep_interval,
     )
@@ -599,7 +599,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--hostname",
         default=os.environ.get("SIDECAR_HOSTNAME"),
-        help="refuse requests for any other Host and set canonical page URLs (default: $SIDECAR_HOSTNAME, else no check)",
+        help="comma-separated Host names to accept; the first sets canonical page URLs (default: $SIDECAR_HOSTNAME, else no check)",
     )
     p.add_argument(
         "--no-hsts", action="store_true", help="omit Strict-Transport-Security (plain http testing)"

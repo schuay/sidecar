@@ -39,9 +39,10 @@ State lives in `--data` (default `$SIDECAR_DATA`, else `./data`). With
 `--data` is refused, since clients look for `local.token` there. `token`, `gc`,
 and `admin` commands take the same options, edit files there and take effect on
 a running server. `--hostname` (or
-`$SIDECAR_HOSTNAME`) refuses requests for any other host name and sets the
-canonical `url` returned by `/api/docs` (`https://`, or `http://` with
-`--no-hsts`). Over plain http, add `--no-hsts`.
+`$SIDECAR_HOSTNAME`) takes a comma-separated list of host names, refuses
+requests for any other, and sets the canonical `url` returned by `/api/docs`
+from the first (`https://`, or `http://` with `--no-hsts`). Over plain http,
+add `--no-hsts`.
 
 ## Client configuration
 
