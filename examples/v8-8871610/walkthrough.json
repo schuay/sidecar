@@ -45,8 +45,7 @@
   "captures": {
     "captures/diamond.js": {},
     "captures/diamond.base.graph": {"command": ["d8", "--allow-natives-syntax", "--turbolev", "--print-turbolev-frontend", "--turbo-filter=sumDiamond", "diamond.js"]},
-    "captures/diamond.cl.graph": {"command": ["d8", "--allow-natives-syntax", "--turbolev", "--print-turbolev-frontend", "--turbo-filter=sumDiamond", "diamond.js"]},
-    "captures/test-sumDiamond.cl.graph": {"command": ["d8", "--allow-natives-syntax", "--turbolev", "--print-turbolev-frontend", "mjsunit.js", "truncate-safe-int-phi.js"]}
+    "captures/diamond.cl.graph": {"command": ["d8", "--allow-natives-syntax", "--turbolev", "--print-turbolev-frontend", "--turbo-filter=sumDiamond", "diamond.js"]}
   },
   "sections": [
     {
@@ -281,67 +280,6 @@
             {"text": "No exit additions here. With a short trip count, `a` and `b` are never truncated, so a hoisted check on them would deopt a program that was fine. My reading of the test comment, not traced.",
              "status": "unverified",
              "anchors": [{"pane": 2, "from": "h = (h + c) | 0;"}, {"pane": 2, "from": "return h;"}]}
-          ]
-        }
-      ]
-    },
-    {
-      "id": "attention",
-      "kicker": "Review",
-      "title": "Where to spend attention",
-      "blocks": [
-        {
-          "type": "risks",
-          "items": [
-            {"level": "high", "status": "verified", "title": "Test case 2 does not exercise diamond splitting",
-             "md": "On the patchset 7 build, the optimized graph of `sumDiamond` in the test has `Number` feedback on the add, a `Float64Add`, no SafeInt truncation and no Int32 Phi. The split never runs, so the test passes with or without it.",
-             "see": "fig-test-gap"},
-            {"level": "medium", "status": "review", "title": "Borrowed deopt frames",
-             "md": "A moved check deopts with the frame of an earlier node in the block. That is sound only if re-executing from that node's bytecode offset is unobservable. The filter is `can_write`, `can_throw`, `can_lazy_deopt`. Worth checking that this set is complete, for example for allocations.",
-             "see": "fig-diamond-emit"},
-            {"level": "medium", "status": "review", "title": "Every conversion forwards its input range",
-             "md": "The new rule in `RangeProcessor::Process` applies to all `is_conversion()` nodes minus two. For Int32 results the range is intersected with Int32, which is wrong for a conversion that wraps instead of checking. The conversion list was not enumerated for this walkthrough.",
-             "see": "fig-ranges"},
-            {"level": "low", "status": "review", "title": "Untested limits",
-             "md": "8 jump hops, 16 chain Phis, nesting depth 4. No test sits at or just past a limit.",
-             "see": "fig-loop-exits"}
-          ]
-        },
-        {
-          "type": "figure",
-          "id": "fig-test-gap",
-          "title": "Evidence: the graph the test actually produces",
-          "caption": "Final graph of sumDiamond when running the test file on the patchset 7 build (arm64 release).",
-          "panes": [
-            {"kind": "source", "path": "test/mjsunit/maglev/truncate-safe-int-phi.js", "label": "Test case 2", "ranges": [["function sumDiamond", "%OptimizeFunctionOnNextCall(sumDiamond);"]]},
-            {"kind": "capture", "file": "captures/test-sumDiamond.cl.graph", "label": "Graph on patchset 7", "ranges": [[58, 69]]}
-          ],
-          "notes": [
-            {"text": "Warm-up reads all three elements, including `-0.0`. The add then records `Number` feedback instead of AdditiveSafeInteger. Dropping the `-0.0` warm-up restores the feedback in a standalone copy.",
-             "status": "verified",
-             "anchors": [{"pane": 0, "from": "dbl[2] = -0.0;"}, {"pane": 0, "from": "for (let i = 0; i < 3; i++) {"}, {"pane": 1, "from": "Add r0, EmbeddedFeedback[Number]"}]},
-            {"text": "No checked truncation and no Int32 Phi: a plain `Float64Add`.",
-             "status": "verified",
-             "anchors": [{"pane": 1, "from": "ChangeInt32ToFloat64 [n35]", "to": "TruncateFloat64ToInt32 [n37]"}, {"pane": 1, "from": "31: φᶠ r0 (n21, n67)"}]},
-            {"text": "Second obstacle: `obj.k` puts a `CheckMaps` between the Phi and the add. With the feedback fixed, the standalone copy still did not split. The scan's early `break` is the likely cause; not traced.",
-             "status": "unverified",
-             "anchors": [{"pane": 0, "from": "let k = obj.k;"}, {"pane": 1, "from": "CheckMaps("}]}
-          ]
-        }
-      ]
-    },
-    {
-      "id": "skim",
-      "kicker": "Low attention",
-      "title": "Safe to skim",
-      "blocks": [
-        {
-          "type": "skim",
-          "items": [
-            {"path": "src/maglev/maglev-graph-optimizer.h", "md": "Declarations for the two passes and the shared visitor, plus the `safe_int_phi_to_int32_` map."},
-            {"path": "src/maglev/maglev-range-analysis.h", "md": "Uint32 Phis get the same three range clamps Int32 Phis already had: on merge, on loop initialisation, on widening."},
-            {"path": "src/maglev/maglev-ir.h", "md": "`HoleyFloat64Constant::range()`: a point range for safe integers, `All` for holes and everything else."},
-            {"path": "src/maglev/maglev-range.h", "md": "Macro bodies are re-indented; only the two `AdditiveSafeInt` entries are new."}
           ]
         }
       ]

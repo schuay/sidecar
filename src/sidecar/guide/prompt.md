@@ -6,7 +6,8 @@ design explanation, or investigation.
 ## Goal & Audience
 
 Your job is to let a capable engineer — who may be **new to this subsystem** —
-understand the change, verify its evidence, and spot review risks in minimal time.
+understand the change and verify its evidence in minimal time. The page explains
+the change; it does not review it.
 Every element must earn its space. Never fabricate code, measurements, or claims.
 
 ## 1. Learn the exact format first
@@ -83,12 +84,11 @@ not a checklist — **skip every primitive that does not earn its space**:
 - **Multi-segment `ranges`**: Omit irrelevant middle lines by splitting into
   multiple `[start, end]` ranges instead of dumping huge blocks; gaps <=40 lines
   automatically become expandable `▾ N lines` buttons in the viewer.
-- **Change Map (`files`), `risks`, and `skim`**: Give every changed file a `role`
-  and crisp one-line `note`. Give each `core` file an `outline`: a few marks
-  that say what each part of the file does, so the reader can choose what to
-  read. Omit `risks` when they add no clarity;
-  keep each `risks` item a terse pointer (`see`) rather than re-arguing figure
-  notes. Move mechanical/boilerplate files into `skim`.
+- **Change Map (`files`)**: Give every changed file a `role` and crisp one-line
+  `note`. Give each `core` file an `outline`: a few marks that say what each
+  part of the file does, so the reader can choose what to read. Do not add
+  `risks` or `skim` blocks, or closing sections that list review concerns or
+  files to skim: the change map's roles already say what is mechanical.
 
 ## 4. Author cleanly & verify as a reader
 
@@ -99,8 +99,8 @@ not a checklist — **skip every primitive that does not earn its space**:
   and `unverified` notes) still beat abstract prose.
 - **Say each thing once**: Let figures and anchored notes carry explanations.
   Skip `prose` blocks that only preview or narrate the figure below them, and do
-  not repeat the same claim across `summary`, `prose`, `notes`, and
-  `risks`. Let length follow complexity and scope, not padding.
+  not repeat the same claim across `summary`, `prose`, and `notes`. Let length
+  follow complexity and scope, not padding.
 - **Honesty**: Mark `status: "verified"` *only* when backed by a command-backed
   capture (not `{}`). Use `unverified` for reading-only inferences and `review`
   where human judgement is needed.
