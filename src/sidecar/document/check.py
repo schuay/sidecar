@@ -148,8 +148,6 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
         kind = block["type"]
         if kind == "metrics":
             _check_metrics(block, path, refs)
-        elif kind == "risks":
-            _check_risks(block, path, refs)
         elif kind == "table":
             _check_table(block, path, refs)
         elif kind == "figure":
@@ -197,13 +195,6 @@ def _check_metrics(block: dict, path: str, refs: _References) -> None:
                 "metric requires a figure with a command-backed capture pane",
                 "point 'see' at the figure showing the captured run",
             )
-
-
-def _check_risks(block: dict, path: str, refs: _References) -> None:
-    for i, item in enumerate(block["items"]):
-        captured = refs.see_captured(item, f"{path}.items[{i}].see")
-        if item.get("status") == "verified" and not captured:
-            refs.unverified(f"{path}.items[{i}].status")
 
 
 def _check_table(block: dict, path: str, refs: _References) -> None:
@@ -660,12 +651,6 @@ def _check_style(doc: dict) -> list[Problem]:
                         "anchor it to the lines it explains",
                         fig_ctx,
                     )
-        elif kind == "risks":
-            for i, item in enumerate(block["items"]):
-                budget(f"{path}.items[{i}].md", item["md"], "risk")
-                markdown(f"{path}.items[{i}].md", item["md"])
-                if "see" not in item:
-                    warn(f"{path}.items[{i}]", "no evidence link", "set see to a figure id")
         elif kind == "table":
             caption = block.get("caption", "")
             if caption and _CAPTION_MD_RE.search(caption):
@@ -677,9 +662,6 @@ def _check_style(doc: dict) -> list[Problem]:
             for i, row in enumerate(block["rows"]):
                 for j, cell in enumerate(row["cells"]):
                     markdown(f"{path}.rows[{i}].cells[{j}]", cell)
-        elif kind == "skim":
-            for i, item in enumerate(block["items"]):
-                markdown(f"{path}.items[{i}].md", item["md"])
     return problems
 
 

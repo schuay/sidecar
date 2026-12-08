@@ -565,7 +565,6 @@ class ClientTest(unittest.TestCase):
         for stated in (
             f"a `summary` line {BUDGETS['summary line']} chars",
             f"`note` {BUDGETS['note']} chars",
-            f"`risk` {BUDGETS['risk']}",
             f"{BUDGETS['notes per figure']} notes per figure",
             f"{BUDGETS['lines per pane']} lines per pane",
             f"(<={BUDGETS['ranks top to bottom']} ranks)",

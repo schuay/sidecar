@@ -60,15 +60,11 @@ def _summary_blocks(blocks: list, out: list[str], indent: str) -> None:
         elif kind == "aside":
             out.append(f"{indent}aside: {block['title']}")
             _summary_blocks(block.get("blocks", []), out, indent + "  ")
-        elif kind == "risks":
-            out.append(f"{indent}risks ({len(block.get('items', []))} items)")
         elif kind == "table":
             title = f": {block['title']}" if "title" in block else ""
             cols = len(block.get("columns", []))
             rows = len(block.get("rows", []))
             out.append(f"{indent}table{title} ({cols} cols, {rows} rows)")
-        elif kind == "skim":
-            out.append(f"{indent}skim ({len(block.get('items', []))} files)")
 
 
 def render(
@@ -161,20 +157,9 @@ def _blocks(blocks: list, out: list[str], code: bool, indent: str) -> None:
                 out.append(
                     f"{indent}[metric] {item['label']}: {item['value']}{detail}  -> #{item['see']}"
                 )
-        elif kind == "risks":
-            out.append("")
-            for item in block["items"]:
-                status = f" ({item['status']})" if "status" in item else ""
-                see = f"  -> #{item['see']}" if "see" in item else ""
-                out.append(f"{indent}[{item['level']}]{status} {item['title']}{see}")
-                out.append(f"{indent}  {item['md']}")
         elif kind == "table":
             out.append("")
             _table(block, out, indent)
-        elif kind == "skim":
-            out.append("")
-            for item in block["items"]:
-                out.append(f"{indent}skim {item['path']}: {item['md']}")
         # Unknown block types are skipped: consumers ignore what they do not know.
 
 

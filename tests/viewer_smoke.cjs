@@ -168,7 +168,6 @@ console.log(JSON.stringify({
   rows: count('.sc-row'),
   anchoredRows: count('.sc-row.anch'),
   notes: figures.reduce((n, f) => n + f.querySelectorAll('.sc-note').length, 0),
-  risks: count('.sc-risk'),
   files: count('.sc-file'),
   railLinks: rail.querySelectorAll('a').length,
   failures,

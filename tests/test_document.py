@@ -190,9 +190,7 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(sorted(exported["required"]), ["sections", "summary", "title", "version"])
         block = exported["properties"]["sections"]["items"]["properties"]["blocks"]["items"]
         kinds = [variant["properties"]["type"]["const"] for variant in block["oneOf"]]
-        self.assertEqual(
-            sorted(kinds), ["aside", "figure", "metrics", "prose", "risks", "skim", "table"]
-        )
+        self.assertEqual(sorted(kinds), ["aside", "figure", "metrics", "prose", "table"])
 
     def test_patterns_mean_the_same_in_ecmascript(self):
         # The JSON Schema export hands these regexes to ECMAScript validators.
@@ -268,10 +266,10 @@ class ReferenceTest(unittest.TestCase):
 
     def test_links_within_document(self):
         doc = document("abc")
-        risks = {"level": "high", "title": "t", "md": "m", "see": "fig-b"}
-        doc["sections"][0]["blocks"].append({"type": "risks", "items": [risks]})
+        table = {"type": "table", "columns": ["a", "b"], "rows": [{"cells": ["1", "2"]}]}
+        doc["sections"][0]["blocks"].append({**table, "see": "fig-b"})
         found = problems_at(check_source(doc, Path()))
-        self.assertEqual(found["sections[0].blocks[1].items[0].see"].hint, "did you mean 'fig-a'?")
+        self.assertEqual(found["sections[0].blocks[1].see"].hint, "did you mean 'fig-a'?")
 
     def test_pane_limit_depends_on_layout(self):
         doc = document("abc")
@@ -327,41 +325,6 @@ class ReferenceTest(unittest.TestCase):
             doc["captures"] = {"captures/run.txt": {"command": ["d8", "run.js"]}}
             self.assertEqual(errors(check_source(doc, base)), [])
 
-            # Risk verified without `see` -> error.
-            doc["sections"][0]["blocks"].append(
-                {
-                    "type": "risks",
-                    "items": [{"level": "high", "status": "verified", "title": "R", "md": "M"}],
-                }
-            )
-            found = problems_at(check_source(doc, base))
-            self.assertIn("capture pane", found["sections[0].blocks[1].items[0].status"].message)
-
-            # Risk verified pointing to a section id (not a figure) -> error.
-            doc["sections"][0]["blocks"][1]["items"][0]["see"] = "one"
-            found = problems_at(check_source(doc, base))
-            self.assertIn("capture pane", found["sections[0].blocks[1].items[0].status"].message)
-
-            # Risk verified pointing to a source-only figure -> error.
-            src_only = document("abc")
-            src_only["sections"][0]["blocks"].append(
-                {
-                    "type": "risks",
-                    "items": [
-                        {
-                            "level": "high",
-                            "status": "verified",
-                            "title": "R",
-                            "md": "M",
-                            "see": "fig-a",
-                        }
-                    ],
-                }
-            )
-            found = problems_at(check_source(src_only, base))
-            self.assertIn("capture pane", found["sections[0].blocks[1].items[0].status"].message)
-
-            # Risk verified pointing to a figure inside an aside that has a capture pane -> valid.
             doc["sections"][0]["blocks"].append(
                 {
                     "type": "aside",
@@ -369,8 +332,6 @@ class ReferenceTest(unittest.TestCase):
                     "blocks": [{"type": "figure", "id": "fig-ev", "panes": [cap_pane]}],
                 }
             )
-            doc["sections"][0]["blocks"][1]["items"][0]["see"] = "fig-ev"
-            self.assertEqual(errors(check_source(doc, base)), [])
 
             # Note verified by `see` naming a figure with a capture pane -> valid;
             # naming a source-only figure or no figure -> error.
@@ -499,9 +460,6 @@ class StyleTest(unittest.TestCase):
         note = doc["sections"][0]["blocks"][0]["notes"][0]
         note["text"] = "x" * (BUDGETS["note"] + 1)
         doc["sections"][0]["blocks"][0]["notes"].append({"text": "unanchored"})
-        doc["sections"][0]["blocks"].append(
-            {"type": "risks", "items": [{"level": "low", "title": "t", "md": "m"}]}
-        )
         problems = check_source(doc, Path())
         self.assertEqual(errors(problems), [])
         found = problems_at(problems, "warning")
@@ -509,7 +467,6 @@ class StyleTest(unittest.TestCase):
         self.assertIn("the budget is", found["summary.how"].message)
         self.assertIn("the budget is", found["sections[0].blocks[0].notes[0].text"].message)
         self.assertEqual(found["sections[0].blocks[0].notes[1]"].message, "no anchors")
-        self.assertEqual(found["sections[0].blocks[1].items[0]"].message, "no evidence link")
 
     def test_long_prose_does_not_warn(self):
         doc = document("abc")

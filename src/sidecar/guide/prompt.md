@@ -6,8 +6,7 @@ design explanation, or investigation.
 ## Goal & Audience
 
 Your job is to let a capable engineer — who may be **new to this subsystem** —
-understand the change and verify its evidence in minimal time. The page explains
-the change; it does not review it.
+understand the change and verify its evidence in minimal time.
 Every element must earn its space. Never fabricate code, measurements, or claims.
 
 ## 1. Learn the exact format first
@@ -86,9 +85,7 @@ not a checklist — **skip every primitive that does not earn its space**:
   automatically become expandable `▾ N lines` buttons in the viewer.
 - **Change Map (`files`)**: Give every changed file a `role` and crisp one-line
   `note`. Give each `core` file an `outline`: a few marks that say what each
-  part of the file does, so the reader can choose what to read. Do not add
-  `risks` or `skim` blocks, or closing sections that list review concerns or
-  files to skim: the change map's roles already say what is mechanical.
+  part of the file does, so the reader can choose what to read.
 
 ## 4. Author cleanly & verify as a reader
 

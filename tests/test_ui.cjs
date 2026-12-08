@@ -239,12 +239,11 @@ function sampleGerritDoc() {
             ],
           },
           {
-            type: 'risks',
-            items: [{level: 'high', status: 'review', title: 'Watch overflow', md: 'Check.', see: 'fig-1'}],
-          },
-          {
-            type: 'skim',
-            items: [{path: 'src/b.h', md: 'Header only.'}],
+            type: 'table',
+            columns: ['Case', 'Result'],
+            rows: [{cells: ['overflow', 'deopt']}],
+            title: 'Outcomes',
+            see: 'fig-1',
           },
         ],
       },
@@ -315,14 +314,14 @@ test('reusable elements mount standalone without Walkthrough', () => {
   assert.strictEqual(observers[1].disconnected, true);
   assert.strictEqual(doc.listenerCount('keydown'), 0);
 
-  // RiskList standalone with onNavigate
-  const risks = ui.RiskList({
-    items: [{level: 'medium', title: 'R', md: 'M', see: 'target-1'}],
+  // TableBlock standalone with onNavigate
+  const table = ui.TableBlock({
+    columns: ['a', 'b'], rows: [{cells: ['1', '2']}], title: 'T', see: 'target-1',
   }, {document: doc, onNavigate: id => navigated.push(id)});
-  risks.querySelector('.sc-see').dispatch('click', {preventDefault() {}});
+  table.querySelector('.sc-see').dispatch('click', {preventDefault() {}});
   assert.deepStrictEqual(navigated, ['target-1']);
 
-  // A note's evidence link navigates like a risk's
+  // A note's evidence link navigates like a table's
   const withSee = sampleFigure();
   withSee.notes[0].see = 'target-2';
   const seeFig = ui.Figure(withSee, {document: doc, onNavigate: id => navigated.push(id)});
@@ -638,11 +637,10 @@ test('Phase 5: clickable line numbers and ChangeMap walkthrough coverage chips',
   assert.ok(lineLinks.length >= 2);
   assert.strictEqual(lineLinks[0].attrs.href, 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc#1');
   assert.strictEqual(lineLinks[1].attrs.href, 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc#2');
-  // Coverage chips jump to fig-1 for src/a.cc and sec-1 (skim) for src/b.h.
+  // The coverage chip of src/a.cc jumps to fig-1.
   const covChips = root.querySelectorAll('.sc-cov-chip');
-  assert.strictEqual(covChips.length, 2);
+  assert.strictEqual(covChips.length, 1);
   assert.strictEqual(covChips[0].attrs.href, '#fig-1');
-  assert.strictEqual(covChips[1].attrs.href, '#sec-1');
   covChips[0].dispatch('click', {preventDefault() {}, stopPropagation() {}});
   assert.deepStrictEqual(navigated, ['fig-1']);
   ctrlWeb.destroy();
@@ -828,8 +826,6 @@ test('Walkthrough: no globals mutated and host state untouched', () => {
   assert.strictEqual(ctrl.sections[0].id, 'sec-1');
   assert.strictEqual(root.querySelectorAll('.sc-gap').length, 1);
   assert.strictEqual(root.querySelectorAll('.sc-cmd').length, 1);
-  assert.strictEqual(root.querySelectorAll('.sc-risk.high').length, 1);
-  assert.strictEqual(root.querySelectorAll('.sc-skim .sc-item').length, 1);
   assert.strictEqual(root.querySelectorAll('details.sc-aside').length, 1);
   // Two figures (one top-level, one inside aside) share one Escape listener.
   assert.strictEqual(observers.length, 2);
@@ -1040,7 +1036,6 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
   hostile.sections[0].blocks[1].panes[0].link = 'javascript:alert(1)';
   hostile.sections[0].blocks[1].panes[0].segments[0].rows[0].text = '<script>alert(1)</script>';
   hostile.sections[0].blocks[1].panes[0].segments[0].rows[0].t = 'add evil';
-  hostile.sections[0].blocks[3].items[0].level = 'high evil';
 
   const ctrl = ui.Walkthrough(hostile, root);
 
@@ -1076,7 +1071,6 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
 
   assert.strictEqual(root.querySelector('.sc-role').className, 'sc-role');
   assert.strictEqual(root.querySelector('.sc-row').className, 'sc-row t-ctx');
-  assert.strictEqual(root.querySelector('.sc-risk').className, 'sc-risk low');
   assert.strictEqual(ui.StatusChip('verified evil', {document: doc}), null);
 
   ctrl.destroy();

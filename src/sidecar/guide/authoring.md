@@ -151,9 +151,6 @@ Use each element only where it makes the change clearer:
   the file. Pick text that occurs once; if it repeats, name an earlier line
   first, e.g. the function's signature: `["RegExp::Exec(", "Type::IRREGEXP:"]`.
 - Order by concept, not by file. Follow the page shape above.
-- Explain the change; do not review it. Do not close with a list of risks
-  or of files to skim, and do not use `risks` or `skim` blocks. The change
-  map's roles already say which files are mechanical.
 - Assume a capable reader who is new to the subsystem. Keep a slow, layered
   tempo: a tiny runnable example and what actually happens before any code
   change. Do not stack internal pass and IR names in the opening sentences.
@@ -186,7 +183,7 @@ Use each element only where it makes the change clearer:
   stronger.
 - Be brief: every sentence must help the reader. Prose has no length limit,
   but the check warns where layout needs things short: a `summary` line 200
-  chars, `note` 240 chars, `risk` 400, 7 notes per figure, and 80 lines per pane.
+  chars, `note` 240 chars, 7 notes per figure, and 80 lines per pane.
 - Say each thing once: let figures and notes carry explanations instead of
   repeating them in `prose` that only previews the figure below.
 - Open with the `summary`: `what` the change does, `why` it is needed, and

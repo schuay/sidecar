@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// Content block elements: Prose, RiskList, SkimList, Aside, and the Block
-// dispatcher.
+// Content block elements: Prose, MetricsStrip, TableBlock, Aside, and the
+// Block dispatcher.
 
 (function (global, factory) {
   'use strict';
@@ -9,16 +9,14 @@
       ? {
           ...require('../dom.js'),
           ...require('./chip.js'),
-          ...require('./path.js'),
           ...require('./figure.js'),
         }
       : global.SidecarUI;
   const api = factory(deps);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else Object.assign(global.SidecarUI, api);
-})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, StatusChip, EvidenceLink, PathLabel, Figure}) => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, inline, EvidenceLink, Figure}) => {
 
-  const VALID_LEVELS = new Set(['high', 'medium', 'low']);
   const VALID_TONES = new Set(['good', 'bad', 'neutral']);
   const VALID_TABLE_TONES = new Set(['default', 'good', 'bad', 'warn', 'muted']);
   const NOOP = () => {};
@@ -46,21 +44,6 @@
       h('div', {class: 'sc-metric-val'}, item.value),
       item.detail && h('div', {class: 'sc-metric-detail', html: inline(item.detail)}),
       h('span', {class: 'sc-metric-see'}, 'evidence \u2192'));
-    }));
-  }
-
-  function RiskList(block, context) {
-    const ctx = createContext(context);
-    const {h} = ctx;
-    return h('div', {class: 'sc-block sc-risks'}, (block.items || []).map(item => {
-      const level = VALID_LEVELS.has(item.level) ? item.level : 'low';
-      return h('div', {class: `sc-risk ${level}`},
-          h('div', {class: 'sc-top'},
-              h('span', {class: 'sc-lv'}, level),
-              StatusChip(item.status, ctx)),
-          h('h4', {}, item.title),
-          h('p', {html: inline(item.md)}),
-          EvidenceLink(item.see, 'Show the code →', ctx));
     }));
   }
 
@@ -92,13 +75,6 @@
     const scroll = h('div', {class: 'sc-table-scroll'},
         h('table', {class: 'sc-table'}, thead, tbody));
     return h('div', {class: 'sc-block sc-table-wrap'}, head, scroll);
-  }
-
-  function SkimList(block, context) {
-    const ctx = createContext(context);
-    const {h} = ctx;
-    return h('div', {class: 'sc-block sc-skim'}, (block.items || []).map(item =>
-        h('div', {class: 'sc-item'}, PathLabel(item.path, ctx), h('p', {html: inline(item.md)}))));
   }
 
   function Aside(block, context) {
@@ -139,17 +115,13 @@
         return {element: MetricsStrip(block, ctx), destroy: NOOP};
       case 'aside':
         return Aside(block, ctx);
-      case 'risks':
-        return {element: RiskList(block, ctx), destroy: NOOP};
       case 'table':
         return {element: TableBlock(block, ctx), destroy: NOOP};
-      case 'skim':
-        return {element: SkimList(block, ctx), destroy: NOOP};
       default:
         // Forward-compatible with additive block types from newer producers.
         return null;
     }
   }
 
-  return {Prose, MetricsStrip, RiskList, TableBlock, SkimList, Aside, Block};
+  return {Prose, MetricsStrip, TableBlock, Aside, Block};
 });

@@ -26,16 +26,15 @@
   }
 
   // Derive per-file walkthrough coverage (which figures show each file and
-  // which of its lines, and whether it is listed in a skim block) directly
-  // from resolved sections.
+  // which of its lines) directly from resolved sections.
   function collectCoverage(sections) {
     const byPath = new Map();
     const entry = p => {
-      if (!byPath.has(p)) byPath.set(p, {figures: [], skimSection: null});
+      if (!byPath.has(p)) byPath.set(p, {figures: []});
       return byPath.get(p);
     };
     let figNum = 0;
-    function walk(blocks, sectionId) {
+    function walk(blocks) {
       for (const b of blocks || []) {
         if (!b || typeof b !== 'object') continue;
         if (b.type === 'figure') {
@@ -52,16 +51,12 @@
               seen.get(pane.path).spans.push([seg.start, seg.end]);
             }
           }
-        } else if (b.type === 'skim') {
-          for (const item of b.items || []) {
-            if (item.path) entry(item.path).skimSection = sectionId || null;
-          }
         } else if (b.type === 'aside') {
-          walk(b.blocks, sectionId);
+          walk(b.blocks);
         }
       }
     }
-    for (const s of sections || []) walk(s.blocks, s.id);
+    for (const s of sections || []) walk(s.blocks);
     return byPath;
   }
 
@@ -102,15 +97,6 @@
           shown.push(h('span', {class: 'sc-cov-more'}, `+${info.figures.length - 3}`));
         }
         return h('span', {class: 'sc-file-cov'}, shown);
-      }
-      if (info.skimSection) {
-        return h('span', {class: 'sc-file-cov'},
-            h('a', {
-              class: 'sc-cov-chip skim',
-              href: `#${info.skimSection}`,
-              title: 'Covered in Safe to skim',
-              onclick: e => jumpTo(info.skimSection, e),
-            }, 'skim'));
       }
       return null;
     }

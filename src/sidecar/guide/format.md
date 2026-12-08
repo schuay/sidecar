@@ -62,8 +62,6 @@ code in each checkout that pulls the document.
 | `aside` | `title`, `blocks`. Collapsed by default; cannot nest. |
 | `metrics` | `items`: `label`, `value`, `see` (figure id with a command-backed capture), optional `detail`, `tone` (`good`, `bad`, `neutral`), `match` (exact capture substring if different from `value`) |
 | `table` | `columns` (2 to 8 plain-text headers), `rows` (1 to 40: `cells` matching column count, optional `tone`: `default`, `good`, `bad`, `warn`, `muted`, and `see` id), optional `title`, `caption`, `see` |
-| `risks` | `items`: `level` (`high`, `medium`, `low`), `title`, `md`, optional `status` and `see` (an id) |
-| `skim` | `items`: `path`, `md` |
 
 Text fields (`summary`, `md`, `notes[].text`) take a small
 markdown subset: `` `code` ``, `**bold**`, `*italic*`, `^2` for superscript,

@@ -23,7 +23,6 @@ DOC_ID_RE = re.compile(r"^[a-z0-9]{8,24}$")
 
 ROLES = ("core", "support", "mechanical", "test")
 STATUSES = ("verified", "unverified", "review")
-LEVELS = ("high", "medium", "low")
 METRIC_TONES = ("good", "bad", "neutral")
 TABLE_TONES = ("default", "good", "bad", "warn", "muted")
 MAX_TABLE_COLS = 8
@@ -66,7 +65,6 @@ MAX_COMMAND = 2000
 BUDGETS = {
     "summary line": 200,
     "note": 240,
-    "risk": 400,
     "notes per figure": 7,
     "lines per pane": 80,
     "marks per file": 8,
@@ -357,17 +355,6 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
                 )
             }
         ),
-        "risks": Obj(
-            {
-                "items": Items(
-                    Obj(
-                        {"level": Choice(LEVELS), "title": Text(200), "md": Text(2000)},
-                        {"status": Choice(STATUSES), "see": ID},
-                    ),
-                    20,
-                )
-            }
-        ),
         "table": Obj(
             {
                 "columns": Items(Text(60), MAX_TABLE_COLS, 2),
@@ -382,7 +369,6 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
             },
             {"title": Text(200), "caption": Text(300), "see": ID},
         ),
-        "skim": Obj({"items": Items(Obj({"path": Text(300), "md": Text(1000)}), 100)}),
     }
     if not nested:
         variants["aside"] = Obj({"title": Text(200), "blocks": _blocks(resolved, nested=True)})

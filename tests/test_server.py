@@ -661,14 +661,6 @@ class ServerTest(unittest.TestCase):
             "resolved.sections[0].blocks[1].notes[0].status": lambda d: figure(d)["notes"][
                 0
             ].update(anchors=[{"pane": 0, "start": 1, "end": 1}]),
-            "resolved.sections[0].blocks[2].items[0].status": lambda d: d["resolved"]["sections"][
-                0
-            ]["blocks"].append(
-                {
-                    "type": "risks",
-                    "items": [{"level": "high", "status": "verified", "title": "r", "md": "m"}],
-                }
-            ),
             "resolved.sections[0].blocks[1].panes[0].onload": lambda d: figure(d)["panes"][
                 0
             ].update(onload="x"),
