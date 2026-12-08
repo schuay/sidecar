@@ -35,7 +35,7 @@ def source(patchset=1):
     return {
         "version": 1,
         "title": "Agent-side title",
-        "lede": "Lede.",
+        "summary": {"what": "Lede.", "why": "Why.", "how": "How."},
         "anchor": {
             "commit": "0123456789" * 4,
             "gerrit": {**GERRIT, "patchset": patchset},
@@ -102,7 +102,7 @@ def payload(patchset=1, ttl=None):
         "resolved": {
             "version": 1,
             "title": "A <b>title</b>",
-            "lede": "Lede.",
+            "summary": {"what": "Lede.", "why": "Why.", "how": "How."},
             "anchor": {
                 "commit": "0123456789" * 4,
                 "label": f"CL 1 · PS{patchset}",
@@ -145,7 +145,7 @@ def anchorless_payload():
         "source": {
             "version": 1,
             "title": "Throwaway profile",
-            "lede": "Captures only.",
+            "summary": {"what": "Captures only.", "why": "Why.", "how": "How."},
             "captures": {"captures/out.txt": {"command": ["perf", "report"]}},
             "sections": [
                 {
@@ -168,7 +168,7 @@ def anchorless_payload():
         "resolved": {
             "version": 1,
             "title": "Throwaway profile",
-            "lede": "Captures only.",
+            "summary": {"what": "Captures only.", "why": "Why.", "how": "How."},
             "sections": [
                 {
                     "id": "s",
@@ -606,6 +606,13 @@ class ServerTest(unittest.TestCase):
         cases = {
             "ttl": lambda d: d.update(ttl=0),
             "resolved.version": lambda d: d["resolved"].update(version=2),
+            # A push takes the summary only, not the lede it replaced.
+            "resolved.lede": lambda d: d["resolved"].update(lede="One paragraph."),
+            "resolved.summary": lambda d: d["resolved"].pop("summary"),
+            "resolved.summary.how": lambda d: d["resolved"]["summary"].update(how="x" * 301),
+            "resolved.summary.html": lambda d: d["resolved"]["summary"].update(html="<p>"),
+            "source.lede": lambda d: d["source"].update(lede="One paragraph."),
+            "source.summary": lambda d: d["source"].pop("summary"),
             "source.version": lambda d: d["source"].pop("version"),
             "resolved.anchor.link": lambda d: d["resolved"]["anchor"].update(
                 link="javascript:alert(1)"
@@ -1012,7 +1019,7 @@ class ServerTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Watch demo",
-                "lede": "Live.",
+                "summary": {"what": "Live.", "why": "Why.", "how": "How."},
                 "captures": {"captures/run.txt": {"command": ["echo", "hello"]}},
                 "sections": [
                     {

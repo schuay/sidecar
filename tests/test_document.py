@@ -80,10 +80,10 @@ class SchemaTest(unittest.TestCase):
 
     def test_missing_fields_and_version(self):
         doc = document("abc")
-        del doc["lede"]
+        del doc["summary"]
         del doc["version"]
         found = problems_at(check_source(doc, Path()))
-        self.assertEqual(found["lede"].message, "missing")
+        self.assertEqual(found["summary"].message, "missing")
         self.assertEqual(found["version"].message, "missing")
         for bad_version in (2, 0, True, "1"):
             bad = document("abc")
@@ -187,7 +187,7 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(exported["type"], "object")
         self.assertFalse(exported["additionalProperties"])
         self.assertEqual(exported["properties"]["version"], {"const": 1})
-        self.assertEqual(sorted(exported["required"]), ["lede", "sections", "title", "version"])
+        self.assertEqual(sorted(exported["required"]), ["sections", "summary", "title", "version"])
         block = exported["properties"]["sections"]["items"]["properties"]["blocks"]["items"]
         kinds = [variant["properties"]["type"]["const"] for variant in block["oneOf"]]
         self.assertEqual(
@@ -249,6 +249,22 @@ class ReferenceTest(unittest.TestCase):
         doc = document("abc")
         doc["parts"] = [{"n": "1", "title": "t", "text": "x", "to": "fig-a"}]
         self.assertEqual(check_source(doc, Path()), [])
+
+    def test_summary_replaces_lede(self):
+        doc = document("abc")
+        doc["lede"] = "One paragraph."
+        found = problems_at(check_source(doc, Path()))
+        self.assertEqual(found["lede"].message, "unknown field")
+        self.assertIn("summary", found["lede"].hint)
+        for summary in (
+            "One paragraph.",
+            {"what": "a", "why": "b"},
+            {"what": "a", "why": "b", "how": "c", "result": "d"},
+            {"what": "a", "why": "b", "how": "x" * 301},
+        ):
+            doc = document("abc")
+            doc["summary"] = summary
+            self.assertTrue(errors(check_source(doc, Path())), summary)
 
     def test_links_within_document(self):
         doc = document("abc")
@@ -478,7 +494,8 @@ class LandmarkSuggestTest(unittest.TestCase):
 class StyleTest(unittest.TestCase):
     def test_budgets_and_placeholders(self):
         doc = document("abc")
-        doc["lede"] = "TODO: later"
+        doc["summary"]["what"] = "TODO: later"
+        doc["summary"]["how"] = "x" * (BUDGETS["summary line"] + 1)
         note = doc["sections"][0]["blocks"][0]["notes"][0]
         note["text"] = "x" * (BUDGETS["note"] + 1)
         doc["sections"][0]["blocks"][0]["notes"].append({"text": "unanchored"})
@@ -488,14 +505,14 @@ class StyleTest(unittest.TestCase):
         problems = check_source(doc, Path())
         self.assertEqual(errors(problems), [])
         found = problems_at(problems, "warning")
-        self.assertEqual(found["lede"].message, "placeholder text")
+        self.assertEqual(found["summary.what"].message, "placeholder text")
+        self.assertIn("the budget is", found["summary.how"].message)
         self.assertIn("the budget is", found["sections[0].blocks[0].notes[0].text"].message)
         self.assertEqual(found["sections[0].blocks[0].notes[1]"].message, "no anchors")
         self.assertEqual(found["sections[0].blocks[1].items[0]"].message, "no evidence link")
 
-    def test_long_prose_and_lede_do_not_warn(self):
+    def test_long_prose_does_not_warn(self):
         doc = document("abc")
-        doc["lede"] = "x" * 900
         doc["sections"][0]["blocks"].insert(0, {"type": "prose", "md": "y" * 4000})
         self.assertEqual(check_source(doc, Path()), [])
 
@@ -871,7 +888,7 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Results",
-                "lede": "Pinpoint.",
+                "summary": {"what": "Pinpoint.", "why": "Why.", "how": "How."},
                 "captures": {"captures/pp.txt": {"command": ["pp", "--color=always", "s", "1"]}},
                 "sections": [
                     {"id": "s", "kicker": "1", "title": "R", "blocks": [self.figure(pane, notes)]}
@@ -926,7 +943,7 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Compare",
-                "lede": "Before/after.",
+                "summary": {"what": "Before/after.", "why": "Why.", "how": "How."},
                 "captures": {
                     "captures/before.txt": {"command": ["run", "before"]},
                     "captures/after.txt": {"command": ["run", "after"]},
@@ -958,7 +975,7 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Gaps",
-                "lede": "Context.",
+                "summary": {"what": "Context.", "why": "Why.", "how": "How."},
                 "captures": {
                     "captures/small.txt": {},
                     "captures/big.txt": {},
@@ -1004,7 +1021,7 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Diagram and metrics",
-                "lede": "Proof.",
+                "summary": {"what": "Proof.", "why": "Why.", "how": "How."},
                 "captures": {"captures/pp.txt": {"command": ["pp", "show-results", "1"]}},
                 "sections": [
                     {
@@ -1134,7 +1151,7 @@ class ResolveTest(unittest.TestCase):
             big_doc = {
                 "version": 1,
                 "title": "Big",
-                "lede": "Many lines.",
+                "summary": {"what": "Many lines.", "why": "Why.", "how": "How."},
                 "sections": [
                     {
                         "id": "s",
@@ -1174,7 +1191,7 @@ class ResolveTest(unittest.TestCase):
         diff_doc = {
             "version": 1,
             "title": "Range diff",
-            "lede": "Between before and change.",
+            "summary": {"what": "Between before and change.", "why": "Why.", "how": "How."},
             "anchor": {"commit": self.commits["change"], "base": self.commits["before"]},
             "files": document(self.commits["change"])["files"],
             "sections": [
@@ -1209,7 +1226,7 @@ class ResolveTest(unittest.TestCase):
         snap_doc = {
             "version": 1,
             "title": "Snapshot",
-            "lede": "Read-only code view.",
+            "summary": {"what": "Read-only code view.", "why": "Why.", "how": "How."},
             # The fixture checks out `change`. A resolved document names the
             # commit it was resolved against, not a ref.
             "anchor": {"commit": "HEAD"},
@@ -1236,7 +1253,7 @@ class ResolveTest(unittest.TestCase):
         bisect_doc = {
             "version": 1,
             "title": "Bisect",
-            "lede": "Before vs after.",
+            "summary": {"what": "Before vs after.", "why": "Why.", "how": "How."},
             "anchor": {"commit": self.commits["change"], "base": self.commits["before"]},
             "files": document(self.commits["change"])["files"],
             "sections": [
@@ -1282,7 +1299,7 @@ class ResolveTest(unittest.TestCase):
             local_doc = {
                 "version": 1,
                 "title": "Local notes",
-                "lede": "Working tree file.",
+                "summary": {"what": "Working tree file.", "why": "Why.", "how": "How."},
                 "sections": [
                     {
                         "id": "s",
@@ -1321,7 +1338,7 @@ class ResolveTest(unittest.TestCase):
             cap_doc = {
                 "version": 1,
                 "title": "Profile",
-                "lede": "Captures only.",
+                "summary": {"what": "Captures only.", "why": "Why.", "how": "How."},
                 "captures": {"captures/out.txt": {"command": ["perf", "report"], "cwd": "~/x y"}},
                 "sections": [
                     {
@@ -1410,7 +1427,7 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Authoring lints",
-                "lede": "Check hints.",
+                "summary": {"what": "Check hints.", "why": "Why.", "how": "How."},
                 "captures": {
                     "captures/asm.txt": {},
                     "captures/ir.txt": {},
@@ -1493,7 +1510,11 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Markdown lints",
-                "lede": "Broken `code span and **unclosed",
+                "summary": {
+                    "what": "Broken `code span and **unclosed",
+                    "why": "Why.",
+                    "how": "How.",
+                },
                 "sections": [
                     {
                         "id": "s",
@@ -1515,8 +1536,8 @@ class ResolveTest(unittest.TestCase):
             }
             problems = check_source(doc, work)
             warns = [(p.path, p.message) for p in problems if p.severity == "warning"]
-            self.assertIn(("lede", "unclosed backtick will render literally"), warns)
-            self.assertIn(("lede", "unmatched '**' will render literally"), warns)
+            self.assertIn(("summary.what", "unclosed backtick will render literally"), warns)
+            self.assertIn(("summary.what", "unmatched '**' will render literally"), warns)
             self.assertIn(
                 ("sections[0].blocks[0].md", "fenced code blocks are not rendered in markdown"),
                 warns,
@@ -1538,7 +1559,7 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Stepped diagram",
-                "lede": "Mutations.",
+                "summary": {"what": "Mutations.", "why": "Why.", "how": "How."},
                 "sections": [
                     {
                         "id": "s",
@@ -1631,7 +1652,7 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Layout hints",
-                "lede": "Check balance.",
+                "summary": {"what": "Check balance.", "why": "Why.", "how": "How."},
                 "captures": {
                     "captures/short.txt": {},
                     "captures/long.txt": {},
@@ -1713,7 +1734,11 @@ class ResolveTest(unittest.TestCase):
             doc = {
                 "version": 1,
                 "title": "Table test",
-                "lede": "Checks table validation and plain-text rendering.",
+                "summary": {
+                    "what": "Checks table validation and plain-text rendering.",
+                    "why": "Why.",
+                    "how": "How.",
+                },
                 "captures": {"captures/out.txt": {}},
                 "sections": [
                     {

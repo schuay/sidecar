@@ -52,6 +52,9 @@ MAX_GAP_CONTEXT = 40
 # has one line beside the code, so its text is short.
 MAX_MARKS = 12
 MAX_MARK_TEXT = 80
+# The page's opening: what the change does, why, and how, a line each.
+SUMMARY_FIELDS = ("what", "why", "how")
+MAX_SUMMARY_TEXT = 300
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
@@ -61,6 +64,7 @@ MAX_COMMAND = 2000
 # diagram scrolls past its ranks. Exceeding one is a warning. Prose has no
 # budget; its limit caps it.
 BUDGETS = {
+    "summary line": 200,
     "note": 240,
     "risk": 400,
     "notes per figure": 7,
@@ -385,7 +389,9 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
     return Items(Tagged("type", variants), 60)
 
 
-def document_spec(resolved: bool) -> Obj:
+def document_spec(resolved: bool, old: bool = False) -> Obj:
+    """The source or the resolved form. With `old`, the form of a document
+    stored before `summary` replaced `lede`, which may carry either."""
     about = {"component": Text(60), "owner": Text(100)}
     role = {"role": Choice(ROLES), "note": Text(300), "outline": _outline(resolved)}
     if resolved:
@@ -426,14 +432,16 @@ def document_spec(resolved: bool) -> Obj:
             "blocks": _blocks(resolved),
         }
     )
+    summary = {"summary": Obj({name: Text(MAX_SUMMARY_TEXT) for name in SUMMARY_FIELDS})}
     return Obj(
         {
             "version": Const(SCHEMA_VERSION),
             "title": Text(200),
-            "lede": Text(1000),
+            **({} if old else summary),
             "sections": Items(section, 40, 1),
         },
         {
+            **({**summary, "lede": Text(1000)} if old else {}),
             "anchor": anchor_spec,
             # No longer shown; accepted so that older documents still load.
             # TODO: remove after 2026-12-31.
@@ -446,6 +454,10 @@ def document_spec(resolved: bool) -> Obj:
 
 SOURCE = document_spec(resolved=False)
 RESOLVED = document_spec(resolved=True)
+# What is read back from a server, where older documents remain. A push
+# takes the current form only.
+OLD_SOURCE = document_spec(resolved=False, old=True)
+OLD_RESOLVED = document_spec(resolved=True, old=True)
 CAPTURES = Map(Text(MAX_CAPTURE_BYTES), MAX_CAPTURES, CAPTURE_NAME)
 # What a client pushes; `source` is checked against SOURCE separately.
 PUSH = Obj({"source": Any(), "resolved": RESOLVED}, {"captures": CAPTURES, "ttl": Int(minimum=1)})
@@ -487,6 +499,10 @@ def walk_panes(doc: dict):
         if block["type"] == "figure":
             for j, pane in enumerate(block["panes"]):
                 yield f"{path}.panes[{j}]", pane
+
+
+# Fields that were replaced, and by what.
+_REPLACED = {"lede": "replaced by summary: {what, why, how}, one sentence each"}
 
 
 def _suggest(word: str, options) -> str:
@@ -606,7 +622,7 @@ def _validate_fields(spec: Obj, value: dict, path: str, problems: list[Problem])
         if key in fields:
             validate(fields[key], element, _join(path, key), problems)
         else:
-            hint = _suggest(key, fields)
+            hint = _suggest(key, fields) or _REPLACED.get(key, "")
             problems.append(Problem("error", _join(path, key), "unknown field", hint))
 
 

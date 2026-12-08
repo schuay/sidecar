@@ -11,7 +11,11 @@
     "component": "maglev"
   },
   "title": "Propagate AdditiveSafeInt across Float64 Phis",
-  "lede": "A Float64 Phi that feeds int32 arithmetic pays for a range check at every use. This change proves the check redundant where range analysis can, and otherwise moves it off the hot path by building an Int32 Phi next to the Float64 one.",
+  "summary": {
+    "what": "Removes the range checks on Float64 Phis, or moves them off the hot path.",
+    "why": "A Float64 Phi that feeds int32 arithmetic pays for a range check at every use.",
+    "how": "Where range analysis can prove the check redundant, it is dropped. Otherwise an Int32 Phi is built next to the Float64 one, and the check moves off the hot path."
+  },
   "files": {
     "src/maglev/maglev-graph-optimizer.cc": {"role": "core", "note": "Both Phi transformations and the folding rules", "outline": [
       {"from": ["^MaglevGraphOptimizer::MaglevGraphOptimizer(", "^namespace {"], "to": "^}  // namespace", "text": "Helpers for the two Phi transformations"},

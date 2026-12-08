@@ -117,7 +117,8 @@ def render(
     if subtitle:
         out.append(subtitle)
     out.append("")
-    out.append(resolved["lede"])
+    for name, text in resolved["summary"].items():
+        out.append(f"{name.capitalize()}: {text}")
     files = resolved.get("files") or []
     if files:
         out.append("")

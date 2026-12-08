@@ -30,6 +30,7 @@ from .schema import (
     MAX_CAPTURE_BYTES,
     MAX_CAPTURES,
     MAX_ROWS,
+    OLD_SOURCE,
     PUSH,
     SOURCE,
     STORED,
@@ -563,8 +564,10 @@ def _check_style(doc: dict) -> list[Problem]:
     diff = has_diff(doc.get("anchor") or {})
 
     placeholder("title", doc["title"])
-    placeholder("lede", doc["lede"])
-    markdown("lede", doc["lede"])
+    for name, text in doc["summary"].items():
+        placeholder(f"summary.{name}", text)
+        markdown(f"summary.{name}", text)
+        budget(f"summary.{name}", text, "summary line")
     for i, section in enumerate(doc["sections"]):
         placeholder(f"sections[{i}].title", section["title"])
 
@@ -786,7 +789,7 @@ def check_stored(stored) -> list[Problem]:
     validate(STORED, stored, "", problems)
     if problems:
         return problems
-    problems = check_shape(SOURCE, stored["source"], resolved=False, prefix="source")
+    problems = check_shape(OLD_SOURCE, stored["source"], resolved=False, prefix="source")
     if problems:
         return problems
     problems = _check_local_reads(stored["source"])

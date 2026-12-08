@@ -99,12 +99,14 @@ not a checklist — **skip every primitive that does not earn its space**:
   and `unverified` notes) still beat abstract prose.
 - **Say each thing once**: Let figures and anchored notes carry explanations.
   Skip `prose` blocks that only preview or narrate the figure below them, and do
-  not repeat the same claim across `lede`, `prose`, `notes`, and
+  not repeat the same claim across `summary`, `prose`, `notes`, and
   `risks`. Let length follow complexity and scope, not padding.
 - **Honesty**: Mark `status: "verified"` *only* when backed by a command-backed
   capture (not `{}`). Use `unverified` for reading-only inferences and `review`
   where human judgement is needed.
-- **Formatting**: Keep `lede` and `notes` crisp and within budgets.
+- **Summary**: `what`, `why`, `how` — one plain sentence each (two at most),
+  understandable without knowing the subsystem.
+- **Formatting**: Keep `summary` lines and `notes` crisp and within budgets.
   `caption` is plain text — do not put markdown backticks or `**` in captions.
 - **Mandatory verification loop**:
   1. Run `sidecar check DIR/walkthrough.json --resolve --strict`. Fix every error

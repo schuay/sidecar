@@ -118,7 +118,11 @@ def scaffold(
     doc: dict = {
         "version": SCHEMA_VERSION,
         "title": title[:200],
-        "lede": "TODO: what this walkthrough shows and why, in two or three sentences.",
+        "summary": {
+            "what": "TODO: what the change does, in one sentence.",
+            "why": "TODO: the problem it solves, in one sentence.",
+            "how": "TODO: the approach, in one sentence.",
+        },
         "sections": [
             {
                 "id": "overview",

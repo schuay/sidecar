@@ -34,6 +34,7 @@ from .document.paths import capture_path
 from .document.resolve import collect_captures, diagnose, pane_lines
 from .document.schema import (
     DOC_ID_RE,
+    OLD_RESOLVED,
     RESOLVED,
     SCHEMA_VERSION,
     SOURCE,
@@ -195,7 +196,7 @@ def open_page(target: str | Path, repo: str | None = None) -> tuple[str, list[Pr
         key = str(target).split("#")[0]
         resolved, warnings = client.get_page(key), []
         # The page lands on this machine, so the server is not relied on.
-        problems = check_shape(RESOLVED, resolved, resolved=True)
+        problems = check_shape(OLD_RESOLVED, resolved, resolved=True)
         if problems:
             raise ClientError(
                 "the server returned an unusable document: " + "; ".join(map(str, problems[:5]))

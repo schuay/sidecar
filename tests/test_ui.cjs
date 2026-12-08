@@ -195,7 +195,7 @@ function sampleGerritDoc() {
   return {
     version: 1,
     title: 'Fix range propagation',
-    lede: 'Short summary.',
+    summary: {what: 'Short summary.', why: 'Why.', how: 'How.'},
     anchor: {
       commit: 'abc1234',
       label: 'CL 42 · PS3',
@@ -960,7 +960,7 @@ test('Walkthrough: anchorless, local-file, versioned v1, and forward-compatible 
     version: 1,
     future_top_level_field: 'ignored',
     title: 'Local investigation',
-    lede: 'No Gerrit, no files map.',
+    summary: {what: 'No Gerrit, no files map.', why: 'Why.', how: 'How.'},
     anchor: {label: 'b90d736', component: 'compiler', owner: 'dev'},
     sections: [
       {
@@ -1003,7 +1003,7 @@ test('Walkthrough: anchorless, local-file, versioned v1, and forward-compatible 
   const capOnly = {
     version: 1,
     title: 'Profile only',
-    lede: 'Just captures.',
+    summary: {what: 'Just captures.', why: 'Why.', how: 'How.'},
     sections: [{id: 's', kicker: '1', title: 'S', blocks: [{type: 'prose', md: 'Hi.'}]}],
   };
   const ctrl3 = ui.Walkthrough(capOnly, root);
@@ -1032,7 +1032,8 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
   const {doc} = makeEnv();
   const root = doc.createElement('div');
   const hostile = sampleGerritDoc();
-  hostile.lede = '<img src=x onerror=alert(1)> `safe()`';
+  hostile.summary.what = '<img src=x onerror=alert(1)> `safe()`';
+  hostile.summary.html = '<img src=x>';
   hostile.files[0].link = '//evil.example/phish';
   hostile.files[0].role = 'core x" onclick="alert(1)';
   hostile.sections[0].blocks[0].md = '<img src=x onerror=alert(1)> `<b>ok</b>`';
@@ -1046,9 +1047,24 @@ test('security: escapes HTML, rejects unsafe links, sanitizes classes', () => {
   assert.strictEqual(root.querySelectorAll('a.sc-file-link').length, 0);
   assert.strictEqual(root.querySelectorAll('a.sc-src').length, 0);
 
-  const ledeHtml = root.querySelector('.sc-lede').innerHTML;
+  const lines = root.querySelectorAll('.sc-summary dd');
+  assert.deepStrictEqual(root.querySelectorAll('.sc-summary dt').map(dt => dt.textContent()),
+      ['What', 'Why', 'How']);
+  assert.ok(!lines[0].innerHTML.includes('<img'), lines[0].innerHTML);
+  assert.ok(lines[0].innerHTML.includes('<code>safe()</code>'), lines[0].innerHTML);
+  assert.strictEqual(root.querySelectorAll('.sc-lede').length, 0);
+
+  // A page stored before the summary existed shows its lede, escaped too.
+  const old = sampleGerritDoc();
+  delete old.summary;
+  old.lede = '<img src=x onerror=alert(1)> `safe()`';
+  const oldRoot = doc.createElement('div');
+  const oldCtrl = ui.Walkthrough(old, oldRoot);
+  const ledeHtml = oldRoot.querySelector('.sc-lede').innerHTML;
   assert.ok(!ledeHtml.includes('<img'), ledeHtml);
   assert.ok(ledeHtml.includes('<code>safe()</code>'), ledeHtml);
+  assert.strictEqual(oldRoot.querySelectorAll('.sc-summary').length, 0);
+  oldCtrl.destroy();
 
   const proseHtml = root.querySelector('.sc-prose p').innerHTML;
   assert.ok(!proseHtml.includes('<img'), proseHtml);

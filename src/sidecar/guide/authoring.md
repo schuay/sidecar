@@ -185,14 +185,20 @@ Use each element only where it makes the change clearer:
 - The attention list names concrete risks, most severe first, each with a
   figure that shows the code.
 - Be brief: every sentence must help the reader. Prose has no length limit,
-  but the check warns where layout needs things short: `note` 240 chars,
-  `risk` 400, 7 notes per figure, and 80 lines per pane.
+  but the check warns where layout needs things short: a `summary` line 200
+  chars, `note` 240 chars, `risk` 400, 7 notes per figure, and 80 lines per pane.
 - Say each thing once: let figures and notes carry explanations instead of
   repeating them in `prose` that only previews the figure below, or re-arguing
   them in `risks`. Omit `risks` when they add no clarity.
-- Write plain prose, especially in `lede`. Describe concepts in
+- Open with the `summary`: `what` the change does, `why` it is needed, and
+  `how` it does it. One sentence each, two at most, in the simplest words
+  that are still true; the check warns past 200 characters. A reader who
+  stops there should know what the change is. Name no internal pass or type
+  that the sentence can do without, and leave numbers to `metrics`. The
+  sections expand these lines; they do not repeat them.
+- Write plain prose. Describe concepts in
   words and let the figures show the code; do not pack snippets or backticks
-  into the lede. Use `` `code` `` sparingly in prose and notes — only for
+  into the summary. Use `` `code` `` sparingly in prose and notes — only for
   exact identifiers or operators that would otherwise be ambiguous, not every
   pass or concept name. Figure `caption` is plain text (no markdown).
 - Write from a fresh read of the change. An author who wrote the change will

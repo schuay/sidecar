@@ -689,7 +689,7 @@ class _Resolver:
         result = {
             "version": doc["version"],
             "title": doc["title"],
-            "lede": doc["lede"],
+            "summary": doc["summary"],
             "sections": sections,
         }
         resolved_anchor = ctx.resolved_anchor()

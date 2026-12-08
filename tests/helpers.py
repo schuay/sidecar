@@ -107,7 +107,7 @@ def document(commit: str, repo: Path | None = None, blocks: list | None = None) 
     return {
         "version": 1,
         "title": "Change things",
-        "lede": "What and why.",
+        "summary": {"what": "What and why.", "why": "Why.", "how": "How."},
         "anchor": anchor,
         "files": {
             "src/a.cc": {"role": "core", "note": "The change."},

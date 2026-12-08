@@ -50,7 +50,12 @@ def local_document(path: str) -> dict:
     pane = {"kind": "source", "path": path, "ranges": [[1, 1]]}
     figure = {"type": "figure", "id": "f", "panes": [pane]}
     section = {"id": "s", "kicker": "1", "title": "Code", "blocks": [figure]}
-    return {"version": 1, "title": "Local", "lede": "Lede.", "sections": [section]}
+    return {
+        "version": 1,
+        "title": "Local",
+        "summary": {"what": "Lede.", "why": "Why.", "how": "How."},
+        "sections": [section],
+    }
 
 
 class ScaffoldTest(unittest.TestCase):
@@ -112,7 +117,7 @@ class ClientTest(unittest.TestCase):
 
         status, out, err = run_cli("check", str(target / "walkthrough.json"), "--resolve")
         self.assertEqual(status, 0, err)
-        self.assertEqual(out.count("placeholder text"), 3)
+        self.assertEqual(out.count("placeholder text"), 5)
 
         status, _, err = run_cli("init", str(target), "--repo", str(self.repo), "--change", URL)
         self.assertEqual(status, 1)
@@ -203,7 +208,7 @@ class ClientTest(unittest.TestCase):
 
     def test_strict_fails_on_warnings(self):
         doc = document(self.commits["change"], self.repo)
-        doc["lede"] = "TODO"
+        doc["summary"]["why"] = "TODO"
         path = write(self.root / "strict", doc)
         self.assertEqual(run_cli("check", str(path))[0], 0)
         self.assertEqual(run_cli("check", str(path), "--strict")[0], 1)
@@ -558,6 +563,7 @@ class ClientTest(unittest.TestCase):
         # The guide repeats the budgets in prose.
         guide = " ".join(out.split())
         for stated in (
+            f"a `summary` line {BUDGETS['summary line']} chars",
             f"`note` {BUDGETS['note']} chars",
             f"`risk` {BUDGETS['risk']}",
             f"{BUDGETS['notes per figure']} notes per figure",
@@ -726,7 +732,7 @@ class PushTest(unittest.TestCase):
         local_doc = {
             "version": 1,
             "title": "Throwaway local",
-            "lede": "Quick note.",
+            "summary": {"what": "Quick note.", "why": "Why.", "how": "How."},
             "sections": [
                 {
                     "id": "s",
@@ -812,6 +818,17 @@ class PushTest(unittest.TestCase):
             stored = {"meta": {"rev": 1}, "source": source, "captures": {}}
             operations.write_pulled(stored, self.root / f"pulled{i}")
             self.assertTrue((self.root / f"pulled{i}/walkthrough.json").is_file())
+
+    def test_pull_accepts_a_document_stored_with_a_lede(self):
+        # It can still be fetched, and says what to change before a push.
+        old = local_document("src/demo.js")
+        old["lede"] = old.pop("summary")["what"]
+        stored = {"meta": {"rev": 1}, "source": old, "captures": {}}
+        operations.write_pulled(stored, self.root / "old")
+        status, out, _ = run_cli("check", str(self.root / "old/walkthrough.json"))
+        self.assertEqual(status, 1)
+        self.assertIn("lede: unknown field", out)
+        self.assertIn("replaced by summary", out)
 
     def test_pull_refuses_files_the_document_does_not_reference(self):
         source = document(self.commits["change"])
