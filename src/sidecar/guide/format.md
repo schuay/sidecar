@@ -13,12 +13,30 @@ consumers ignore unknown optional fields.
 | `version` | Required integer, currently `1`. |
 | `title`, `lede` | Heading and a two- or three-sentence summary. |
 | `anchor` | Optional resolution context (see below). Omit for captures-only walkthroughs. |
-| `files` | Optional per changed path (when diffed): `role` (`core`, `support`, `mechanical`, `test`) and `note`. Sizes come from git. |
+| `files` | Optional per changed path (when diffed): `role` (`core`, `support`, `mechanical`, `test`), `note` and `outline` (see below). Sizes come from git. |
 | `captures` | One entry per capture file a pane shows, keyed by `captures/<name>`: `command`, the argument list that produced it, and optional `cwd`, the directory it ran in (relative to the document's folder, or starting with `~/` or `/`). `{}` marks a file the author wrote, such as a script a run takes as input. `sidecar capture` writes the entries. |
 | `sections` | `id`, `kicker`, `title`, `blocks`. |
 
 Section and figure ids are lowercase letters, digits and dashes, unique
 across the document, and not `rail` or `root`.
+
+## Outline
+
+A file's `outline` says what its parts do. The change map shows it when the
+file is unfolded: a condensed diff with one short label beside each mark. It
+is a list of 1 to 12 marks:
+
+| Field | |
+|---|---|
+| `from` | Landmark of the line, or of a region's first line, in the file at `anchor.commit`. Searched from the top of the file for every mark. |
+| `to` | Optional landmark of a region's last line, searched from `from`'s line. |
+| `text` | What the lines do, in at most 80 characters of inline markdown. |
+
+A mark with `to` is a region and is drawn as a brace; one without names a
+single line. A region may lie inside one other region; regions that cross
+are an error. A region of up to 12 lines is shown whole, a longer one by its
+first two lines and its last. Removed lines are shown. A figure that shows
+lines of a mark is linked from its label.
 
 ## Anchor (optional, progressive layers)
 

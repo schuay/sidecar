@@ -1,24 +1,26 @@
 // SPDX-License-Identifier: MIT
 
 // ChangeMap: diff summary table of changed files with role dots, proportional
-// add/remove bars, notes, and optional external or editor-open actions.
+// add/remove bars, notes, and optional external or editor-open actions. A
+// file with an outline unfolds to show it.
 
 (function (global, factory) {
   'use strict';
   const deps = typeof module === 'object' && module.exports
-      ? {...require('../dom.js'), ...require('./path.js')}
+      ? {...require('../dom.js'), ...require('./path.js'), ...require('./outline.js')}
       : global.SidecarUI;
   const api = factory(deps);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else Object.assign(global.SidecarUI, api);
-})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, isExternalHttps, PathLabel}) => {
+})(typeof globalThis !== 'undefined' ? globalThis : this, ({createContext, isExternalHttps, PathLabel, Outline}) => {
 
   const VALID_ROLES = new Set(['core', 'support', 'mechanical', 'test']);
   const FOLD_THRESHOLD = 10;
   const FOLD_VISIBLE = 8;
 
-  // Derive per-file walkthrough coverage (which figures show each file, and
-  // whether it is listed in a skim block) directly from resolved sections.
+  // Derive per-file walkthrough coverage (which figures show each file and
+  // which of its lines, and whether it is listed in a skim block) directly
+  // from resolved sections.
   function collectCoverage(sections) {
     const byPath = new Map();
     const entry = p => {
@@ -31,15 +33,17 @@
         if (!b || typeof b !== 'object') continue;
         if (b.type === 'figure') {
           figNum++;
-          const seen = new Set();
+          const seen = new Map();
           for (const pane of b.panes || []) {
-            if (pane.kind !== 'source' || !pane.path || seen.has(pane.path)) continue;
-            seen.add(pane.path);
-            entry(pane.path).figures.push({
-              id: b.id,
-              n: figNum,
-              title: b.title || b.id,
-            });
+            if (pane.kind !== 'source' || !pane.path) continue;
+            if (!seen.has(pane.path)) {
+              const fig = {id: b.id, n: figNum, title: b.title || b.id, spans: []};
+              seen.set(pane.path, fig);
+              entry(pane.path).figures.push(fig);
+            }
+            for (const seg of pane.segments || []) {
+              seen.get(pane.path).spans.push([seg.start, seg.end]);
+            }
           }
         } else if (b.type === 'skim') {
           for (const item of b.items || []) {
@@ -104,7 +108,8 @@
       return null;
     }
 
-    const rows = files.map(f => {
+    const outlines = [];
+    const rows = files.flatMap(f => {
       const role = VALID_ROLES.has(f.role) ? f.role : '';
       let extra = false;
       if (shouldFold) {
@@ -141,7 +146,25 @@
           cov && ' ',
           cov);
 
-      return h('div', {class: `sc-file${extraCls}`},
+      const marks = f.outline && Array.isArray(f.outline.marks) ? f.outline.marks.length : 0;
+      let fold = null;
+      let outline = null;
+      if (marks) {
+        const info = coverage ? coverage.get(f.path) : null;
+        outline = Outline(f, ctx, {figures: info ? info.figures : [], onJump: jumpTo});
+        outline.element.classList.add('sc-file-outline');
+        if (extra) outline.element.classList.add('sc-file-extra');
+        fold = h('button', {
+          type: 'button',
+          class: 'sc-file-fold',
+          'aria-expanded': 'false',
+          'aria-label': `Outline of ${f.path}`,
+          title: `What the parts of this file do (${marks})`,
+        });
+      }
+
+      const row = h('div', {class: `sc-file${extraCls}${marks ? ' has-outline' : ''}`},
+          fold,
           h('span', {class: role ? `sc-role ${role}` : 'sc-role'}, h('i'), role),
           pathCell,
           h('span', {class: 'sc-bar'},
@@ -152,11 +175,41 @@
                   h('span', {class: 'p'}, `+${f.added}`), ' ',
                   h('span', {class: 'm'}, `−${f.removed}`))),
           noteCell);
+      if (!outline) return [row];
+
+      const toggle = open => {
+        row.classList.toggle('open', open);
+        fold.setAttribute('aria-expanded', String(open));
+        if (open) outline.refresh();
+      };
+      outlines.push(toggle);
+      // The whole row unfolds the outline, except what it links to.
+      row.addEventListener('click', e => {
+        const target = e && e.target && typeof e.target.closest === 'function' ? e.target : null;
+        const hit = target && (target.closest('a') || target.closest('button'));
+        if (hit && hit !== fold) return;
+        toggle(!row.classList.contains('open'));
+      });
+      return [row, outline.element];
     });
 
+    let unfoldAll = null;
+    if (outlines.length > 1) {
+      let all = false;
+      unfoldAll = h('button', {
+        type: 'button',
+        class: 'sc-map-unfold',
+        onclick: () => {
+          all = !all;
+          for (const toggle of outlines) toggle(all);
+          unfoldAll.textContent = all ? 'Fold outlines' : 'Unfold outlines';
+        },
+      }, 'Unfold outlines');
+    }
     const map = h('div', {class: hiddenCount ? 'sc-map folded' : 'sc-map'},
         h('div', {class: 'sc-map-head'},
             h('b', {}, 'Change map'),
+            unfoldAll,
             h('span', {}, `${files.length} files  +${added} −${removed}`)),
         rows);
 

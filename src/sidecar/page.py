@@ -29,6 +29,7 @@ UI_JS_FILES = (
     "elements/pane.js",
     "elements/diagram.js",
     "elements/figure.js",
+    "elements/outline.js",
     "elements/change-map.js",
     "elements/hero.js",
     "elements/blocks.js",

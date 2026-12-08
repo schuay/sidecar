@@ -25,6 +25,14 @@ from .paths import capture_path
 from .schema import BUDGETS, MAX_GAP_CONTEXT, walk_panes
 from .source import SourceContext, short, split_lines
 
+# A region of an outline up to OUTLINE_WHOLE lines is shown whole; a longer
+# one shows its first and last lines. Shown lines this close are joined, as
+# a gap would take a row of its own.
+OUTLINE_WHOLE = 12
+OUTLINE_HEAD = 2
+OUTLINE_TAIL = 1
+OUTLINE_JOIN = 2
+
 
 def removed_line_hint(pane: dict, landmark: str) -> str:
     """Return a hint if `landmark` matches a removed line in a resolved pane.
@@ -305,7 +313,6 @@ class _Resolver:
                     out["edges"] = [dict(e) for e in pane["edges"]]
             return out
         ctx = self.ctx
-        pane_rev = pane.get("rev")
         name = pane["path"] if pane["kind"] == "source" else pane["file"]
         pane_ctx = f"#{fig_id}, {name}" if fig_id else name
         styles: dict[int, list[dict]] = {}
@@ -318,6 +325,31 @@ class _Resolver:
                 lines = pane_lines(ctx, self.base, pane, path)
         except ResolveError as e:
             raise ResolveError(e.detail, e.hint, e.path, pane_ctx) from None
+        spans = self.ranges(lines, pane["ranges"], f"{path}.ranges", pane_ctx)
+        resolved = self.shown(pane, lines, styles, spans, path)
+        total_rows = sum(len(seg["rows"]) for seg in resolved["segments"])
+        if total_rows > BUDGETS["lines per pane"]:
+            self.warn(
+                f"{path}.ranges",
+                f"{total_rows} lines; the budget is {BUDGETS['lines per pane']}",
+                "narrow the ranges or split the pane",
+                pane_ctx,
+            )
+        return resolved
+
+    def shown(
+        self,
+        pane: dict,
+        lines: list[str],
+        styles: dict[int, list[dict]],
+        spans: list[tuple[int, int]],
+        path: str,
+    ) -> dict:
+        """Return the resolved form of a source or capture pane that shows
+        the line spans `spans` of `lines`."""
+        ctx = self.ctx
+        pane_rev = pane.get("rev")
+        name = pane["path"] if pane["kind"] == "source" else pane["file"]
         added, removed = set(), {}
         # Only mark diff lines for the anchor's commit, not another revision
         # shown for comparison.
@@ -348,10 +380,8 @@ class _Resolver:
             return out
 
         segments = []
-        total_rows = 0
-        for start, end in self.ranges(lines, pane["ranges"], f"{path}.ranges", pane_ctx):
+        for start, end in spans:
             rows = build_rows(start, end, include_tail_removed=True)
-            total_rows += len(rows)
             seg: dict = {"start": start, "end": end, "rows": rows}
             if segments:
                 prev_end = segments[-1]["end"]
@@ -361,14 +391,6 @@ class _Resolver:
                     if len(gap_rows) <= MAX_GAP_CONTEXT:
                         seg["gap_before"] = gap_rows
             segments.append(seg)
-
-        if total_rows > BUDGETS["lines per pane"]:
-            self.warn(
-                f"{path}.ranges",
-                f"{total_rows} lines; the budget is {BUDGETS['lines per pane']}",
-                "narrow the ranges or split the pane",
-                pane_ctx,
-            )
 
         resolved = {
             "kind": pane["kind"],
@@ -391,6 +413,106 @@ class _Resolver:
             elif ctx.commit_sha:
                 resolved["rev"] = short(ctx.commit_sha)
         return resolved
+
+    def outline(self, name: str, marks: list[dict], path: str) -> dict | None:
+        """Resolve a changed file's marks to lines, and to the condensed
+        diff they are shown beside."""
+        pane = {"kind": "source", "path": name, "removed": True}
+        try:
+            lines = pane_lines(self.ctx, self.base, pane, path)
+        except ResolveError as e:
+            self.fail(ResolveError(e.detail, "marks name lines of the file as changed", path))
+            return None
+        found = []
+        for i, mark in enumerate(marks):
+            where = f"{path}[{i}]"
+            try:
+                start = self.locate(
+                    lines, mark["from"], 1, f"{where}.from", warn_ambiguous=True, context=name
+                )
+                end = start
+                if "to" in mark:
+                    end = self.locate(lines, mark["to"], start, f"{where}.to", context=name)
+            except ResolveError as e:
+                self.fail(e)
+                continue
+            found.append((start, -end, i))
+        if len(found) < len(marks):
+            return None
+        found.sort()
+        # Regions may nest, once; one line may lie anywhere.
+        ok = True
+        enclosing: list[tuple[int, int, int]] = []
+        for start, neg_end, i in found:
+            end = -neg_end
+            if end == start:
+                continue
+            while enclosing and enclosing[-1][1] < start:
+                enclosing.pop()
+            if enclosing and end > enclosing[-1][1]:
+                outer_start, outer_end, j = enclosing[-1]
+                self.fail(
+                    ResolveError(
+                        f"lines {start}-{end} overlap lines {outer_start}-{outer_end} of "
+                        f"{path}[{j}]",
+                        "a region lies inside another, or apart from it",
+                        f"{path}[{i}]",
+                        name,
+                    )
+                )
+                ok = False
+            elif len(enclosing) > 1:
+                self.fail(
+                    ResolveError(
+                        f"lines {start}-{end} are nested three deep",
+                        "nest regions once at most",
+                        f"{path}[{i}]",
+                        name,
+                    )
+                )
+                ok = False
+            enclosing.append((start, end, i))
+        if not ok:
+            return None
+        spans: list[tuple[int, int]] = []
+        for start, neg_end, _ in found:
+            end = -neg_end
+            if end - start < OUTLINE_WHOLE:
+                spans.append((start, end))
+            else:
+                spans.append((start, start + OUTLINE_HEAD - 1))
+                spans.append((end - OUTLINE_TAIL + 1, end))
+        merged: list[tuple[int, int]] = []
+        for start, end in sorted(spans):
+            if merged and start - merged[-1][1] - 1 <= OUTLINE_JOIN:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        view = self.shown(pane, lines, {}, merged, path)
+        rows = sum(len(seg["rows"]) for seg in view["segments"])
+        if rows > BUDGETS["lines per outline"]:
+            self.warn(
+                path,
+                f"{rows} lines; the budget is {BUDGETS['lines per outline']}",
+                "mark fewer or shorter regions; figures show the code in full",
+                name,
+            )
+        if len(marks) > BUDGETS["marks per file"]:
+            self.warn(
+                path,
+                f"{len(marks)} marks; the budget is {BUDGETS['marks per file']}",
+                "an outline says what the parts of a file do, not every hunk",
+                name,
+            )
+        return {
+            "lang": view["lang"],
+            "segments": view["segments"],
+            "marks": [
+                {"start": start, "end": -neg_end, "text": marks[i]["text"]}
+                for start, neg_end, i in found
+            ],
+            **({"rev": view["rev"]} if "rev" in view else {}),
+        }
 
     def anchor(self, pane: dict, anchor: dict, path: str, fig_id: str = "") -> dict:
         """Resolve a note anchor to a line range inside a resolved pane."""
@@ -529,7 +651,13 @@ class _Resolver:
                         f"no {' or '.join(missing)}",
                         "say what this file contributes; the change map shows it",
                     )
-                entry = {**stat, **meta}
+                entry = {**stat, **{k: v for k, v in meta.items() if k != "outline"}}
+                if "outline" in meta:
+                    outline = self.outline(
+                        stat["path"], meta["outline"], f"files[{stat['path']!r}].outline"
+                    )
+                    if outline:
+                        entry["outline"] = outline
                 if ctx.change:
                     entry["link"] = gerrit.link(ctx.change, stat["path"])
                 files.append(entry)

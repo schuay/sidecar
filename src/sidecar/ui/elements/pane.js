@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 // CodePane: a single source or capture code panel with diff markers, line
-// gaps, syntax highlighting, and an optional open-location action.
+// gaps, syntax highlighting, and an optional open-location action. With
+// {head: false} it has no header naming the file.
 
 (function (global, factory) {
   'use strict';
@@ -15,7 +16,7 @@
 
   const VALID_ROW_TYPES = new Set(['ctx', 'add', 'del']);
 
-  function CodePane(pane, context) {
+  function CodePane(pane, context, options = {}) {
     const ctx = createContext(context);
     const {h, onOpenLocation} = ctx;
     const segments = Array.isArray(pane.segments) ? pane.segments : [];
@@ -57,7 +58,7 @@
       sourceAction = h('span', {class: 'sc-src'}, 'captured');
     }
 
-    const head = h('div', {class: 'sc-pane-head'},
+    const head = options.head === false ? null : h('div', {class: 'sc-pane-head'},
         pane.label && h('span', {class: 'sc-label'}, pane.label),
         h('span', {class: 'sc-where', title: pane.path},
           shortDir(dir), h('b', {}, base), rangeSuffix),

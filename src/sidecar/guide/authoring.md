@@ -165,6 +165,12 @@ Use each element only where it makes the change clearer:
 - Give every changed file in `files` a role and a one-line note on what it
   contributes. The change map at the top of the page is the reader's first
   overview and the place they return to; the check warns on gaps.
+- Give a `core` file an `outline`: what each part of it does, so that the
+  reader can choose what to read. A region label names the part ("Helpers
+  shared by both passes"); a line label says the one thing to know about
+  that line. Labels state what the code is; claims about it belong in
+  figure notes, which carry a `status`. Mark the parts, not every hunk: the
+  check warns past 8 marks or 60 lines, and a `mechanical` file needs none.
 - To follow a path through the code (a call chain, an entry point, how a
   value flows), use a `stack` figure: short excerpts top to bottom, each with
   a few lines of context and its notes beside it.

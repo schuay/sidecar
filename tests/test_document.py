@@ -11,10 +11,12 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import document, make_repo
 
 from sidecar.document import ansi, compose, landmarks, schema, text
+from sidecar.document import resolve as resolver
 from sidecar.document.check import check_shape, check_source, errors
 from sidecar.document.resolve import diagnose
 from sidecar.document.schema import BUDGETS, RESOLVED, SOURCE, json_schema, validate
@@ -592,6 +594,79 @@ class ResolveTest(unittest.TestCase):
         resolved = self.resolve(document(self.commits["change"]))
         pane = resolved["sections"][0]["blocks"][0]["panes"][1]
         self.assertEqual([r["t"] for r in pane["segments"][0]["rows"]], ["add"])
+
+    def outline_of(self, marks):
+        doc = document(self.commits["change"])
+        doc["files"]["src/a.cc"]["outline"] = marks
+        problems, resolved = self.check(doc)
+        files = {f["path"]: f for f in resolved["files"]} if resolved else {}
+        return problems, files.get("src/a.cc", {}).get("outline")
+
+    def test_outline_marks_regions_and_lines(self):
+        problems, outline = self.outline_of(
+            [
+                {"from": "// two", "text": "A line."},
+                {"from": "int b()", "to": "^}", "text": "A region."},
+                {"from": "return 10", "text": "Replaced."},
+            ]
+        )
+        self.assertEqual(problems, [])
+        # In file order, a region before what lies inside it.
+        self.assertEqual(
+            outline["marks"],
+            [
+                {"start": 2, "end": 2, "text": "Replaced."},
+                {"start": 5, "end": 8, "text": "A region."},
+                {"start": 7, "end": 7, "text": "A line."},
+            ],
+        )
+        # Lines 3 and 4 lie between the marks and are shown: a gap that
+        # small would take a row itself. The removed line is shown too.
+        self.assertEqual([(s["start"], s["end"]) for s in outline["segments"]], [(2, 8)])
+        self.assertEqual(
+            [(r.get("n"), r["t"]) for r in outline["segments"][0]["rows"]][:2],
+            [(None, "del"), (2, "add")],
+        )
+        self.assertEqual((outline["lang"], outline["rev"]), ("cpp", "PS2"))
+        self.assertEqual(
+            check_shape(RESOLVED, self.resolve(document(self.commits["change"])), True), []
+        )
+
+    def test_outline_folds_a_long_region(self):
+        marks = [{"from": 1, "to": 8, "text": "All of it."}]
+        with mock.patch.object(resolver, "OUTLINE_WHOLE", 4):
+            problems, outline = self.outline_of(marks)
+        self.assertEqual(problems, [])
+        segments = outline["segments"]
+        self.assertEqual([(s["start"], s["end"]) for s in segments], [(1, 2), (8, 8)])
+        self.assertEqual([r["n"] for r in segments[1]["gap_before"]], [3, 4, 5, 6, 7])
+
+    def test_outline_regions_nest_once_and_do_not_cross(self):
+        crossing = [
+            {"from": 1, "to": 5, "text": "One."},
+            {"from": 3, "to": 8, "text": "Two."},
+        ]
+        problems, outline = self.outline_of(crossing)
+        self.assertIsNone(outline)
+        found = problems_at(problems)
+        self.assertIn("overlap lines 1-5", found["files['src/a.cc'].outline[1]"].message)
+        deep = [
+            {"from": 1, "to": 8, "text": "One."},
+            {"from": 2, "to": 7, "text": "Two."},
+            {"from": 5, "to": 6, "text": "Three."},
+            {"from": 6, "text": "A line may lie anywhere."},
+        ]
+        problems, outline = self.outline_of(deep)
+        self.assertIsNone(outline)
+        self.assertEqual(list(problems_at(problems)), ["files['src/a.cc'].outline[2]"])
+        problems, outline = self.outline_of(deep[:2] + deep[3:])
+        self.assertEqual(problems, [])
+        self.assertEqual(len(outline["marks"]), 3)
+
+    def test_outline_landmark_not_found(self):
+        problems, outline = self.outline_of([{"from": "int c()", "text": "Gone."}])
+        self.assertIsNone(outline)
+        self.assertEqual(list(problems_at(problems)), ["files['src/a.cc'].outline[0].from"])
 
     def test_files_and_binary_counts(self):
         resolved = self.resolve(document(self.commits["change"]))

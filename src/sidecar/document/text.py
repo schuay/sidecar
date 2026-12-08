@@ -126,6 +126,11 @@ def render(
             role = entry.get("role", "")
             size = f"+{entry['added']} -{entry['removed']}"
             out.append(f"  {role:<10} {entry['path']}  {size}  {entry.get('note', '')}".rstrip())
+            for mark in entry.get("outline", {}).get("marks", []):
+                lines = str(mark["start"])
+                if mark["end"] > mark["start"]:
+                    lines += f"-{mark['end']}"
+                out.append(f"  {'':<10}   {lines:<11} {mark['text']}")
     for sec in resolved["sections"]:
         out.append("")
         out.append(f"== {sec['kicker']}: {sec['title']}  #{sec['id']}")

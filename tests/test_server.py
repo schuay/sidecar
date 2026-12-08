@@ -55,6 +55,15 @@ def source(patchset=1):
     }
 
 
+def outline(text="what it does", end=1, n=1):
+    """A resolved file's outline with one mark."""
+    return {
+        "lang": "cpp",
+        "segments": [{"start": 1, "end": 1, "rows": [{"n": n, "t": "add", "text": "int a;"}]}],
+        "marks": [{"start": 1, "end": end, "text": text}],
+    }
+
+
 def payload(patchset=1, ttl=None):
     row = {"n": 1, "t": "add", "text": "<script>alert(1)</script>"}
     pane = {
@@ -605,6 +614,18 @@ class ServerTest(unittest.TestCase):
             "resolved.files[0].link": lambda d: d["resolved"]["files"][0].update(
                 link="http://example.org/"
             ),
+            "resolved.files[0].outline.marks[0].text": lambda d: d["resolved"]["files"][0].update(
+                outline=outline(text="x" * 81)
+            ),
+            "resolved.files[0].outline.marks[0]": lambda d: d["resolved"]["files"][0].update(
+                outline=outline(end=2)
+            ),
+            "resolved.files[0].outline.segments[0]": lambda d: d["resolved"]["files"][0].update(
+                outline=outline(n=7)
+            ),
+            "resolved.files[0].outline.html": lambda d: d["resolved"]["files"][0].update(
+                outline={**outline(), "html": "<p>"}
+            ),
             "resolved.sections[0].id": lambda d: d["resolved"]["sections"][0].update(
                 id='x" onclick="y'
             ),
@@ -777,6 +798,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.store.list(), [])
         self.assertEqual(check_push(payload()), [])
         self.assertEqual(check_push(anchorless_payload()), [])
+        outlined = payload()
+        outlined["resolved"]["files"][0].update(outline=outline())
+        self.assertEqual(check_push(outlined), [])
         # Refs resolve differently in each checkout that pulls the document.
         pinned = {
             "source.anchor.commit": lambda d: d["source"]["anchor"].update(commit="HEAD"),

@@ -665,6 +665,131 @@ test('Phase 5: clickable line numbers and ChangeMap walkthrough coverage chips',
   ctrlHost.destroy();
 });
 
+function sampleOutlineFile() {
+  const row = n => ({n, t: 'add', text: `line ${n}`});
+  return {
+    path: 'src/a.cc',
+    added: 9,
+    removed: 0,
+    role: 'core',
+    note: 'Main change',
+    link: 'https://review.example.org/c/v8/v8/+/42/3/src/a.cc',
+    outline: {
+      lang: 'cpp',
+      rev: 'PS3',
+      segments: [
+        {start: 1, end: 2, rows: [row(1), row(2)]},
+        {start: 5, end: 9, rows: [5, 6, 7, 8, 9].map(row), gap_before: [row(3), row(4)]},
+      ],
+      marks: [
+        {start: 1, end: 9, text: 'Outer <b>region</b>'},
+        {start: 5, end: 7, text: 'Inner `region`'},
+        {start: 6, end: 6, text: 'One line'},
+        {start: 40, end: 41, text: 'Not shown'},
+      ],
+    },
+  };
+}
+
+test('Outline: labels, braces, leaders, hover and figure chips', () => {
+  const {doc, observers} = makeEnv();
+  const jumped = [];
+  const outline = ui.Outline(sampleOutlineFile(), {document: doc}, {
+    figures: [
+      {id: 'fig-a', n: 1, title: 'A', spans: [[6, 6]]},
+      {id: 'fig-b', n: 2, title: 'B', spans: [[20, 30]]},
+    ],
+    onJump: id => jumped.push(id),
+  });
+  const el = outline.element;
+  assert.strictEqual(el.querySelectorAll('.sc-pane-head').length, 0);
+  const labels = el.querySelectorAll('.sc-ol-label');
+  assert.deepStrictEqual(labels.map(l => l.has('region')), [true, true, false, true]);
+  // Document text is escaped; inline markdown is rendered.
+  assert.strictEqual(labels[0].querySelector('span').innerHTML, 'Outer &lt;b&gt;region&lt;/b&gt;');
+  assert.strictEqual(labels[1].querySelector('span').innerHTML, 'Inner <code>region</code>');
+  // A figure is offered where it shows lines of the mark.
+  assert.deepStrictEqual(labels.map(l => l.querySelectorAll('.sc-cov-chip').length), [1, 1, 1, 0]);
+  labels[2].querySelector('.sc-cov-chip').dispatch('click', {});
+  assert.deepStrictEqual(jumped, ['fig-a']);
+
+  outline.refresh();
+  const groups = el.querySelectorAll('.sc-ol-mark');
+  assert.strictEqual(groups.length, 3);
+  assert.strictEqual(el.querySelectorAll('.sc-ol-mark .brace').length, 2);
+  assert.strictEqual(el.querySelectorAll('.sc-ol-mark .lead').length, 3);
+  assert.deepStrictEqual(labels.map(l => l.has('lost')), [false, false, false, true]);
+  // The stand-in puts every row at the same place: the labels all want one
+  // spot, and are spread around it without overlap.
+  const tops = labels.slice(0, 3).map(l => parseFloat(l.styleProps['--sc-y'])).sort((a, b) => a - b);
+  assert.deepStrictEqual(tops.map(t => t - tops[0]), [0, 23, 46]);
+  assert.strictEqual(tops[1] + 10, 100);
+
+  // Hovering a row selects the innermost mark on it; a label, its own.
+  const rows = el.querySelectorAll('.sc-row');
+  const line6 = rows.find(r => r.dataset.n === '6');
+  const line5 = rows.find(r => r.dataset.n === '5');
+  assert.ok(line6.has('sc-ol-point') && !line5.has('sc-ol-point'));
+  el.dispatch('mouseover', {target: line5});
+  assert.ok(labels[1].has('on') && line5.has('on') && line6.has('on'));
+  assert.ok(!rows.find(r => r.dataset.n === '1').has('on'));
+  assert.deepStrictEqual(groups.filter(g => g.has('on')).map(g => g.dataset.mark), ['1']);
+  el.dispatch('mouseover', {target: labels[0]});
+  assert.ok(labels[0].has('on') && !labels[1].has('on'));
+  assert.ok(rows.find(r => r.dataset.n === '1').has('on'));
+  el.dispatch('mouseleave');
+  assert.ok(!el.has('active') && !line5.has('on'));
+
+  // Lines revealed by expanding a gap join the marks that cover them.
+  el.querySelector('.sc-gap-btn').dispatch('click');
+  el.dispatch('mouseover', {target: labels[0]});
+  assert.ok(el.querySelectorAll('.sc-row').find(r => r.dataset.n === '3').has('on'));
+
+  assert.strictEqual(observers.length, 1);
+  outline.destroy();
+  assert.ok(observers[0].disconnected);
+});
+
+test('Outline: marks that cross or lack numbers still draw', () => {
+  const {doc} = makeEnv();
+  const file = sampleOutlineFile();
+  file.outline.marks = [
+    {start: 1, end: 6, text: 'a'},
+    {start: 5, end: 9, text: 'b'},
+    {start: 6, end: 8, text: 'c'},
+    {start: 'x', end: 2, text: 'd'},
+    null,
+  ];
+  const outline = ui.Outline(file, {document: doc});
+  outline.refresh();
+  assert.strictEqual(outline.element.querySelectorAll('.sc-ol-label').length, 3);
+  assert.strictEqual(outline.element.querySelectorAll('.sc-ol-mark .brace').length, 3);
+});
+
+test('ChangeMap: a file with an outline unfolds it', () => {
+  const {doc} = makeEnv();
+  const plain = sampleGerritDoc().files[0];
+  const map = ui.ChangeMap([sampleOutlineFile(), {...plain, path: 'src/b.cc'}], {document: doc});
+  const rows = map.querySelectorAll('.sc-file');
+  assert.deepStrictEqual(rows.map(r => r.has('has-outline')), [true, false]);
+  assert.strictEqual(map.querySelectorAll('.sc-outline').length, 1);
+  assert.strictEqual(map.querySelectorAll('.sc-file-fold').length, 1);
+  const fold = rows[0].querySelector('.sc-file-fold');
+  rows[0].dispatch('click', {target: rows[0]});
+  assert.ok(rows[0].has('open'));
+  assert.strictEqual(fold.attrs['aria-expanded'], 'true');
+  // The link to the file still leads there, and does not fold the outline.
+  rows[0].dispatch('click', {target: rows[0].querySelector('.sc-file-link')});
+  assert.ok(rows[0].has('open'));
+  rows[0].dispatch('click', {target: fold});
+  assert.ok(!rows[0].has('open'));
+  // One outline needs no control for all of them.
+  assert.strictEqual(map.querySelectorAll('.sc-map-unfold').length, 0);
+  const both = ui.ChangeMap([sampleOutlineFile(), sampleOutlineFile()], {document: doc});
+  both.querySelector('.sc-map-unfold').dispatch('click');
+  assert.deepStrictEqual(both.querySelectorAll('.sc-file').map(r => r.has('open')), [true, true]);
+});
+
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {
   const pagePy = fs.readFileSync(path.join(__dirname, '../src/sidecar/page.py'), 'utf8');
   const match = pagePy.match(/UI_JS_FILES\s*=\s*\(([\s\S]*?)\)/);

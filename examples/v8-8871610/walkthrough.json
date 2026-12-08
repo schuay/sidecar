@@ -13,11 +13,28 @@
   "title": "Propagate AdditiveSafeInt across Float64 Phis",
   "lede": "A Float64 Phi that feeds int32 arithmetic pays for a range check at every use. This change proves the check redundant where range analysis can, and otherwise moves it off the hot path by building an Int32 Phi next to the Float64 one.",
   "files": {
-    "src/maglev/maglev-graph-optimizer.cc": {"role": "core", "note": "Both Phi transformations and the folding rules"},
+    "src/maglev/maglev-graph-optimizer.cc": {"role": "core", "note": "Both Phi transformations and the folding rules", "outline": [
+      {"from": ["^MaglevGraphOptimizer::MaglevGraphOptimizer(", "^namespace {"], "to": "^}  // namespace", "text": "Helpers for the two Phi transformations"},
+      {"from": "NodeBase* FindTailEagerDeoptAnchor", "to": ["NodeBase* FindTailEagerDeoptAnchor", "^}"], "text": "Finds a deopt frame that a moved check can borrow"},
+      {"from": "OptimizeSafeIntLoopPhis(graph);", "text": "Both run before the main pass, and only with range analysis"},
+      {"from": "^void MaglevGraphOptimizer::OptimizeSafeIntLoopPhis", "to": ["^void MaglevGraphOptimizer::OptimizeSafeIntLoopPhis", "^}"], "text": "**Loops:** hoist the checks of a shift-register chain"},
+      {"from": "ZoneAbslFlatHashSet<Phi*> checked_on_all_exits(zone);", "text": "A Phi counts only if every exit checks it"},
+      {"from": "^void MaglevGraphOptimizer::OptimizeSafeIntDiamondPhis", "to": ["^void MaglevGraphOptimizer::OptimizeSafeIntDiamondPhis", "^}"], "text": "**Diamonds:** move the check into the predecessor that needs it"},
+      {"from": "if (Phi* phi = input->TryCast<Phi>()) {", "to": ["if (Phi* phi = input->TryCast<Phi>()) {", "^  }"], "text": "A truncation of a split Phi reads the Int32 Phi"},
+      {"from": "^ProcessResult MaglevGraphOptimizer::VisitTruncateAsSafeIntToInt32", "to": ["^ProcessResult MaglevGraphOptimizer::VisitTruncateAsSafeIntToInt32", "^}"], "text": "Folds a check that a range or a split Phi makes redundant"}
+    ]},
     "src/maglev/maglev-graph-optimizer.h": {"role": "mechanical", "note": "Declarations, one new map member"},
     "src/maglev/maglev-ir.h": {"role": "support", "note": "HoleyFloat64Constant::range()"},
-    "src/maglev/maglev-range-analysis.h": {"role": "core", "note": "Range propagation through conversions, narrowing after checks"},
-    "src/maglev/maglev-range.h": {"role": "support", "note": "AdditiveSafeInt as known range and widening step"},
+    "src/maglev/maglev-range-analysis.h": {"role": "core", "note": "Range propagation through conversions, narrowing after checks", "outline": [
+      {"from": "if constexpr ((NodeT::kProperties.is_conversion()", "to": "UnionUpdate(node, r);", "text": "Conversions forward the range of their input"},
+      {"from": "} else if constexpr (std::is_same_v<NodeT,", "to": "UnionUpdate(node, Range::Int32());", "text": "A SafeInt check narrows its input from here on"},
+      {"from": "UnionUpdate(node, Range::Uint32());", "text": "Uint32 nodes get a default range, as Int32 does"},
+      {"from": "Range init = phi->is_int32()", "to": "ranges_.InitializeRangeIfMissing(block, phi, init);", "text": "Uint32 Phis start from the Uint32 range"}
+    ]},
+    "src/maglev/maglev-range.h": {"role": "support", "note": "AdditiveSafeInt as known range and widening step", "outline": [
+      {"from": ["#define KNOWN_RANGES(V)", "V(AdditiveSafeInt"], "to": "kMaxAdditiveSafeIntegerFeedback)", "text": "`AdditiveSafeInt` as a named range"},
+      {"from": ["#define WIDENING_STEPS(V)", "V(AdditiveSafeInt"], "to": "kMaxAdditiveSafeIntegerFeedback)", "text": "and as a widening step before `All`"}
+    ]},
     "test/mjsunit/maglev/truncate-safe-int-loop-phi-backedge.js": {"role": "test", "note": "Backedge refinement must not prove the previous iteration's value"},
     "test/mjsunit/maglev/truncate-safe-int-phi.js": {"role": "test", "note": "Six cases; see the finding on case 2"}
   },

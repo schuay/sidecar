@@ -12,6 +12,7 @@ module.exports = Object.freeze({
   ...require('./elements/pane.js'),
   ...require('./elements/diagram.js'),
   ...require('./elements/figure.js'),
+  ...require('./elements/outline.js'),
   ...require('./elements/change-map.js'),
   ...require('./elements/hero.js'),
   ...require('./elements/blocks.js'),

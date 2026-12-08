@@ -153,6 +153,10 @@ def check_references(doc: dict, resolved: bool, prefix: str = "") -> list[Proble
             _check_table(block, path, refs)
         elif kind == "figure":
             rows += _check_figure(block, path, refs)
+    if resolved:
+        for i, entry in enumerate(doc.get("files", [])):
+            if "outline" in entry:
+                rows += _check_outline(entry["outline"], f"files[{i}].outline", refs)
     if rows > MAX_ROWS:
         refs.error("sections", f"{rows} code rows; at most {MAX_ROWS} are accepted")
     return refs.problems
@@ -213,6 +217,16 @@ def _check_table(block: dict, path: str, refs: _References) -> None:
             )
         if "see" in row:
             refs.target(row["see"], f"{path}.rows[{i}].see")
+
+
+def _check_outline(outline: dict, path: str, refs: _References) -> int:
+    """Check a resolved file's outline: its rows as those of a pane, and
+    that each mark names lines it shows. Returns how many rows it has."""
+    shown, rows = _check_rows({"kind": "source", **outline}, path, refs)
+    for i, mark in enumerate(outline["marks"]):
+        if mark["start"] > mark["end"] or not {mark["start"], mark["end"]} <= shown:
+            refs.error(f"{path}.marks[{i}]", "does not name lines the outline shows")
+    return rows
 
 
 def _check_figure(block: dict, path: str, refs: _References) -> int:

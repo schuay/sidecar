@@ -48,6 +48,10 @@ MAX_LANDMARK_STEPS = 8
 MAX_LANDMARK_TEXT = 300
 MAX_RANGES = 12
 MAX_GAP_CONTEXT = 40
+# A file's outline in the change map: marks beside a condensed diff. A label
+# has one line beside the code, so its text is short.
+MAX_MARKS = 12
+MAX_MARK_TEXT = 80
 MAX_ROWS = 20000
 MAX_CAPTURES = 64
 MAX_CAPTURE_BYTES = 512 * 1024
@@ -61,6 +65,8 @@ BUDGETS = {
     "risk": 400,
     "notes per figure": 7,
     "lines per pane": 80,
+    "marks per file": 8,
+    "lines per outline": 60,
     "ranks top to bottom": 5,
     "ranks left to right": 4,
     "ranks left to right beside a pane": 3,
@@ -239,33 +245,53 @@ def _diagram_pane() -> Obj:
     )
 
 
+def _segments(limit: int) -> Items:
+    """The lines a resolved pane shows: runs of rows, in file order."""
+    # Colored runs of a captured line, as offsets into its text.
+    style = Items(Obj({"start": Int(), "end": Int(), "style": Items(Choice(STYLES), 2, 1)}), 200)
+    row = Tagged(
+        "t",
+        {
+            "ctx": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
+            "add": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
+            "del": Obj({"text": Text(2000)}, {"n": Int(), "style": style}),
+        },
+    )
+    segment = Obj(
+        {
+            "start": Int(),
+            "end": Int(),
+            "rows": Items(row, 2000, 1),
+        },
+        {
+            # Optional collapsed lines filling a small gap before this segment.
+            "gap_before": Items(row, MAX_GAP_CONTEXT, 1),
+        },
+    )
+    return Items(segment, limit, 1)
+
+
+def _outline(resolved: bool) -> Obj | Items:
+    """A file's marks: a region of lines, or one line, and what it does."""
+    if resolved:
+        mark = Obj({"start": Int(), "end": Int(), "text": Text(MAX_MARK_TEXT)})
+        return Obj(
+            {
+                "lang": Choice(LANGS),
+                # A long region shows its first and last lines only.
+                "segments": _segments(2 * MAX_MARKS),
+                "marks": Items(mark, MAX_MARKS, 1),
+            },
+            {"rev": Text(20)},
+        )
+    mark = Obj({"from": Landmark(), "text": Text(MAX_MARK_TEXT)}, {"to": Landmark()})
+    return Items(mark, MAX_MARKS, 1)
+
+
 def _pane(resolved: bool) -> Tagged:
     diagram = _diagram_pane()
     if resolved:
-        # Colored runs of a captured line, as offsets into its text.
-        style = Items(
-            Obj({"start": Int(), "end": Int(), "style": Items(Choice(STYLES), 2, 1)}), 200
-        )
-        row = Tagged(
-            "t",
-            {
-                "ctx": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
-                "add": Obj({"n": Int(), "text": Text(2000)}, {"style": style}),
-                "del": Obj({"text": Text(2000)}, {"n": Int(), "style": style}),
-            },
-        )
-        segment = Obj(
-            {
-                "start": Int(),
-                "end": Int(),
-                "rows": Items(row, 2000, 1),
-            },
-            {
-                # Optional collapsed lines filling a small gap before this segment.
-                "gap_before": Items(row, MAX_GAP_CONTEXT, 1),
-            },
-        )
-        body = {"path": Text(300), "lang": Choice(LANGS), "segments": Items(segment, 12, 1)}
+        body = {"path": Text(300), "lang": Choice(LANGS), "segments": _segments(MAX_RANGES)}
         optional = {"label": Text(60), "command": Text(MAX_COMMAND)}
         return Tagged(
             "kind",
@@ -361,7 +387,7 @@ def _blocks(resolved: bool, nested: bool = False) -> Items:
 
 def document_spec(resolved: bool) -> Obj:
     about = {"component": Text(60), "owner": Text(100)}
-    role = {"role": Choice(ROLES), "note": Text(300)}
+    role = {"role": Choice(ROLES), "note": Text(300), "outline": _outline(resolved)}
     if resolved:
         anchor_spec = Obj(
             {},
