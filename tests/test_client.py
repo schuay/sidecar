@@ -338,7 +338,8 @@ class ClientTest(unittest.TestCase):
         # its wrapper finds it from wherever the plugin is installed.
         lib = target / "lib/sidecar"
         self.assertTrue((lib / "cli.py").is_file())
-        self.assertTrue((lib / "guide/format.md").is_file())
+        for name in ("prompt.md", "authoring.md", "format.md"):
+            self.assertTrue((lib / "guide" / name).is_file())
         self.assertFalse([d for d in ("ui", "host", "antigravity") if (lib / d).exists()])
         env = {**os.environ, "HOME": str(home)}
         env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"

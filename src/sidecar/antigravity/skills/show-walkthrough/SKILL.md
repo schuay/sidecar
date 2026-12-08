@@ -70,16 +70,19 @@ document or the published page changed.
 Before writing or editing a `walkthrough.json`, read the guides — do not guess
 field names or types, or which elements a page needs:
 
+-   `PLUGIN/lib/sidecar/guide/prompt.md` is the place to start: how to go
+    about a walkthrough, from investigation to the checks before publishing,
+    and which element to choose when.
 -   `PLUGIN/lib/sidecar/guide/authoring.md` is the authoring guide: the shape
     of a page, when to use each element, and how to word it. Read it in full
     before writing a new walkthrough.
 -   `PLUGIN/lib/sidecar/guide/format.md` is the format reference: every field
     and what it means. Read the section of each element you use.
 -   `sidecar guide --brief` prints the schema, enums, and budgets on one page,
-    for looking up a field while writing. It does not replace the two files.
+    for looking up a field while writing. It does not replace the files above.
 -   `sidecar schema` prints the JSON Schema.
 
-Read the two files directly: `sidecar guide` prints both together, ~20 KB,
+Read the files directly: `sidecar guide` prints the last two together, ~20 KB,
 which often truncates in terminal output.
 
 Typical workflow:

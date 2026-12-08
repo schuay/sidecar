@@ -50,6 +50,8 @@ src/sidecar/
     admin.py          administration of stored documents without a token;
                       the layer under the `admin` commands
   guide/              authoring guide and format reference; `sidecar guide`
+                      prints them. prompt.md is the prompt to hand an agent
+                      that writes a walkthrough
   ui/                 reusable host-free UI elements, tokens, and Walkthrough composer
   host/               web page chrome (web.js, web.css, watch.js) for standalone,
                       served, and watched pages; antigravity.js and
@@ -69,7 +71,6 @@ tests/
   viewer_smoke.cjs    runs the standalone page scripts in Node against a DOM stand-in
   test_plugin.cjs     Antigravity plugin backend and page scripts in Node,
                       against stand-ins for the host
-PROMPT.md             toplevel authoring prompt for agents writing walkthroughs
 examples/             complete walkthroughs with their captures
 docs/                 server
 scripts/              git hook, hook installer, screenshot helper

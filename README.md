@@ -96,7 +96,7 @@ owner can change it.
 
 ## More
 
-- [Agent prompt](PROMPT.md) — point an agent here to write an effective walkthrough
+- [Agent prompt](src/sidecar/guide/prompt.md) — point an agent here to write an effective walkthrough
 - [Writing a walkthrough](src/sidecar/guide/authoring.md)
 - [Document format](src/sidecar/guide/format.md)
 - [Server: documents, routes, security model](docs/server.md)
