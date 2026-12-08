@@ -13,6 +13,17 @@ from .store import TOKEN_NAME_RE, Store
 DEFAULT_OWNER = "admin"
 
 
+def documents(store: Store) -> list[dict]:
+    """Return every stored document with `created`, the time of its first
+    revision. They are grouped by owner, oldest first within one."""
+    entries = []
+    for entry in store.list():
+        revisions = store.revision_summaries(entry["id"])
+        created = revisions[0]["pushed_at"] if revisions else entry["pushed_at"]
+        entries.append({**entry, "created": created})
+    return sorted(entries, key=lambda e: (e["owner"], e["created"]))
+
+
 def find(store: Store, ref: str) -> str:
     """Return the id of the document that `ref` names."""
     doc_id = store.resolve_id(ref)

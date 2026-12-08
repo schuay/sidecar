@@ -1074,7 +1074,9 @@ class PushTest(unittest.TestCase):
             status, out2, err = run_cli("admin", "list", "--data", data_dir)
             self.assertEqual(status, 0, err)
             self.assertEqual(out1, out2)
-            self.assertIn(f"{doc_id}\t/{slug}\tagent\trev 1", out1)
+            self.assertRegex(
+                out1, rf"{doc_id}\t/{slug}\tagent\trev 1\t\d{{4}}-\d\d-\d\d \d\d:\d\d\t-\t"
+            )
 
             # Pull by page slug works and extracts source + captures.
             pulled_dir = self.root / "admin-pulled"

@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sidecar.document.check import check_push
+from sidecar.server import admin
 from sidecar.server.app import make_server
 from sidecar.server.store import NotOwner, Store, valid_doc_id
 from sidecar.watch import make_watch_server
@@ -513,6 +514,21 @@ class ServerTest(unittest.TestCase):
         again = json.loads(self.create()[1])
         self.assertNotEqual(again["slug"], slug)
         self.assertNotEqual(again["id"], doc_id)
+
+    def test_admin_lists_by_owner_then_creation(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(Path(d))
+            t0 = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
+            at = lambda minutes: t0 + timedelta(minutes=minutes)
+            late = store.create(payload(), pushed_by="b", now=at(2))
+            other = store.create(payload(), pushed_by="a", now=at(3))
+            early = store.create(payload(), pushed_by="b", now=at(1))
+            # A later revision does not change when a document was created.
+            store.update(early["id"], payload(), pushed_by="b", now=at(9))
+            listed = admin.documents(store)
+            self.assertEqual([e["id"] for e in listed], [other["id"], early["id"], late["id"]])
+            self.assertEqual(listed[1]["created"], at(1).isoformat())
+            self.assertEqual(listed[1]["rev"], 2)
 
     def test_retention_policy_and_sweep(self):
         with tempfile.TemporaryDirectory() as d:

@@ -324,12 +324,17 @@ def cmd_token(args) -> int:
     return 0
 
 
+def _minute(timestamp: str | None) -> str:
+    """A stored UTC timestamp to the minute, or '-' for none."""
+    return timestamp[:16].replace("T", " ") if timestamp else "-"
+
+
 def cmd_admin_list(args) -> int:
-    for doc in Store(_data_dir(args)).list():
+    for doc in admin.documents(Store(_data_dir(args))):
         label = f" [{doc['label']}]" if doc.get("label") else ""
-        exp = f"\texpires {doc['expires_at']}" if doc.get("expires_at") else ""
         print(
-            f"{doc['id']}\t/{doc['slug']}\t{doc['owner']}\trev {doc['rev']}{exp}\t"
+            f"{doc['id']}\t/{doc['slug']}\t{doc['owner']}\trev {doc['rev']}\t"
+            f"{_minute(doc['created'])}\t{_minute(doc.get('expires_at'))}\t"
             f"{doc['title']}{label}"
         )
     return 0
@@ -606,7 +611,9 @@ def build_parser() -> argparse.ArgumentParser:
     data(p)
     admin_sub = p.add_subparsers(dest="admin_action", required=True, metavar="ACTION")
 
-    ap = admin_sub.add_parser("list", help="list stored documents, slugs, and owners")
+    ap = admin_sub.add_parser(
+        "list", help="list stored documents by owner: id, slug, owner, rev, created, expires (UTC)"
+    )
     data(ap, suppress=True)
     ap.set_defaults(run=cmd_admin_list)
 
