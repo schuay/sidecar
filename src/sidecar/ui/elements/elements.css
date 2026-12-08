@@ -95,21 +95,23 @@
   font: 500 11px/1 var(--sc-mono); color: var(--sc-muted);
 }
 .sc-map-unfold:hover { color: var(--sc-accent); }
-.sc-file.has-outline { position: relative; cursor: pointer; }
+.sc-file.has-outline { cursor: pointer; }
 .sc-file-fold {
-  position: absolute; left: -19px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
-  display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer;
-  color: var(--sc-muted); transition: color .15s;
+  display: inline-flex; align-items: center; gap: 5px; vertical-align: middle;
+  margin-left: 4px; padding: 2px 7px 2px 6px; border: 0; border-radius: 999px; cursor: pointer;
+  font: 600 10px/1.2 var(--sc-mono); color: var(--sc-accent);
+  background: color-mix(in srgb, var(--sc-accent) 10%, transparent);
+  transition: background-color .15s;
 }
 .sc-file-fold::before {
-  content: ""; width: 5px; height: 5px; margin-left: -2px;
+  content: ""; width: 4px; height: 4px; margin: 0 1px 0 0;
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
   transform: rotate(-45deg); transition: transform .15s;
 }
-.sc-file.open .sc-file-fold::before { transform: rotate(45deg); margin: -2px 0 0; }
+.sc-file.open .sc-file-fold::before { transform: rotate(45deg); margin: -2px 1px 0 0; }
 .sc-file.has-outline:hover .sc-file-fold,
 .sc-file.open .sc-file-fold,
-.sc-file-fold:focus-visible { color: var(--sc-accent); }
+.sc-file-fold:focus-visible { background: color-mix(in srgb, var(--sc-accent) 20%, transparent); }
 .sc-file.open { border-bottom-color: transparent; }
 .sc-outline {
   display: none; grid-template-columns: minmax(0, 1fr) minmax(210px, 37%);

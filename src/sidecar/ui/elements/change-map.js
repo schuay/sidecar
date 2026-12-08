@@ -17,6 +17,13 @@
   const VALID_ROLES = new Set(['core', 'support', 'mechanical', 'test']);
   const FOLD_THRESHOLD = 10;
   const FOLD_VISIBLE = 8;
+  // The first core file's outline starts unfolded, to show that files
+  // unfold, unless it would push the page down by more lines than this.
+  const OPEN_LINES = 25;
+
+  function outlineLines(outline) {
+    return (outline.segments || []).reduce((n, seg) => n + (seg.rows || []).length, 0);
+  }
 
   // Derive per-file walkthrough coverage (which figures show each file and
   // which of its lines, and whether it is listed in a skim block) directly
@@ -109,6 +116,7 @@
     }
 
     const outlines = [];
+    let opened = false;
     const rows = files.flatMap(f => {
       const role = VALID_ROLES.has(f.role) ? f.role : '';
       let extra = false;
@@ -140,12 +148,6 @@
         }, pathNode);
       }
 
-      const cov = coverageChips(f.path);
-      const noteCell = h('span', {class: 'sc-note-text'},
-          f.note || '',
-          cov && ' ',
-          cov);
-
       const marks = f.outline && Array.isArray(f.outline.marks) ? f.outline.marks.length : 0;
       let fold = null;
       let outline = null;
@@ -159,12 +161,19 @@
           class: 'sc-file-fold',
           'aria-expanded': 'false',
           'aria-label': `Outline of ${f.path}`,
-          title: `What the parts of this file do (${marks})`,
-        });
+          title: 'What the parts of this file do',
+        }, `outline \u00b7 ${marks}`);
       }
 
+      const cov = coverageChips(f.path);
+      const noteCell = h('span', {class: 'sc-note-text'},
+          f.note || '',
+          cov && ' ',
+          cov,
+          fold && ' ',
+          fold);
+
       const row = h('div', {class: `sc-file${extraCls}${marks ? ' has-outline' : ''}`},
-          fold,
           h('span', {class: role ? `sc-role ${role}` : 'sc-role'}, h('i'), role),
           pathCell,
           h('span', {class: 'sc-bar'},
@@ -183,6 +192,10 @@
         if (open) outline.refresh();
       };
       outlines.push(toggle);
+      if (!opened && role === 'core' && !extra && outlineLines(f.outline) <= OPEN_LINES) {
+        opened = true;
+        toggle(true);
+      }
       // The whole row unfolds the outline, except what it links to.
       row.addEventListener('click', e => {
         const target = e && e.target && typeof e.target.closest === 'function' ? e.target : null;
@@ -202,9 +215,9 @@
         onclick: () => {
           all = !all;
           for (const toggle of outlines) toggle(all);
-          unfoldAll.textContent = all ? 'Fold outlines' : 'Unfold outlines';
+          unfoldAll.textContent = all ? 'Fold all outlines' : 'Unfold all outlines';
         },
-      }, 'Unfold outlines');
+      }, 'Unfold all outlines');
     }
     const map = h('div', {class: hiddenCount ? 'sc-map folded' : 'sc-map'},
         h('div', {class: 'sc-map-head'},

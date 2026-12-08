@@ -67,16 +67,20 @@ document or the published page changed.
 
 ## Author a walkthrough
 
-Before writing or editing a `walkthrough.json`, read the format first — do not
-guess field names or types:
+Before writing or editing a `walkthrough.json`, read the guides — do not guess
+field names or types, or which elements a page needs:
 
--   `sidecar guide --brief` prints the compact schema, enums, and budgets
-    cheatsheet (start here — it fits in tool output without truncation).
--   For the full authoring guide or format reference, read
-    `PLUGIN/lib/sidecar/guide/authoring.md` or
-    `PLUGIN/lib/sidecar/guide/format.md` directly (running `sidecar guide`
-    prints both together, ~18 KB, which often truncates in terminal output).
+-   `PLUGIN/lib/sidecar/guide/authoring.md` is the authoring guide: the shape
+    of a page, when to use each element, and how to word it. Read it in full
+    before writing a new walkthrough.
+-   `PLUGIN/lib/sidecar/guide/format.md` is the format reference: every field
+    and what it means. Read the section of each element you use.
+-   `sidecar guide --brief` prints the schema, enums, and budgets on one page,
+    for looking up a field while writing. It does not replace the two files.
 -   `sidecar schema` prints the JSON Schema.
+
+Read the two files directly: `sidecar guide` prints both together, ~20 KB,
+which often truncates in terminal output.
 
 Typical workflow:
 

@@ -12,7 +12,8 @@ Every element must earn its space. Never fabricate code, measurements, or claims
 ## 1. Learn the exact format first
 
 Run `sidecar guide --brief` for the compact schema, enums, and budgets cheatsheet
-(or `sidecar guide` for the full authoring guide, `sidecar schema` for JSON Schema).
+and read `sidecar guide` in full for the authoring guide and format reference
+(`sidecar schema` prints the JSON Schema).
 Do not guess field names or syntax.
 
 ## 2. Investigate & capture before writing
@@ -83,7 +84,9 @@ not a checklist — **skip every primitive that does not earn its space**:
   multiple `[start, end]` ranges instead of dumping huge blocks; gaps <=40 lines
   automatically become expandable `▾ N lines` buttons in the viewer.
 - **Change Map (`files`), `risks`, and `skim`**: Give every changed file a `role`
-  and crisp one-line `note`. Omit `risks` when they add no clarity;
+  and crisp one-line `note`. Give each `core` file an `outline`: a few marks
+  that say what each part of the file does, so the reader can choose what to
+  read. Omit `risks` when they add no clarity;
   keep each `risks` item a terse pointer (`see`) rather than re-arguing figure
   notes. Move mechanical/boilerplate files into `skim`.
 

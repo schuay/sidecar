@@ -775,19 +775,31 @@ test('ChangeMap: a file with an outline unfolds it', () => {
   assert.strictEqual(map.querySelectorAll('.sc-outline').length, 1);
   assert.strictEqual(map.querySelectorAll('.sc-file-fold').length, 1);
   const fold = rows[0].querySelector('.sc-file-fold');
-  rows[0].dispatch('click', {target: rows[0]});
+  assert.strictEqual(fold.textContent(), 'outline \u00b7 4');
+  // The first core file's outline starts unfolded.
   assert.ok(rows[0].has('open'));
   assert.strictEqual(fold.attrs['aria-expanded'], 'true');
-  // The link to the file still leads there, and does not fold the outline.
-  rows[0].dispatch('click', {target: rows[0].querySelector('.sc-file-link')});
-  assert.ok(rows[0].has('open'));
-  rows[0].dispatch('click', {target: fold});
+  rows[0].dispatch('click', {target: rows[0]});
   assert.ok(!rows[0].has('open'));
+  assert.strictEqual(fold.attrs['aria-expanded'], 'false');
+  // The link to the file still leads there, and does not unfold the outline.
+  rows[0].dispatch('click', {target: rows[0].querySelector('.sc-file-link')});
+  assert.ok(!rows[0].has('open'));
+  rows[0].dispatch('click', {target: fold});
+  assert.ok(rows[0].has('open'));
   // One outline needs no control for all of them.
   assert.strictEqual(map.querySelectorAll('.sc-map-unfold').length, 0);
   const both = ui.ChangeMap([sampleOutlineFile(), sampleOutlineFile()], {document: doc});
+  const opened = () => both.querySelectorAll('.sc-file').map(r => r.has('open'));
+  assert.deepStrictEqual(opened(), [true, false]);
   both.querySelector('.sc-map-unfold').dispatch('click');
-  assert.deepStrictEqual(both.querySelectorAll('.sc-file').map(r => r.has('open')), [true, true]);
+  assert.deepStrictEqual(opened(), [true, true]);
+
+  // A long outline, or one of a file that is not core, starts folded.
+  const long = sampleOutlineFile();
+  long.outline.segments[1].rows = Array.from({length: 30}, (_, i) => ({n: 5 + i, t: 'add', text: ''}));
+  const rest = ui.ChangeMap([long, {...sampleOutlineFile(), role: 'support'}], {document: doc});
+  assert.deepStrictEqual(rest.querySelectorAll('.sc-file').map(r => r.has('open')), [false, false]);
 });
 
 test('browser bundle exports match CommonJS ui/index.js 1-to-1', () => {
