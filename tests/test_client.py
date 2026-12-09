@@ -1370,6 +1370,55 @@ token = "sidecar_rw"
             with self.assertRaisesRegex(SidecarError, pattern, msg=text):
                 config.load_client_config(cfg)
 
+    def test_http_helper_transport(self):
+        log_file = self.root / "helper-log.jsonl"
+        helper = self.root / "helper.py"
+        helper.write_text(
+            f"""import json, sys
+req = json.load(sys.stdin)
+with open({str(log_file)!r}, "a", encoding="utf-8") as f:
+    f.write(json.dumps({{"argv": sys.argv, "req": req}}) + "\\n")
+url = req["url"]
+if url.startswith("http://127.0.0.1:"):
+    print(json.dumps({{"fallback": True}}))
+elif url.endswith("/bad-details"):
+    body = json.dumps({{"error": "bad", "details": [{{"severity": "error", "path": "x", "message": "m"}}]}})
+    print(json.dumps({{"status": 422, "reason": "Unprocessable", "body": body}}))
+elif url.endswith("/fail-exit"):
+    sys.stderr.write("proxy auth failed\\n")
+    sys.exit(2)
+elif url.endswith("/bad-json"):
+    print("not json")
+else:
+    print(json.dumps({{"status": 200, "reason": "OK", "body": json.dumps({{"docs": []}})}}))
+""",
+            encoding="utf-8",
+        )
+        cmd = f"{sys.executable} {helper}"
+        with mock.patch.dict(os.environ, {"SIDECAR_HTTP_HELPER": cmd}):
+            # Intercepted HTTPS request: token arrives on stdin, never argv.
+            self.assertEqual(client.list_docs("https://proxy.example.org", "secret_tok"), [])
+            # Fallback lets loopback requests use the built-in client.
+            self.assertEqual(client.list_docs(self.url, self.token), [])
+            # Plain non-loopback http is refused before invoking the helper.
+            with self.assertRaisesRegex(ClientError, "over plain http"):
+                client.list_docs("http://proxy.example.org", "secret_tok")
+            # Helper HTTP 4xx with details maps to CheckFailed like urllib.
+            with self.assertRaises(CheckFailed) as caught:
+                client.get("https://proxy.example.org", "secret_tok", "bad-details")
+            self.assertEqual(caught.exception.problems[0].path, "x")
+            # Non-zero exit and malformed stdout become ClientError.
+            with self.assertRaisesRegex(ClientError, "proxy auth failed"):
+                client.get("https://proxy.example.org", "secret_tok", "fail-exit")
+            with self.assertRaisesRegex(ClientError, "invalid reply from http helper"):
+                client.get("https://proxy.example.org", "secret_tok", "bad-json")
+
+        records = [json.loads(line) for line in log_file.read_text().splitlines()]
+        first = records[0]
+        self.assertNotIn("secret_tok", " ".join(first["argv"]))
+        self.assertEqual(first["req"]["headers"]["Authorization"], "Bearer secret_tok")
+        self.assertFalse(any("http://proxy.example.org" in r["req"]["url"] for r in records))
+
 
 if __name__ == "__main__":
     unittest.main()

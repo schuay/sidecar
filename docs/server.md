@@ -72,6 +72,10 @@ tokens.
 - Tokens resolve as `$SIDECAR_TOKEN` > the matched profile's `token` >
   `local.token` (loopback only). A profile's token is only used for that
   profile or a matching URL, never sent to a different `--server` URL.
+- `$SIDECAR_HTTP_HELPER` optionally names an external command to execute HTTP
+  requests (e.g. through an authenticating proxy). It receives `{method, url,
+  headers, body, timeout}` as JSON on stdin and prints either `{"fallback":
+  true}` to use the built-in client or `{"status", "reason", "body"}`.
 
 ## Documents and retention
 

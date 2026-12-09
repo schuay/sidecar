@@ -6,7 +6,10 @@ caller."""
 from __future__ import annotations
 
 import json
+import os
 import re
+import shlex
+import subprocess
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit, urlunsplit
@@ -14,6 +17,7 @@ from urllib.parse import urlsplit, urlunsplit
 from .errors import CheckFailed, Problem, SidecarError
 
 TIMEOUT_SECONDS = 60
+HTTP_HELPER_ENV = "SIDECAR_HTTP_HELPER"
 # The path of a page on the server: a slug.
 PAGE_PATH_RE = re.compile(r"^/[a-z]+$")
 # Plain http is accepted only where the token cannot leave the machine.
@@ -40,36 +44,99 @@ def _opener(scheme: str) -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(_NoRedirect)
 
 
+def _raise_http_error(method: str, url: str, status: int, reason: str, raw: bytes) -> None:
+    try:
+        detail = json.loads(raw)
+    except ValueError:
+        detail = {}
+    if not isinstance(detail, dict):
+        detail = {}
+    message = f"{method} {url}: {status} {detail.get('error', reason)}"
+    details = detail.get("details")
+    if isinstance(details, list) and details:
+        problems = [Problem.from_dict(d) for d in details if isinstance(d, dict)]
+        raise CheckFailed(problems, message) from None
+    raise ClientError(message) from None
+
+
+def _helper_request(
+    helper: str, method: str, url: str, headers: dict[str, str], body: bytes | None
+) -> tuple[int, str, bytes] | None:
+    """Delegate an HTTP request to an external helper command when
+    `$SIDECAR_HTTP_HELPER` is set, e.g. for an authenticating proxy.
+
+    Request metadata (including headers and optional UTF-8 body) is passed as
+    JSON on stdin so tokens never appear on argv. The helper writes JSON to
+    stdout: either `{"fallback": true}` to use the built-in client, or
+    `{"status": int, "reason": str, "body": str}`."""
+    argv = shlex.split(helper)
+    if not argv:
+        return None
+    envelope = {
+        "method": method,
+        "url": url,
+        "headers": headers,
+        "body": body.decode("utf-8") if body is not None else None,
+        "timeout": TIMEOUT_SECONDS,
+    }
+    try:
+        proc = subprocess.run(
+            argv,
+            input=json.dumps(envelope, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            timeout=TIMEOUT_SECONDS + 5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ClientError(f"{method} {url}: http helper failed: {e}") from None
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout).strip() or f"http helper exited {proc.returncode}"
+        raise ClientError(f"{method} {url}: {err}")
+    try:
+        reply = json.loads(proc.stdout)
+    except ValueError as e:
+        raise ClientError(f"{method} {url}: invalid reply from http helper: {e}") from None
+    if isinstance(reply, dict) and reply.get("fallback") is True:
+        return None
+    if (
+        not isinstance(reply, dict)
+        or not isinstance(reply.get("status"), int)
+        or isinstance(reply.get("status"), bool)
+        or not isinstance(reply.get("body"), str)
+    ):
+        raise ClientError(f"{method} {url}: invalid reply from http helper")
+    return reply["status"], str(reply.get("reason") or ""), reply["body"].encode("utf-8")
+
+
 def _request(method: str, url: str, token: str | None, body: bytes | None = None) -> dict:
     parts = urlsplit(url)
     if parts.scheme == "http" and parts.hostname not in LOOPBACK:
         raise ClientError(f"refusing to talk to {parts.hostname} over plain http", "use https")
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ClientError(f"bad server URL: {url}")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        method=method,
-        headers={"Content-Type": "application/json"}
-        | ({"Authorization": f"Bearer {token}"} if token else {}),
+    headers = {"Content-Type": "application/json"} | (
+        {"Authorization": f"Bearer {token}"} if token else {}
     )
+    helper = os.environ.get(HTTP_HELPER_ENV, "").strip()
+    if helper:
+        via_helper = _helper_request(helper, method, url, headers, body)
+        if via_helper is not None:
+            status, reason, raw = via_helper
+            if not (200 <= status < 300):
+                _raise_http_error(method, url, status, reason, raw)
+            try:
+                return json.loads(raw)
+            except ValueError as e:
+                raise ClientError(f"{method} {url}: {e}") from None
+    request = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
         with _opener(parts.scheme).open(request, timeout=TIMEOUT_SECONDS) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as e:
         with e:
-            try:
-                detail = json.loads(e.read())
-            except ValueError:
-                detail = {}
-        if not isinstance(detail, dict):
-            detail = {}
-        message = f"{method} {url}: {e.code} {detail.get('error', e.reason)}"
-        details = detail.get("details")
-        if isinstance(details, list) and details:
-            problems = [Problem.from_dict(d) for d in details if isinstance(d, dict)]
-            raise CheckFailed(problems, message) from None
-        raise ClientError(message) from None
+            raw = e.read()
+        _raise_http_error(method, url, e.code, str(e.reason), raw)
     except urllib.error.URLError as e:
         raise ClientError(f"{method} {url}: {e.reason}") from None
     except (OSError, ValueError) as e:
