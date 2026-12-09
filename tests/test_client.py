@@ -1178,8 +1178,14 @@ token = "sidecar_remote"
             self.assertEqual(status, 0, err)
             self.assertIn("Change things", listed)
 
-            # A loopback profile without `token` falls back to local.token.
+            # A loopback profile without `token` falls back to local.token
+            # (and sees only documents owned by that token).
             self.assertEqual(operations.connection("local"), (self.url, local_token))
+            status, listed_local, err = run_cli("list", "--server", "local")
+            self.assertEqual(status, 0, err)
+            self.assertEqual(listed_local, "")
+            status, _, err = run_cli("push", str(path), "--server", "local")
+            self.assertEqual(status, 0, err)
             status, listed_local, err = run_cli("list", "--server", "local")
             self.assertEqual(status, 0, err)
             self.assertIn("Change things", listed_local)

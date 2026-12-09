@@ -284,17 +284,19 @@ class ServerTest(unittest.TestCase):
         # PUT to a nonexistent id is 404 (creation is POST only).
         self.assertEqual(self.update("aaaaaaaaaaaa")[0].status, 404)
 
-        _, data = self.request("GET", f"/api/docs/{first['id']}", token=self.read)
+        _, data = self.request("GET", f"/api/docs/{first['id']}", token=self.write)
         stored = json.loads(data)
         self.assertEqual(stored["resolved"]["title"], "Second")
         self.assertEqual(stored["meta"]["owner"], "writer")
         self.assertEqual(stored["revisions"], [1, 2])
         self.assertEqual(stored["captures"], {"captures/out.txt": "hello"})
-        _, data = self.request("GET", f"/api/docs/{first['id']}?rev=1", token=self.read)
+        _, data = self.request("GET", f"/api/docs/{first['id']}?rev=1", token=self.write)
         self.assertEqual(json.loads(data)["resolved"]["title"], "A <b>title</b>")
-        self.assertEqual(self.status("GET", f"/api/docs/{first['id']}?rev=9", token=self.read), 404)
-        self.assertEqual(self.status("GET", "/api/docs/zzzzzzzzzzzz", token=self.read), 404)
-        _, data = self.request("GET", "/api/docs", token=self.read)
+        self.assertEqual(
+            self.status("GET", f"/api/docs/{first['id']}?rev=9", token=self.write), 404
+        )
+        self.assertEqual(self.status("GET", "/api/docs/zzzzzzzzzzzz", token=self.write), 404)
+        _, data = self.request("GET", "/api/docs", token=self.write)
         listed = json.loads(data)["docs"]
         self.assertEqual(len(listed), 2)
         labels = {d["id"]: d.get("label") for d in listed}
@@ -372,12 +374,42 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=other), 403)
         self.assertEqual(self.store.revisions(doc_id), [1])
 
-        # Every token can read it.
-        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=other), 200)
-        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.read), 200)
-        # Another token can create its own document freely.
+        # Other tokens cannot list or pull another owner's document.
+        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=other), 404)
+        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.read), 404)
+        self.assertEqual(json.loads(self.request("GET", "/api/docs", token=other)[1])["docs"], [])
+        self.assertEqual(
+            json.loads(self.request("GET", "/api/docs", token=self.read)[1])["docs"], []
+        )
+        # Another token can create and see only its own document.
         other_doc = json.loads(self.create(payload(2), token=other)[1])
         self.assertEqual(self.update(other_doc["id"], payload(2))[0].status, 403)
+        self.assertEqual(
+            [d["id"] for d in json.loads(self.request("GET", "/api/docs", token=other)[1])["docs"]],
+            [other_doc["id"]],
+        )
+        self.assertEqual(
+            [
+                d["id"]
+                for d in json.loads(self.request("GET", "/api/docs", token=self.write)[1])["docs"]
+            ],
+            [doc_id],
+        )
+        self.assertEqual(self.status("GET", f"/api/docs/{other_doc['id']}", token=self.write), 404)
+        # Local admin sees all documents across owners.
+        self.assertEqual({d["id"] for d in admin.documents(self.store)}, {doc_id, other_doc["id"]})
+
+        # A read-only token for the same owner name can list and read its own docs.
+        reader_doc = admin.publish(self.store, payload(3), owner="reader")
+        self.assertEqual(
+            [
+                d["id"]
+                for d in json.loads(self.request("GET", "/api/docs", token=self.read)[1])["docs"]
+            ],
+            [reader_doc["id"]],
+        )
+        self.assertEqual(self.status("GET", f"/api/docs/{reader_doc['id']}", token=self.read), 200)
+        self.assertEqual(self.update(reader_doc["id"], payload(3), token=self.read)[0].status, 403)
 
         # Ownership follows the token's name, so a reissued token keeps it.
         self.store.revoke_token("writer")
@@ -508,7 +540,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=self.write), 200)
         self.assertEqual(self.status("GET", f"/{slug}"), 404)
         self.assertEqual(self.status("GET", f"/{slug}.json"), 404)
-        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.read), 404)
+        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.write), 404)
         self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=self.write), 404)
         # A new creation gets a fresh id and slug.
         again = json.loads(self.create()[1])
@@ -930,7 +962,7 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn("url", local_created)
         local_updated = json.loads(self.update(local_created["id"])[1])
         self.assertNotIn("url", local_updated)
-        local_listed = json.loads(self.request("GET", "/api/docs", token=self.read)[1])["docs"]
+        local_listed = json.loads(self.request("GET", "/api/docs", token=self.write)[1])["docs"]
         self.assertTrue(all("url" not in doc for doc in local_listed))
 
         for hsts, scheme in ((True, "https"), (False, "http")):
@@ -956,7 +988,7 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(json.loads(body)["url"], expected)
 
             res, body = self.request(
-                "GET", "/api/docs", token=self.read, headers=headers, server=server
+                "GET", "/api/docs", token=self.write, headers=headers, server=server
             )
             self.assertEqual(res.status, 200)
             by_id = {d["id"]: d for d in json.loads(body)["docs"]}
@@ -964,7 +996,7 @@ class ServerTest(unittest.TestCase):
 
             # A request on another accepted name still gets the canonical URL.
             res, body = self.request(
-                "GET", "/api/docs", token=self.read, headers={"Host": "alt.test"}, server=server
+                "GET", "/api/docs", token=self.write, headers={"Host": "alt.test"}, server=server
             )
             self.assertEqual(res.status, 200)
             by_id = {d["id"]: d for d in json.loads(body)["docs"]}

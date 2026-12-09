@@ -5,7 +5,7 @@
 - /api/ is for agents and requires a bearer token on every request.
   - POST /api/docs creates a new document (rev 1) with an opaque server id.
   - PUT /api/docs/<id> pushes a new revision to an existing document (owner only).
-  - GET /api/docs and GET /api/docs/<id> read stored documents (any token).
+  - GET /api/docs and GET /api/docs/<id> read stored documents (owner only).
   - DELETE /api/docs/<id> removes a document and retires its slug (owner only).
 - Pages are public to whoever knows the slug: /<slug> is the viewer and
   /<slug>.json the document it shows. There is no listing and nothing links
@@ -283,17 +283,21 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def get_api(self, path: str, query: dict) -> None:
-        if self.authorize(write=False) is None:
+        name = self.authorize(write=False)
+        if name is None:
             return None
         if path == "/api/docs":
-            docs = self.store.list()
+            docs = self.store.list(owner=name)
             if self.hostnames:
                 docs = [{**doc, "url": self.public_url(doc["slug"])} for doc in docs]
             return self.reply_json(HTTPStatus.OK, {"docs": docs})
         target = self.doc_id()
         ok, rev = self.parse_rev(query)
-        doc = self.store.get(target, rev) if target and ok else None
-        if doc is None:
+        owner = self.store.owner(target) if target else None
+        if owner != name:
+            return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        doc = self.store.get(target, rev) if ok else None
+        if doc is None or (doc.get("meta") or {}).get("owner") != name:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         doc["revisions"] = self.store.revisions(target)
         self.reply_json(HTTPStatus.OK, doc)

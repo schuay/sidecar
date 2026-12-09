@@ -348,11 +348,11 @@ class Store:
         if len(kept) != len(slugs):
             _write_json(self.root / "slugs.json", kept)
 
-    def list(self) -> list[dict]:
+    def list(self, owner: str | None = None) -> list[dict]:
         if not self.docs.is_dir():
             return []
         entries = [_read_json(p, None) for p in self.docs.glob("*/index.json")]
-        entries = [e for e in entries if e]
+        entries = [e for e in entries if e and (owner is None or e.get("owner") == owner)]
         return sorted(entries, key=lambda e: e["pushed_at"], reverse=True)
 
     # --- Page slugs --------------------------------------------------------

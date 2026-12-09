@@ -87,9 +87,9 @@ Each created document gets two opaque identifiers from the server:
 
 `POST /api/docs` creates revision 1; `PUT /api/docs/<id>` pushes a new
 revision to an existing document. The token that creates a document owns it:
-only the owner can push revisions to it or delete it. Any token can read it. A
-token's name is its identity, so a token reissued under the same name keeps
-its documents.
+only the owner can list, read, push revisions to, or delete it over `/api/`
+(local `sidecar admin` sees all documents). A token's name is its identity, so
+a token reissued under the same name keeps its documents.
 
 Retention belongs to the store, not the document schema:
 
@@ -110,8 +110,8 @@ Retention belongs to the store, not the document schema:
 | `GET /<slug>.json[?rev=N]` | public | What the page shows, with `rev`, `pushed_at`, `expires_at` and public `revisions`. |
 | `POST /api/docs` | write token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`, and `url` when `--hostname` is set. |
 | `PUT /api/docs/<id>` | owner's write token | Store a new revision on an existing document. |
-| `GET /api/docs/<id>[?rev=N]` | any token | Stored revision: `source`, `captures`, `resolved`, `meta`, `revisions`. |
-| `GET /api/docs` | any token | Documents with their ids, slugs, owners, labels, expiry, and `url` when `--hostname` is set. |
+| `GET /api/docs/<id>[?rev=N]` | owner's token | Stored revision: `source`, `captures`, `resolved`, `meta`, `revisions`. |
+| `GET /api/docs` | any token | The caller's own documents with their ids, slugs, owners, labels, expiry, and `url` when `--hostname` is set. |
 | `DELETE /api/docs/<id>` | owner's write token | Remove the document and retire its slug. |
 
 Tokens are sent as `Authorization: Bearer <token>`.
