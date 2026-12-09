@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+import socket
 import sys
 import threading
 from collections.abc import Sequence
@@ -363,6 +364,8 @@ class SidecarServer(ThreadingHTTPServer):
         # Set before binding: a failed bind calls server_close().
         self._sweep_stop = threading.Event()
         self._sweep_thread: threading.Thread | None = None
+        if ":" in address[0]:
+            self.address_family = socket.AF_INET6
         super().__init__(address, handler)
         self.daemon_threads = True
         self._store = store

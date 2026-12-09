@@ -1419,6 +1419,13 @@ else:
         self.assertEqual(first["req"]["headers"]["Authorization"], "Bearer secret_tok")
         self.assertFalse(any("http://proxy.example.org" in r["req"]["url"] for r in records))
 
+    def test_vendor_js_override(self):
+        custom = self.root / "custom-dagre.js"
+        custom.write_text("/* custom vendor */", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"SIDECAR_VENDOR_JS": str(custom)}):
+            self.assertEqual(page.vendor_js(), "/* custom vendor */")
+            self.assertTrue(page.ui_js().startswith("/* custom vendor */\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

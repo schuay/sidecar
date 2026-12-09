@@ -1137,6 +1137,15 @@ class ImportTest(unittest.TestCase):
             self.assertNotIn(f"sidecar.document.{name}", loaded)
         self.assertNotIn("sidecar.operations", loaded)
 
+    def test_server_binds_ipv6_loopback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            server = make_server(Store(Path(tmp)), "::1", 0, hsts=False, sweep_interval=0)
+            try:
+                self.assertEqual(server.server_address[0], "::1")
+                self.assertGreater(server.server_address[1], 0)
+            finally:
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

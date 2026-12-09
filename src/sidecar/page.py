@@ -6,6 +6,7 @@ Antigravity plugin."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent
@@ -62,6 +63,10 @@ def ui_css() -> str:
 
 
 def vendor_js() -> str:
+    override = os.environ.get("SIDECAR_VENDOR_JS", "").strip()
+    if override:
+        paths = [Path(p) for p in override.split(os.pathsep) if p]
+        return "\n".join(p.read_text(encoding="utf-8") for p in paths)
     return "\n".join((UI / name).read_text(encoding="utf-8") for name in VENDOR_JS_FILES)
 
 
