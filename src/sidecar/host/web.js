@@ -220,7 +220,9 @@
   async function load() {
     let response;
     try {
-      response = await fetch(`${location.pathname}.json${location.search}`, {credentials: 'omit'});
+      // Same-origin credentials allow deployments behind an authenticating
+      // reverse proxy (which sets a session cookie on the host).
+      response = await fetch(`${location.pathname}.json${location.search}`, {credentials: 'same-origin'});
     } catch {
       showError('Loading failed.');
       return;
