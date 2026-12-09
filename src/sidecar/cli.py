@@ -545,7 +545,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=cmd_push)
 
     p = sub.add_parser("pull", help="fetch a stored document and its captures for editing")
-    p.add_argument("id", help="document id, as printed by push or list")
+    p.add_argument("id", help="id of a document of yours, or the page slug of any document")
     p.add_argument("directory", type=Path)
     server(p)
     p.add_argument("--rev", type=int)

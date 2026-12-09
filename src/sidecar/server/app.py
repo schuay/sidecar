@@ -5,7 +5,9 @@
 - /api/ is for agents and requires a bearer token on every request.
   - POST /api/docs creates a new document (rev 1) with an opaque server id.
   - PUT /api/docs/<id> pushes a new revision to an existing document (owner only).
-  - GET /api/docs and GET /api/docs/<id> read stored documents (owner only).
+  - GET /api/docs lists the caller's own documents.
+  - GET /api/docs/<id> reads a stored document (owner only); with a page slug
+    in place of the id, any token reads it.
   - DELETE /api/docs/<id> removes a document and retires its slug (owner only).
 - Pages are public to whoever knows the slug: /<slug> is the viewer and
   /<slug>.json the document it shows. There is no listing and nothing links
@@ -181,6 +183,14 @@ class Handler(BaseHTTPRequestHandler):
         m = DOC_API_RE.match(urlsplit(self.path).path)
         return m.group(1) if m and valid_doc_id(m.group(1)) else None
 
+    def readable(self, ref: str, name: str) -> str | None:
+        """The id of the document that `ref` lets the token `name` read. An
+        id is not secret, so it names a document to its owner only. A slug
+        grants reading its page, and so the stored document, to any token."""
+        if self.store.owner(ref) == name:
+            return ref
+        return self.store.by_slug(ref)
+
     @staticmethod
     def parse_rev(query: dict) -> tuple[bool, int | None]:
         rev = query.get("rev", [None])[0]
@@ -284,13 +294,11 @@ class Handler(BaseHTTPRequestHandler):
             if self.hostnames:
                 docs = [{**doc, "url": self.public_url(doc["slug"])} for doc in docs]
             return self.reply_json(HTTPStatus.OK, {"docs": docs})
-        target = self.doc_id()
+        ref = self.doc_id()
         ok, rev = self.parse_rev(query)
-        owner = self.store.owner(target) if target else None
-        if owner != name:
-            return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
-        doc = self.store.get(target, rev) if ok else None
-        if doc is None or (doc.get("meta") or {}).get("owner") != name:
+        target = self.readable(ref, name) if ref and ok else None
+        doc = self.store.get(target, rev) if target else None
+        if doc is None:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         doc["revisions"] = self.store.revisions(target)
         self.reply_json(HTTPStatus.OK, doc)
@@ -319,21 +327,17 @@ class Handler(BaseHTTPRequestHandler):
         if name is None:
             return None
         target = self.doc_id()
-        if target is None:
-            return self.refuse(HTTPStatus.NOT_FOUND, "not found")
         # Checked again under the store's lock; this avoids reading the body.
-        owner = self.store.owner(target)
-        if owner is None:
+        # Another owner's document answers as a missing one does.
+        if target is None or self.store.owner(target) != name:
             return self.refuse(HTTPStatus.NOT_FOUND, "not found")
-        if owner != name:
-            return self.refuse(HTTPStatus.FORBIDDEN, f"the document belongs to {owner}")
         payload = self.read_push_payload()
         if payload is None:
             return None
         try:
             meta = self.store.update(target, payload, pushed_by=name, ttl=payload.get("ttl"))
-        except NotOwner as e:
-            return self.reply_json(HTTPStatus.FORBIDDEN, {"error": str(e)})
+        except NotOwner:
+            meta = None
         if meta is None:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         self.reply_json(HTTPStatus.CREATED, self._doc_reply(meta))
@@ -347,8 +351,8 @@ class Handler(BaseHTTPRequestHandler):
         target = self.doc_id()
         try:
             deleted = target is not None and self.store.delete(target, deleted_by=name)
-        except NotOwner as e:
-            return self.reply_json(HTTPStatus.FORBIDDEN, {"error": str(e)})
+        except NotOwner:
+            deleted = False
         if not deleted:
             return self.reply_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         self.reply_json(HTTPStatus.OK, {"deleted": target})

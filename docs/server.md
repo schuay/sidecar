@@ -86,9 +86,11 @@ Each created document gets two opaque identifiers from the server:
 
 `POST /api/docs` creates revision 1; `PUT /api/docs/<id>` pushes a new
 revision to an existing document. The token that creates a document owns it:
-only the owner can list, read, push revisions to, or delete it over `/api/`
-(local `sidecar admin` sees all documents). A token's name is its identity, so
-a token reissued under the same name keeps its documents.
+only the owner can list it, read it by id, push revisions to it or delete it
+over `/api/` (local `sidecar admin` sees all documents). To any other token it
+answers as a missing document does. Whoever has the slug can read the page, so
+any token can also read the stored document by slug. A token's name is its
+identity, so a token reissued under the same name keeps its documents.
 
 Retention belongs to the store, not the document schema:
 
@@ -110,6 +112,7 @@ Retention belongs to the store, not the document schema:
 | `POST /api/docs` | any token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`, and `url` when `--hostname` is set. |
 | `PUT /api/docs/<id>` | owner's token | Store a new revision on an existing document. |
 | `GET /api/docs/<id>[?rev=N]` | owner's token | Stored revision: `source`, `captures`, `resolved`, `meta`, `revisions`. |
+| `GET /api/docs/<slug>[?rev=N]` | any token | The same, for whoever knows the page's address. |
 | `GET /api/docs` | any token | The caller's own documents with their ids, slugs, owners, labels, expiry, and `url` when `--hostname` is set. |
 | `DELETE /api/docs/<id>` | owner's token | Remove the document and retire its slug. |
 
@@ -141,7 +144,7 @@ The API requires a bearer token on every request: 256 bit, stored hashed,
 revocable. Local mode uses the same bearer auth with an
 auto-managed `0600 local.token` file that clients only read for loopback
 servers. The public JSON omits the agent-side document, the captures and the
-owner.
+owner; a token holder who knows the slug can read them through the API.
 
 Pushed documents are untrusted. The server accepts only the shape the viewer
 expects, with size bounds and https-only links. The viewer escapes all text.

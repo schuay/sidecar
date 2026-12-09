@@ -376,18 +376,35 @@ class ServerTest(unittest.TestCase):
         first = json.loads(self.create()[1])
         doc_id = first["id"]
 
+        # To another token the document answers as a missing one does.
         response, data = self.update(doc_id, token=other)
-        self.assertEqual(response.status, 403)
-        self.assertEqual(json.loads(data)["error"], "the document belongs to writer")
-        self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=other), 403)
+        self.assertEqual(response.status, 404)
+        self.assertNotIn(b"writer", data)
+        response, data = self.request("DELETE", f"/api/docs/{doc_id}", token=other)
+        self.assertEqual(response.status, 404)
+        self.assertNotIn(b"writer", data)
         self.assertEqual(self.store.revisions(doc_id), [1])
-
-        # Other tokens cannot list or pull another owner's document.
         self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=other), 404)
         self.assertEqual(json.loads(self.request("GET", "/api/docs", token=other)[1])["docs"], [])
+
+        # The slug grants reading, not changing, to any token.
+        slug = first["slug"]
+        response, data = self.request("GET", f"/api/docs/{slug}", token=other)
+        self.assertEqual(response.status, 200)
+        stored = json.loads(data)
+        self.assertEqual(stored["meta"]["id"], doc_id)
+        self.assertEqual(stored["captures"], {"captures/out.txt": "hello"})
+        self.assertEqual(self.status("GET", f"/api/docs/{slug}?rev=1", token=other), 200)
+        self.assertEqual(self.status("GET", f"/api/docs/{slug}?rev=9", token=other), 404)
+        self.assertEqual(self.status("GET", f"/api/docs/{slug}"), 401)
+        self.assertEqual(self.update(slug, token=other)[0].status, 404)
+        self.assertEqual(self.status("DELETE", f"/api/docs/{slug}", token=other), 404)
+        self.assertEqual(self.status("DELETE", f"/api/docs/{slug}", token=self.write), 404)
+        self.assertEqual(self.store.revisions(doc_id), [1])
+
         # Another token can create and see only its own document.
         other_doc = json.loads(self.create(payload(2), token=other)[1])
-        self.assertEqual(self.update(other_doc["id"], payload(2))[0].status, 403)
+        self.assertEqual(self.update(other_doc["id"], payload(2))[0].status, 404)
         self.assertEqual(
             [d["id"] for d in json.loads(self.request("GET", "/api/docs", token=other)[1])["docs"]],
             [other_doc["id"]],
@@ -403,6 +420,13 @@ class ServerTest(unittest.TestCase):
         # Local admin sees all documents across owners.
         self.assertEqual({d["id"] for d in admin.documents(self.store)}, {doc_id, other_doc["id"]})
 
+        # A document given to another owner is theirs in every revision.
+        admin.publish(self.store, payload(2), ref=doc_id, owner="other")
+        for rev in ("", "?rev=1", "?rev=2"):
+            self.assertEqual(self.status("GET", f"/api/docs/{doc_id}{rev}", token=other), 200)
+            self.assertEqual(self.status("GET", f"/api/docs/{doc_id}{rev}", token=self.write), 404)
+        admin.publish(self.store, payload(), ref=doc_id, owner="writer")
+
         # Ownership follows the token's name, so a reissued token keeps it.
         self.store.revoke_token("writer")
         self.write = self.store.add_token("writer")
@@ -417,7 +441,7 @@ class ServerTest(unittest.TestCase):
         conn.putheader("Content-Length", "1000")
         conn.endheaders()
         # No body follows; a server waiting for it would time out instead.
-        self.assertEqual(conn.getresponse().status, 403)
+        self.assertEqual(conn.getresponse().status, 404)
         conn.close()
 
     def exchange(self, request: bytes) -> bytes:
