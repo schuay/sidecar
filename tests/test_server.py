@@ -187,8 +187,7 @@ class ServerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.tmp.name))
-        self.write = self.store.add_token("writer", "write")
-        self.read = self.store.add_token("reader", "read")
+        self.write = self.store.add_token("writer")
         self.server = self.start()
 
     def start(self, store=None, sweep_interval=0, **options):
@@ -244,12 +243,21 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.status(method, path, token="sidecar_bogus"), 401)
         self.assertEqual(len(self.store.list()), 1)
 
-    def test_write_needs_a_write_token(self):
-        self.assertEqual(self.create(token=self.read)[0].status, 403)
-        self.assertEqual(self.store.list(), [])
+    def test_revoked_and_read_only_tokens_are_refused(self):
         doc_id = json.loads(self.create()[1])["id"]
-        self.assertEqual(self.update(doc_id, token=self.read)[0].status, 403)
-        self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=self.read), 403)
+        # A token issued read-only by an earlier version must not gain write access.
+        tokens_file = Path(self.tmp.name) / "tokens.json"
+        tokens = json.loads(tokens_file.read_text())
+        tokens["writer"]["scope"] = "read"
+        tokens_file.write_text(json.dumps(tokens))
+        self.assertEqual(self.create()[0].status, 401)
+        self.assertEqual(self.update(doc_id)[0].status, 401)
+        self.assertEqual(self.status("DELETE", f"/api/docs/{doc_id}", token=self.write), 401)
+        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.write), 401)
+        self.assertEqual(self.status("GET", "/api/docs", token=self.write), 401)
+        tokens["writer"]["scope"] = "write"
+        tokens_file.write_text(json.dumps(tokens))
+        self.assertEqual(self.update(doc_id)[0].status, 201)
         self.assertEqual(len(self.store.list()), 1)
         self.store.revoke_token("writer")
         self.assertEqual(self.create()[0].status, 401)
@@ -364,7 +372,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b"Disallow: /", self.request("GET", "/robots.txt")[1])
 
     def test_documents_belong_to_their_creator(self):
-        other = self.store.add_token("other", "write")
+        other = self.store.add_token("other")
         first = json.loads(self.create()[1])
         doc_id = first["id"]
 
@@ -376,11 +384,7 @@ class ServerTest(unittest.TestCase):
 
         # Other tokens cannot list or pull another owner's document.
         self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=other), 404)
-        self.assertEqual(self.status("GET", f"/api/docs/{doc_id}", token=self.read), 404)
         self.assertEqual(json.loads(self.request("GET", "/api/docs", token=other)[1])["docs"], [])
-        self.assertEqual(
-            json.loads(self.request("GET", "/api/docs", token=self.read)[1])["docs"], []
-        )
         # Another token can create and see only its own document.
         other_doc = json.loads(self.create(payload(2), token=other)[1])
         self.assertEqual(self.update(other_doc["id"], payload(2))[0].status, 403)
@@ -399,25 +403,13 @@ class ServerTest(unittest.TestCase):
         # Local admin sees all documents across owners.
         self.assertEqual({d["id"] for d in admin.documents(self.store)}, {doc_id, other_doc["id"]})
 
-        # A read-only token for the same owner name can list and read its own docs.
-        reader_doc = admin.publish(self.store, payload(3), owner="reader")
-        self.assertEqual(
-            [
-                d["id"]
-                for d in json.loads(self.request("GET", "/api/docs", token=self.read)[1])["docs"]
-            ],
-            [reader_doc["id"]],
-        )
-        self.assertEqual(self.status("GET", f"/api/docs/{reader_doc['id']}", token=self.read), 200)
-        self.assertEqual(self.update(reader_doc["id"], payload(3), token=self.read)[0].status, 403)
-
         # Ownership follows the token's name, so a reissued token keeps it.
         self.store.revoke_token("writer")
-        self.write = self.store.add_token("writer", "write")
+        self.write = self.store.add_token("writer")
         self.assertEqual(self.update(doc_id)[0].status, 201)
 
     def test_other_tokens_are_refused_before_the_body_is_read(self):
-        other = self.store.add_token("other", "write")
+        other = self.store.add_token("other")
         doc_id = json.loads(self.create()[1])["id"]
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
         conn.putrequest("PUT", f"/api/docs/{doc_id}")
@@ -636,7 +628,7 @@ class ServerTest(unittest.TestCase):
         token1, path = self.store.ensure_local_token()
         self.assertTrue(token1.startswith("sidecar_"))
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.store.check_token(token1), ("local", "write"))
+        self.assertEqual(self.store.check_token(token1), "local")
         # Calling again reuses the existing valid local token.
         token2, _ = self.store.ensure_local_token()
         self.assertEqual(token2, token1)
@@ -644,7 +636,7 @@ class ServerTest(unittest.TestCase):
         self.store.revoke_token("local")
         token3, _ = self.store.ensure_local_token()
         self.assertNotEqual(token3, token1)
-        self.assertEqual(self.store.check_token(token3), ("local", "write"))
+        self.assertEqual(self.store.check_token(token3), "local")
 
     def test_invalid_documents_are_rejected(self):
         def figure(doc):
@@ -948,9 +940,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(status("GET", f"/{slug}", "sidecar.test"), 200)
         self.assertEqual(status("GET", f"/{slug}", "SIDECAR.TEST"), 200)
         self.assertEqual(status("GET", f"/{slug}", "alt.test"), 200)
-        self.assertEqual(status("GET", "/api/docs", "alt.test", self.read), 200)
+        self.assertEqual(status("GET", "/api/docs", "alt.test", self.write), 200)
         self.assertEqual(status("GET", f"/{slug}", "evil.example"), 421)
-        self.assertEqual(status("GET", "/api/docs", "evil.example", self.read), 421)
+        self.assertEqual(status("GET", "/api/docs", "evil.example", self.write), 421)
         self.assertEqual(status("POST", "/api/docs", "evil.example", self.write), 421)
         self.assertEqual(status("PUT", f"/api/docs/{doc_id}", "evil.example", self.write), 421)
         self.assertEqual(status("DELETE", f"/api/docs/{doc_id}", "evil.example", self.write), 421)

@@ -15,7 +15,7 @@ Layout under the data directory:
     docs/<id>/000001.json     one file per revision
     docs/<id>/index.json      latest revision, owner, expires_at, title
     slugs.json                page slug -> doc id
-    tokens.json               token name -> sha256, scope, created
+    tokens.json               token name -> sha256, created
     local.token               optional auto-managed local write token
     .lock                     held while changing any of the above
 
@@ -371,7 +371,7 @@ class Store:
 
     # --- Agent tokens ------------------------------------------------------
 
-    def add_token(self, name: str, scope: str) -> str:
+    def add_token(self, name: str) -> str:
         if not TOKEN_NAME_RE.match(name):
             raise ValueError("token names are lowercase letters, digits, . _ -")
         with self._locked():
@@ -381,7 +381,6 @@ class Store:
             token = f"sidecar_{secrets.token_urlsafe(32)}"
             tokens[name] = {
                 "sha256": _digest(token),
-                "scope": scope,
                 "created": datetime.now(UTC).isoformat(timespec="seconds"),
             }
             _write_json(self.root / "tokens.json", tokens)
@@ -394,14 +393,12 @@ class Store:
         with self._locked():
             if token_path.is_file():
                 existing = token_path.read_text(encoding="utf-8").strip()
-                auth = self.check_token(existing)
-                if auth == (LOCAL_TOKEN_NAME, "write"):
+                if self.check_token(existing) == LOCAL_TOKEN_NAME:
                     return existing, token_path
             tokens = _read_json(self.root / "tokens.json", {})
             token = f"sidecar_{secrets.token_urlsafe(32)}"
             tokens[LOCAL_TOKEN_NAME] = {
                 "sha256": _digest(token),
-                "scope": "write",
                 "created": datetime.now(UTC).isoformat(timespec="seconds"),
             }
             _write_json(self.root / "tokens.json", tokens)
@@ -419,11 +416,17 @@ class Store:
     def tokens(self) -> dict:
         return _read_json(self.root / "tokens.json", {})
 
-    def check_token(self, token: str) -> tuple[str, str] | None:
-        """Return (name, scope) for a valid token."""
+    @staticmethod
+    def read_only(entry: dict) -> bool:
+        """Whether a token was issued read-only, before every token could
+        write. Such a token is refused: accepting it would let it write."""
+        return entry.get("scope") == "read"
+
+    def check_token(self, token: str) -> str | None:
+        """Return the name of a valid token."""
         digest = _digest(token)
         found = None
         for name, entry in self.tokens().items():
-            if hmac.compare_digest(entry["sha256"], digest):
-                found = (name, entry["scope"])
+            if hmac.compare_digest(entry["sha256"], digest) and not self.read_only(entry):
+                found = name
         return found

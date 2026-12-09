@@ -167,22 +167,15 @@ class Handler(BaseHTTPRequestHandler):
             reply["url"] = url
         return reply
 
-    def bearer(self) -> tuple[str, str] | None:
-        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or not token:
-            return None
-        return self.store.check_token(token.strip())
-
-    def authorize(self, write: bool) -> str | None:
+    def authorize(self) -> str | None:
         """Return the token name; reply and return None when not allowed."""
-        auth = self.bearer()
-        if auth is None:
+        scheme, _, token = self.headers.get("Authorization", "").partition(" ")
+        name = None
+        if scheme.lower() == "bearer" and token:
+            name = self.store.check_token(token.strip())
+        if name is None:
             self.refuse(HTTPStatus.UNAUTHORIZED, "a token is required")
-            return None
-        if write and auth[1] != "write":
-            self.refuse(HTTPStatus.FORBIDDEN, "a write token is required")
-            return None
-        return auth[0]
+        return name
 
     def doc_id(self) -> str | None:
         m = DOC_API_RE.match(urlsplit(self.path).path)
@@ -283,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def get_api(self, path: str, query: dict) -> None:
-        name = self.authorize(write=False)
+        name = self.authorize()
         if name is None:
             return None
         if path == "/api/docs":
@@ -308,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if not path.startswith("/api/"):
             return self.not_found()
-        name = self.authorize(write=True)
+        name = self.authorize()
         if name is None:
             return None
         if path != "/api/docs":
@@ -322,7 +315,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:
         if not self.host_allowed():
             return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
-        name = self.authorize(write=True)
+        name = self.authorize()
         if name is None:
             return None
         target = self.doc_id()
@@ -348,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         if not self.host_allowed():
             return self.refuse(HTTPStatus.MISDIRECTED_REQUEST, "unknown host")
-        name = self.authorize(write=True)
+        name = self.authorize()
         if name is None:
             return None
         target = self.doc_id()

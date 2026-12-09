@@ -611,7 +611,7 @@ class PushTest(unittest.TestCase):
         self.repo = self.root / "repo"
         self.commits = make_repo(self.repo)
         self.store = Store(self.root / "data")
-        self.token = self.store.add_token("agent", "write")
+        self.token = self.store.add_token("agent")
         self.server = make_server(self.store, "127.0.0.1", 0, hsts=False, sweep_interval=0)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_port}"

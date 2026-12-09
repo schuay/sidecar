@@ -11,7 +11,6 @@ Hosted:
 ```sh
 sidecar serve --data data --hostname sidecar.example.org
 sidecar token add review-agent      # prints the token once
-sidecar token add ci --read-only
 sidecar token list
 sidecar token revoke review-agent
 ```
@@ -108,11 +107,11 @@ Retention belongs to the store, not the document schema:
 |---|---|---|
 | `GET /<slug>` | public | The page. |
 | `GET /<slug>.json[?rev=N]` | public | What the page shows, with `rev`, `pushed_at`, `expires_at` and public `revisions`. |
-| `POST /api/docs` | write token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`, and `url` when `--hostname` is set. |
-| `PUT /api/docs/<id>` | owner's write token | Store a new revision on an existing document. |
+| `POST /api/docs` | any token | Create a new document (rev 1). Returns `id`, `slug`, `path`, `rev`, `owner`, `expires_at`, and `url` when `--hostname` is set. |
+| `PUT /api/docs/<id>` | owner's token | Store a new revision on an existing document. |
 | `GET /api/docs/<id>[?rev=N]` | owner's token | Stored revision: `source`, `captures`, `resolved`, `meta`, `revisions`. |
 | `GET /api/docs` | any token | The caller's own documents with their ids, slugs, owners, labels, expiry, and `url` when `--hostname` is set. |
-| `DELETE /api/docs/<id>` | owner's write token | Remove the document and retire its slug. |
+| `DELETE /api/docs/<id>` | owner's token | Remove the document and retire its slug. |
 
 Tokens are sent as `Authorization: Bearer <token>`.
 
@@ -139,7 +138,7 @@ links will fetch it. Do not push walkthroughs of changes that must stay
 restricted.
 
 The API requires a bearer token on every request: 256 bit, stored hashed,
-revocable, read or write. Local mode uses the same bearer auth with an
+revocable. Local mode uses the same bearer auth with an
 auto-managed `0600 local.token` file that clients only read for loopback
 servers. The public JSON omits the agent-side document, the captures and the
 owner.

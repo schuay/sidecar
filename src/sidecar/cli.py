@@ -310,7 +310,7 @@ def cmd_token(args) -> int:
     store = Store(_data_dir(args))
     if args.action == "add":
         try:
-            token = store.add_token(args.name, "read" if args.read_only else "write")
+            token = store.add_token(args.name)
         except ValueError as e:
             raise SidecarError(str(e)) from None
         print(token)
@@ -320,7 +320,8 @@ def cmd_token(args) -> int:
             return 1
     else:
         for name, entry in sorted(store.tokens().items()):
-            print(f"{name}\t{entry['scope']}\t{entry['created']}")
+            refused = "\tread-only, refused" if store.read_only(entry) else ""
+            print(f"{name}\t{entry['created']}{refused}")
     return 0
 
 
@@ -604,7 +605,6 @@ def build_parser() -> argparse.ArgumentParser:
     data(p)
     p.add_argument("action", choices=["add", "list", "revoke"])
     p.add_argument("name", nargs="?")
-    p.add_argument("--read-only", action="store_true")
     p.set_defaults(run=cmd_token)
 
     p = sub.add_parser("admin", help="administer documents directly in a server data directory")
